@@ -27,6 +27,21 @@ test("legacy text accepts a positive cap and rejects malformed values without ch
   for (const value of ["0", "-1", "1.5", "true", "2147483648", "30x"]) assert.equal(parseDownloadAllCommand(base + " titlelimit:" + value).valid, false);
 });
 
+test("uncapped A command approves exactly four types without enabling A-Z progression", async () => {
+  let body;
+  const command = createDownloadAllCommand({getSettings: () => ({superuserId: "owner"}), sage: {
+    createBulkRun: async value => { body = value; return {ok: true, payload: {runId: "all-a", status: "queued"}}; }
+  }});
+  const values = {type: "all", nsfw: false, titlegroup: "a", groupsize: 4, autoadvance: false};
+  await command.execute({id: "all-a", user: {id: "owner"}, deferred: true, deferReply: async () => {}, editReply: async () => {},
+    options: {getSubcommand: () => "run", getString: key => values[key], getBoolean: key => values[key], getInteger: key => values[key]}});
+  assert.equal(body.type, "all"); assert.equal(body.titlePrefix, "a"); assert.equal(body.nsfw, false);
+  assert.equal(body.batchesPerApproval, 4);
+  assert.equal(Object.hasOwn(body, "titleLimit"), false);
+  assert.equal(Object.hasOwn(body, "autoAdvance"), false);
+  assert.equal(body.requestId, "discord:interaction:all-a");
+});
+
 test("capped summaries keep zero selected, deferred scope and actual failure counts separate", () => {
   const text = formatBulkRunSummary({runId: "run", status: "paused", filters: {titleLimit: 30},
     counts: {selectedCount: 0, deferredByLimitCount: 35, failedTitleTaskCount: 2}});
