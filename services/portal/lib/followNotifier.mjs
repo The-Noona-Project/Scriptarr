@@ -918,8 +918,8 @@ export const createFollowNotifier = ({
       if (!canContinue()) {
         return;
       }
-      await downloadAllDelivery.poll((notification) => appendAiMessageContext({sage, kind: "downloadall", notification,
-        payload: buildDirectMessagePayload(notification, "downloadall", publicBaseUrl, requestCommand, getBrandName?.() || "Scriptarr"), logger}), canContinue);
+      await downloadAllDelivery.poll((notification) =>
+        buildDirectMessagePayload(notification, "downloadall", publicBaseUrl, requestCommand, getBrandName?.() || "Scriptarr"), canContinue);
     } catch (error) {
       logger?.error?.("Portal notifier poll failed.", {error});
     } finally {

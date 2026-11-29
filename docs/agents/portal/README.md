@@ -13,6 +13,8 @@
   mentions, legacy raw DM `downloadall ...`, downloadall reactions, and serious Noona corrections.
 - If Appa is disabled, missing env, or degraded at startup, Noona must retain the legacy single-bot admin fallback,
   including `/chat`, admin slash commands, DM `downloadall`, and downloadall reactions.
+- Bulk delivery and summary refreshes bypass AI message assistance. Keep approval controls, counts, and reasons
+  deterministic; generated text must not add unsupported actions or instructions to owner recovery prompts.
 - Portal should treat the brokered `portal.discord` setting as the source of truth for guild id, onboarding message or
   channel, DM superuser id, release notification channel id, update notification channel id, Noona/Appa settings, and
   per-command role gates.

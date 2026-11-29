@@ -5,6 +5,10 @@ type/letter batch. `groupsize` still controls batches before approval. Existing 
 partial titles append missing chapters. Summaries distinguish selected work, policy skips, failures, and candidates
 deferred by the limit. Omitting `titlelimit` preserves the normal unlimited selection.
 
+For every eligible A title across all four types, use
+`/downloadall run type:all nsfw:false titlegroup:a groupsize:4 autoadvance:false` without `titlelimit`.
+Bulk status messages use exact saved counts and fixed approval instructions; AI does not rewrite these controls.
+
 Downloadall pause summaries include bounded chapter-specific failure reasons where available. Progress and failure
 updates edit the existing pause message, keeping its approval decision intact. A missing source chapter remains an
 unresolved failure until genuine source content can be verified.

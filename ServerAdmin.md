@@ -776,6 +776,8 @@ sessions, cookies, and credentials.
 Use `/downloadall run type:<type> nsfw:<true|false> titlegroup:<prefix> groupsize:<count>` in a DM with Appa when the
 split admin bot is enabled, or with Noona in single-bot fallback mode.
 For a bounded A pilot, use `/downloadall run type:all nsfw:false titlegroup:a groupsize:1 titlelimit:30 autoadvance:false`.
+For unlimited A-only selection, omit `titlelimit` and use `groupsize:4 autoadvance:false` to approve all four types
+without expanding into B-Z. Bulk notification text and controls are deterministic; AI assistance cannot add recovery actions.
 The optional positive `titlelimit` caps titles needing work per type/letter, so this selects at most 120 titles across
 Manga, Manhwa, Manhua, and OEL. Full available chapters are downloaded. Healthy current titles do not consume slots;
 partial titles append missing chapters. Candidates are considered alphabetically and the saved membership survives
