@@ -4,8 +4,9 @@
 
 Download and metadata source URLs are available only through the existing grant-protected admin interfaces.
 Reader JSON, compatibility APIs and the public automation API omit source links, including nested metadata and
-request snapshots. Artwork transport remains authenticated and functional. Source identities remain in storage
-for downloading, moderation and recovery. Reader request state uses `hasDownloadSelection` rather than a URL.
+request snapshots. Provider synopsis link destinations are removed from reader projections. Artwork transport
+remains authenticated and functional. Original source identities and stored summaries remain available for
+downloading, moderation and recovery. Reader request state uses `hasDownloadSelection` rather than a URL.
 
 Noona new-title cards show available chapter ranges; chapter updates and follow DMs distinguish the new readable
 count from the title's total. Ranges never bridge missing chapters or decimal/special editions. Recorded release

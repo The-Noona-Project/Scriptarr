@@ -14,6 +14,10 @@ export const withoutReaderSources = (value, publicBaseUrl) => {
     try {const parsed = new URL(url, origin); return parsed.origin === origin && !parsed.username && !parsed.password;}
     catch {return false;}
   };
+  const synopsis = value => value
+    .replace(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (link, url, label) => firstParty(url) ? link : label)
+    .replace(/\[([^\]]*)\]\((https?:\/\/[^)]+)\)/gi, (link, label, url) => firstParty(url) ? link : label)
+    .replace(/https?:\/\/[^\s<>"')]+/gi, url => firstParty(url) ? url : "");
   const project = entry => {
     if (Array.isArray(entry)) return entry.map(project);
     if (!entry || typeof entry !== "object") return entry;
@@ -25,7 +29,7 @@ export const withoutReaderSources = (value, publicBaseUrl) => {
       const normalized = key.replace(/[_-]/g, "").toLowerCase();
       if (sourceKeys.has(normalized)) continue;
       if (/(?:url|uri|href)$/i.test(key) && !artworkKeys.has(normalized) && !firstParty(child)) continue;
-      result[key] = project(child);
+      result[key] = typeof child === "string" && /^(?:summary|synopsis|description)$/i.test(key) ? synopsis(child) : project(child);
     }
     return result;
   };

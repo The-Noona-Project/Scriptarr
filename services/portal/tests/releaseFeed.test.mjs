@@ -17,6 +17,7 @@ test("rich card has one synopsis, source tags, full art and canonical title/read
   assert.deepEqual(payload.components[0].components.map(b => b.url), [event.titleUrl, event.readerUrl]);
   assert.doesNotMatch(JSON.stringify(payload), /Window|digest|Last Read/);
   assert.equal(releaseSynopsis("<b>Hi</b> &amp; bye.\nNotes: no"), "Hi & bye.");
+  assert.equal(releaseSynopsis("A synopsis. [Official edition](https://provider.example/title) https://provider.example/source"), "A synopsis. Official edition");
   assert.ok(releaseSynopsis("x".repeat(1000)).length <= 900);
   assert.equal(buildReleaseCard({...event, chapterCount: 1}).embeds[0].fields.find(f => f.name === "Ready to read").value, "1 chapter");
   assert.equal(buildReleaseCard({...event, titleUrl: "http://127.0.0.1:3300/title/manga/title"}).components[0].components[0].url, "http://127.0.0.1:3300/title/manga/title");

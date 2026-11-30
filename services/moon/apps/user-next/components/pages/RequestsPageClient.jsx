@@ -377,7 +377,7 @@ export const RequestsPageClient = () => {
             <div className="moon-request-step-head">
               <span className="moon-kicker">Step 1</span>
               <h3>Pick the exact metadata result</h3>
-              <p>Use the metadata link if you want to confirm the title before you submit it for staff review.</p>
+              <p>Compare the edition, summary, year and tags before submitting the title for staff review.</p>
             </div>
             <div className="moon-request-choice-list">
               {metadataResults.map((entry) => (
