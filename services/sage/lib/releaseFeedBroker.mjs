@@ -93,7 +93,6 @@ export const createReleaseFeedBroker = ({vaultClient: vault, config, clock = Dat
         const event = fresh.length && (introduced ? chapterBatchReady : titleReady)
           ? buildReleaseFeedEvent({title, chapters: introduced ? fresh : ready, kind: introduced ? "chapters" : "title", channelId, publicBaseUrl: config.publicBaseUrl}) : null;
         if (event) {
-          event.sourceUrl = title.sourceUrl || "";
           event.readerActionsEnabled = settings.notifications.readerActionsEnabled;
           const role = settings.notifications.notificationRoleIdsByLibraryType?.[event.libraryTypeSlug];
           const enabledAt = Date.parse(settings.notifications.notificationRolesEnabledAt);

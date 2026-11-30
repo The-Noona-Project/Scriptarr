@@ -1,5 +1,10 @@
 # Portal AI Notes
 
+- `chapterAnnouncement.mjs` formats immutable ready chapter snapshots for cards and follow DMs. Count unique chapter
+  IDs, collapse only consecutive unambiguous integer labels, preserve decimals/specials/editions and bound whole links.
+  Never use today's full catalogue to label a historical addition. `releaseSourceRedaction.mjs` builds source-only
+  historical PATCH bodies; verify durable receipt, channel and bot ownership, retain art/components and suppress mentions.
+
 - `readerActions.mjs` handles stateless Noona buttons and registered release-message reactions before command pickers.
   Actor IDs come from Discord; private controls carry an owner binding. Reaction removal clears only its input receipt.
   Chapter DM controls resolve a durable notification ID through Sage and cannot affect another subscription generation.

@@ -57,7 +57,8 @@ test("cards expose linked metadata and exactly one allowlisted role ping with re
     readerUrl: "https://pax-kun.com/reader/manga/title/c1", sourceUrl: "https://weebcentral.com/series/ID/TITLE", notificationRoleId: "42", readerActionsEnabled: true});
   assert.deepEqual(card.allowedMentions, {parse: [], roles: ["42"]}); assert.match(card.content, /^<@&42>/);
   assert.doesNotMatch(card.content, /@everyone/); assert.equal(card.embeds[0].description, undefined);
-  for (const name of ["Library", "Author", "Tags", "Source"]) assert.match(card.embeds[0].fields.find(f => f.name === name).value, /\]\(https:/);
+  for (const name of ["Library", "Author", "Tags"]) assert.match(card.embeds[0].fields.find(f => f.name === name).value, /\]\(https:/);
+  assert.equal(card.embeds[0].fields.some(f => f.name === "Source"), false);
   assert.equal(card.components[0].components.length, 3); assert.equal(card.components[0].components[2].custom_id, "reader:follow:title");
   const panel = notificationRolePanel(); assert.equal(panel.components[0].components.length, 5);
   assert.deepEqual(panel.components[0].components.map(b => b.custom_id), ["reader-role:manga", "reader-role:manhwa", "reader-role:manhua", "reader-role:oel", "reader-role:clear"]);

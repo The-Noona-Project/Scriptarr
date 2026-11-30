@@ -1,5 +1,8 @@
 # Sage
 
+Download and metadata source links are available through permission-protected admin tools. Reader and automation
+responses omit those links while retaining artwork, metadata facts, tags and first-party reading links.
+
 Discord bulk runs can carry an optional per-type/letter title limit. Sage preserves that limit in creation and status
 payloads and reports deferred candidates separately from failed downloads. Continued runs retain their saved selection.
 

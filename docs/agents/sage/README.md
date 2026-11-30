@@ -1,5 +1,10 @@
 # Sage AI Notes
 
+- `readerSourcePrivacy.mjs` filters outbound reader/public/compatibility JSON only. Internal and admin responses retain
+  source evidence behind their existing auth. Do not mutate stored targets or filter inbound intake selections.
+  Nested external navigation URLs and URL-bearing work identities are omitted; artwork and first-party links remain.
+  `hasDownloadSelection` preserves request status semantics without exposing `selectedDownload.titleUrl`.
+
 - `readerEngagement.mjs` owns follows, Saved for later, reaction inputs and canonical chapter-ready follow outboxes.
   Share its per-Vault instance across route registrars. `reader-follow` jobs are authoritative; `moon.following.<uid>`
   remains the compatibility projection. Baseline ready IDs on subscribe/migration; freeze a pending chapter set before

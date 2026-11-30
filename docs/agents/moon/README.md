@@ -1,5 +1,9 @@
 # Moon AI Notes
 
+- Reader source URLs are filtered by Sage, including metadata/request snapshots. User request UI must not render
+  metadata-source links or depend on source URLs for status copy; use `hasDownloadSelection`. Admin source evidence
+  remains on its existing grant-protected routes. Bump persistent JSON cache versions when reader privacy changes.
+
 - `SavedTitles.jsx` uses bounded same-origin saved-title pages and the shared engagement state on title pages. Keep
   saves independent of follows, read progress and bookmarks. Profile and title actions reach Sage only through Moon.
 - `/admin/discord` preserves all managed notification-role IDs and the reader-actions toggle on unrelated saves,

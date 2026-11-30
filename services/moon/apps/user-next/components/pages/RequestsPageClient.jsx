@@ -25,7 +25,7 @@ const tabs = [
 ];
 
 const buildRequestStatusCopy = (request, siteName = "Scriptarr") => {
-  if (request.status === "pending" && !request.details?.selectedDownload?.titleUrl) {
+  if (request.status === "pending" && !request.hasDownloadSelection) {
     return request.details?.sourceFoundOptions?.length
       ? `${siteName} found download candidates and moved this request back into staff review.`
       : "Waiting for an admin to review the metadata match and choose a download source.";
@@ -74,19 +74,6 @@ const RequestWizardNotice = ({notice, siteName = "Scriptarr"}) => {
   );
 };
 
-const MetadataLink = ({href, label = "Open metadata source"}) => {
-  const normalizedHref = normalizeString(href);
-  if (!normalizedHref) {
-    return null;
-  }
-
-  return (
-    <a href={normalizedHref} target="_blank" rel="noreferrer">
-      {label}
-    </a>
-  );
-};
-
 const MetadataChoiceCard = ({entry, isSelected, onSelect}) => (
   <article className={`moon-request-choice ${isSelected ? "is-selected" : ""}`}>
     <div className="moon-request-choice-head">
@@ -114,7 +101,6 @@ const MetadataChoiceCard = ({entry, isSelected, onSelect}) => (
     <div className="moon-request-choice-links">
       {entry.releaseLabel ? <span>{entry.releaseLabel}</span> : null}
       {entry.status ? <span>{entry.status}</span> : null}
-      <MetadataLink href={entry.url} />
     </div>
   </article>
 );
@@ -141,11 +127,6 @@ const RequestRow = ({request, siteName, onEditNotes, onCancel}) => {
         <p className="moon-request-row-notes">{request.notes || request.details?.query}</p>
       ) : null}
       <p className="moon-request-row-hint">{buildRequestStatusCopy(request, siteName)}</p>
-      {metadata.url ? (
-        <div className="moon-request-row-links">
-          <MetadataLink href={metadata.url} label="Review metadata" />
-        </div>
-      ) : null}
       {(request.canEditNotes || request.canCancel) ? (
         <div className="moon-request-row-actions">
           {request.canEditNotes ? (
@@ -422,7 +403,6 @@ export const RequestsPageClient = () => {
                 <strong>{selectedMetadata.title}</strong>
                 <p>{selectedMetadata.providerName || selectedMetadata.provider} · {selectedMetadata.type}</p>
               </div>
-              <MetadataLink href={selectedMetadata.url} />
             </div>
             {selectedMetadata.tags?.length ? (
               <p className="moon-request-summary-tags">{selectedMetadata.tags.join(", ")}</p>

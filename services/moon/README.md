@@ -1,5 +1,8 @@
 # Moon
 
+Download and metadata source links belong to the admin metadata and repair tools. Reader pages retain summaries,
+creators, edition details, tags and cover art; requests show their review state without exposing source links.
+
 Save titles for later from their title page or a Discord release card. Your profile shows this reading list separately
 from the active bookshelf and follows; saving does not start reading or enable chapter DMs. Follow a title from either
 surface for private notifications when new chapters become readable, and unfollow from the website or a notification.

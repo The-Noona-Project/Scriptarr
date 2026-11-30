@@ -5,7 +5,7 @@
  */
 
 export const MOON_JSON_CACHE_NAME = "moon-user-json-v1";
-export const MOON_JSON_CACHE_VERSION = "moon-card-json-v1";
+export const MOON_JSON_CACHE_VERSION = "moon-card-json-v2";
 
 const CACHE_REQUEST_PATH = "/__moon_user_json_cache__";
 const DEFAULT_CACHE_ORIGIN = "https://moon.local";

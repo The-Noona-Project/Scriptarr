@@ -38,7 +38,7 @@ export const buildReleaseFeedEvent = ({title, chapters, kind, channelId, publicB
   const root = base.href.replace(/\/+$/, "");
   const titleUrl = `${root}/title/${encodeURIComponent(type)}/${encodeURIComponent(title.id)}`;
   const rows = chapters.map(c => ({id: c.id, chapterNumber: text(c.chapterNumber),
-    label: text(c.chapterNumber) ? `Chapter ${text(c.chapterNumber)}` : text(c.label).replace(/\s+Last Read\b.*$/i, "") || "Chapter",
+    label: text(c.label).replace(/\s+Last Read\b.*$/i, "") || (text(c.chapterNumber) ? `Chapter ${text(c.chapterNumber)}` : "Chapter"),
     readerUrl: `${root}/reader/${encodeURIComponent(type)}/${encodeURIComponent(title.id)}/${encodeURIComponent(c.id)}`}));
   const key = hash([title.id, kind, rows.map(c => c.id).sort(), channelId]);
   return {id: `release-feed:${hash(title.id)}:${key.slice(0, 24)}`, kind, channelId, nonce: `rf${key.slice(0, 23)}`,
