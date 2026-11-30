@@ -32,7 +32,11 @@ test("real HTTP boundary covers reader, compatibility and public APIs but leaves
   const server = app.listen(0, "127.0.0.1"); await new Promise(resolve => server.once("listening", resolve));
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
-    for (const path of paths) assert.doesNotMatch(await (await fetch(base + path)).text(), /weebcentral.com|mangadex.org/);
+    for (const path of paths) for (const variant of [path, path.toUpperCase(), path.replace("/user/", "/USER/") + "/"]) {
+      const response = await fetch(base + variant);
+      assert.equal(response.status, 200, variant);
+      assert.doesNotMatch(await response.text(), /weebcentral.com|mangadex.org/);
+    }
     const admin = base + "/api/moon-v3/admin/wanted/metadata/t/evidence";
     assert.equal((await fetch(admin)).status, 403);
     assert.deepEqual(await (await fetch(admin, {headers: {"x-test-admin": "yes"}})).json(), payload);

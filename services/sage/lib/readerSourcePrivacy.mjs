@@ -37,7 +37,7 @@ export const withoutReaderSources = (value, publicBaseUrl) => {
  * @returns {import("express").RequestHandler} Outbound JSON middleware.
  */
 export const readerSourcePrivacy = publicBaseUrl => (req, res, next) => {
-  if (/^\/api\/(?:moon-v3\/user(?:\/|$)|public\/v1(?:\/|$)|library(?:\/|$)|requests(?:\/|$)|reader(?:\/|$))/.test(req.path)) {
+  if (/^\/api\/(?:moon-v3\/user(?:\/|$)|public\/v1(?:\/|$)|library(?:\/|$)|requests(?:\/|$)|reader(?:\/|$))/i.test(req.path)) {
     const json = res.json;
     res.json = function (body) {return json.call(this, withoutReaderSources(body, publicBaseUrl));};
   }
