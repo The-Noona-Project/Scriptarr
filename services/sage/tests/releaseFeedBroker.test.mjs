@@ -13,7 +13,8 @@ const title = (id, type = "manga", chapters = [chapter("c1")]) => ({id, title: `
 const fixture = () => {
   const records = new Map(), titles = new Map(); let time = Date.parse("2026-01-02T00:00:00Z"), badPage = false, writes = 0;
   const vaultClient = {
-    async getSetting() {return {value: {notifications: {releaseChannelIdsByLibraryType: {manga: "11", manhwa: "12", manhua: "13", oel: "14"}}}};},
+    async getSetting() {return {value: {guildId: "10", notifications: {readerActionsEnabled: true, notificationRoleIdsByLibraryType: {manga: "42"},
+      notificationRolesEnabledAt: "2026-01-02T00:00:00Z", releaseChannelIdsByLibraryType: {manga: "11", manhwa: "12", manhua: "13", oel: "14"}}}};},
     async getJob(id) {return structuredClone(records.get(id) || null);},
     async listJobs({kind}) {return structuredClone([...records.values()].filter(j => j.kind === kind));},
     async upsertJob(id, value) {writes++; records.set(id, structuredClone(value)); return structuredClone(value);},
@@ -42,6 +43,7 @@ test("cutover baselines existing chapters; exact new titles route to all four fe
   await feed.prepare(); const events = await feed.list();
   assert.equal(events.length, 4); assert.deepEqual(events.map(e => e.channelId).sort(), ["11", "12", "13", "14"]);
   assert.equal(events[0].summary, "Source synopsis"); assert.deepEqual(events[0].tags, ["Action"]);
+  assert.equal(events.find(e => e.libraryTypeSlug === "manga").notificationRoleId, "42");
   assert.match(events[0].readerUrl, /\/reader\//); assert.equal(events[0].chapters[0].label, "Chapter 2");
 });
 
@@ -73,6 +75,10 @@ test("read-only polling, concurrent claims and acknowledgement failure preserve 
   await feed.record(event.id, {messageId: "123", channelId: "11"});
   f.advance(); const recovered = await f.make().begin(event.id); assert.equal(recovered.messageId, "123"); assert.equal(recovered.phase, "sent");
   await f.make().acknowledge(event.id); await feed.acknowledge(event.id); assert.deepEqual(await feed.list(), []);
+  assert.equal(f.records.get("portal_release_message_123").payload.titleId, "new");
+  f.records.delete("portal_release_message_123");
+  await f.make().record(event.id, {messageId: "123", channelId: "11"});
+  assert.equal(f.records.get("portal_release_message_123").payload.titleId, "new");
 });
 
 test("new titles wait for complete WebP; append announcements contain only unacknowledged ready chapters", async () => {

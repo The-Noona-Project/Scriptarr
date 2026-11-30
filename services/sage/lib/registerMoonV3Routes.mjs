@@ -2,6 +2,8 @@
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
 import {sageFetch as fetch} from "./httpTransport.mjs";
+import {registerReaderEngagementRoutes} from "./registerReaderEngagementRoutes.mjs";
+import {registerNotificationRoleRoutes} from "./notificationRoleRoutes.mjs";
 import {createHash, randomBytes} from "node:crypto";
 import {loadMissingContentTitles} from "./missingContent.mjs";
 import {registerChapterRepairRoutes} from "./registerChapterRepairRoutes.mjs";
@@ -771,6 +773,8 @@ export const registerMoonV3Routes = (app, {
   systemTaskRuntime,
   persistOracleSettings
 }) => {
+  const readerEngagement = registerReaderEngagementRoutes(app, {config, vaultClient, requireUser});
+  registerNotificationRoleRoutes(app, {config, vaultClient, requireUser, requireAdminGrant, serviceJson});
   const readerPageFetchTimeoutMs = normalizePositiveInteger(
     process.env.SCRIPTARR_RAVEN_READER_PAGE_TIMEOUT_MS,
     RAVEN_READER_PAGE_FETCH_TIMEOUT_MS
@@ -5728,6 +5732,9 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.post("/api/moon-v3/user/following", withUser(requireUser, async (req, res) => {
+    if ((await readPortalDiscordSettings()).notifications.readerActionsEnabled || await readerEngagement.owns(req.user.discordUserId, req.body.titleId)) {
+      res.status(201).json(await readerEngagement.action(req.user.discordUserId, req.body.titleId, "follow")); return;
+    }
     const current = normalizeArray(await readUserScopedSetting(vaultClient, "moon.following", req.user.discordUserId, []));
     const nextEntry = {
       titleId: normalizeString(req.body.titleId),
@@ -5752,6 +5759,9 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.delete("/api/moon-v3/user/following/:titleId", withUser(requireUser, async (req, res) => {
+    if ((await readPortalDiscordSettings()).notifications.readerActionsEnabled || await readerEngagement.owns(req.user.discordUserId, req.params.titleId)) {
+      await readerEngagement.action(req.user.discordUserId, req.params.titleId, "unfollow"); res.status(204).end(); return;
+    }
     const current = normalizeArray(await readUserScopedSetting(vaultClient, "moon.following", req.user.discordUserId, []));
     const removed = current.find((entry) => entry.titleId === req.params.titleId) || null;
     const next = current.filter((entry) => entry.titleId !== req.params.titleId);

@@ -17,6 +17,7 @@ const DEFAULT_EVENT_NAMES = Object.freeze({
 const DEFAULT_GATEWAY_INTENTS = Object.freeze({
   Guilds: "Guilds",
   GuildMessages: "GuildMessages",
+  GuildMessageReactions: "GuildMessageReactions",
   DirectMessageReactions: "DirectMessageReactions",
   GuildMembers: "GuildMembers",
   DirectMessages: "DirectMessages",
@@ -97,6 +98,7 @@ const resolveDiscordBindings = (discordModule) => {
     intents: {
       Guilds: discordModule.GatewayIntentBits?.Guilds ?? DEFAULT_GATEWAY_INTENTS.Guilds,
       GuildMessages: discordModule.GatewayIntentBits?.GuildMessages ?? DEFAULT_GATEWAY_INTENTS.GuildMessages,
+      GuildMessageReactions: discordModule.GatewayIntentBits?.GuildMessageReactions ?? DEFAULT_GATEWAY_INTENTS.GuildMessageReactions,
       DirectMessageReactions: discordModule.GatewayIntentBits?.DirectMessageReactions ?? DEFAULT_GATEWAY_INTENTS.DirectMessageReactions,
       GuildMembers: discordModule.GatewayIntentBits?.GuildMembers ?? DEFAULT_GATEWAY_INTENTS.GuildMembers,
       DirectMessages: discordModule.GatewayIntentBits?.DirectMessages ?? DEFAULT_GATEWAY_INTENTS.DirectMessages,
@@ -121,6 +123,8 @@ export const createDiscordClient = async ({
   directMessageHandler,
   guildMessageHandler,
   reactionHandler,
+  componentHandler,
+  reactionRemoveHandler,
   guildMemberAddHandler,
   enableGuildMemberEvents = false,
   botIdentity,
@@ -149,6 +153,7 @@ export const createDiscordClient = async ({
   const requestedIntents = [
     intents.Guilds,
     intents.GuildMessages,
+    intents.GuildMessageReactions,
     intents.DirectMessages,
     intents.DirectMessageReactions,
     intents.MessageContent,
@@ -256,6 +261,7 @@ export const createDiscordClient = async ({
   client.on(events.interactionCreate, createInteractionHandler({
     commandMap,
     roleManager,
+    componentHandler,
     logger
   }));
 
@@ -305,6 +311,9 @@ export const createDiscordClient = async ({
       }
     });
   }
+  if (reactionRemoveHandler) client.on("messageReactionRemove", (reaction, user) => {
+    Promise.resolve(reactionRemoveHandler(reaction, user)).catch(error => logger?.warn?.("Reader reaction removal failed.", {error}));
+  });
 
   if (typeof guildMemberAddHandler === "function") {
     client.on(events.guildMemberAdd, (member) => {
@@ -404,11 +413,15 @@ export const createDiscordClient = async ({
     client.destroy?.();
   };
 
-  return {
+  const services = {
     client,
     login,
     registerCommands,
     sendChannelMessage,
+    async fetchChannelMessage(channelId, messageId) {
+      const channel = await fetchChannel(channelId);
+      return channel.messages.fetch(messageId);
+    },
     async reconcileChannelMessage(channelId, {nonce, attemptedAt, payload}) {
       const channel = await fetchChannel(channelId);
       const start = Date.parse(attemptedAt);
@@ -429,6 +442,10 @@ export const createDiscordClient = async ({
       return null; // A truncated history never establishes that an ambiguous send was absent.
     },
     sendDirectMessage,
+    async reconcileDirectMessage(userId, options) {
+      const user = await client.users.fetch(userId), channel = await user.createDM();
+      return services.reconcileChannelMessage(channel.id, options);
+    },
     async fetchDirectMessage(channelId, messageId) {
       const channel = await fetchChannel(channelId, {cache: true});
       return channel.messages.fetch(messageId);
@@ -439,4 +456,5 @@ export const createDiscordClient = async ({
     guildMemberEventsEnabled: enableGuildMemberEvents,
     destroy
   };
+  return services;
 };

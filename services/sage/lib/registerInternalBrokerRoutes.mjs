@@ -4,6 +4,8 @@
 import {createDownloadAllBroker, downloadAllRequestIdError, registerDownloadAllNotificationRoutes} from "./downloadAllBroker.mjs";
 import {registerRavenIngestBroker} from "./registerRavenIngestBroker.mjs";
 import {registerReleaseFeedRoutes} from "./registerReleaseFeedRoutes.mjs";
+import {registerReaderEngagementRoutes} from "./registerReaderEngagementRoutes.mjs";
+import {registerNotificationRoleRoutes} from "./notificationRoleRoutes.mjs";
 import {appendDurableEvent, buildServiceActor} from "./adminEvents.mjs";
 import {knownPortalDiscordCommands, readPortalDiscordSettings} from "./portalDiscordSettings.mjs";
 import {createPortalTriviaService} from "./portalTrivia.mjs";
@@ -1081,6 +1083,8 @@ export const registerInternalBrokerRoutes = (app, {
 }) => {
   registerRavenIngestBroker(app, {config, vaultClient, requireService});
   const releaseFeed = registerReleaseFeedRoutes(app, {config, vaultClient, requireService, logger});
+  const readerEngagement = registerReaderEngagementRoutes(app, {config, vaultClient, requireService});
+  registerNotificationRoleRoutes(app, {config, vaultClient, requireService});
   const downloadAllBroker = createDownloadAllBroker({config, vaultClient, serviceJson});
   const triviaService = createPortalTriviaService({
     config,
@@ -2159,6 +2163,9 @@ export const registerInternalBrokerRoutes = (app, {
   app.post("/api/internal/portal/following", withService(requireService, ["scriptarr-portal"], async (req, res) => {
     const discordUserId = normalizeString(req.body?.discordUserId);
     const nextEntry = buildFollowEntry(req.body || {});
+    if ((await readPortalDiscordSettings(vaultClient)).notifications.readerActionsEnabled || await readerEngagement.owns(discordUserId, nextEntry.titleId)) {
+      res.status(201).json(await readerEngagement.action(discordUserId, nextEntry.titleId, "follow", req.body.requestId)); return;
+    }
     if (!discordUserId || !nextEntry.titleId) {
       res.status(400).json({error: "discordUserId and titleId are required."});
       return;
@@ -2235,11 +2242,15 @@ export const registerInternalBrokerRoutes = (app, {
 
   app.get("/api/internal/portal/notifications/follows", withService(requireService, ["scriptarr-portal"], async (_req, res) => {
     res.json({
-      notifications: await buildFollowNotifications({config, vaultClient, serviceJson})
+      notifications: (await readPortalDiscordSettings(vaultClient)).notifications.readerActionsEnabled
+        ? await readerEngagement.list() : await readerEngagement.hasStarted() ? [] : await buildFollowNotifications({config, vaultClient, serviceJson})
     });
   }));
 
   app.post("/api/internal/portal/notifications/follows/:notificationId/ack", withService(requireService, ["scriptarr-portal"], async (req, res) => {
+    if (req.params.notificationId.startsWith("reader_dm_")) {
+      res.json(await readerEngagement.acknowledge(req.params.notificationId)); return;
+    }
     const parsed = parseFollowNotificationId(req.params.notificationId);
     if (!parsed.discordUserId || !parsed.taskId) {
       res.status(400).json({error: "A valid follow notification id is required."});

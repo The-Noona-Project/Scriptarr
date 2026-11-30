@@ -3,9 +3,18 @@ import {respondWithError, sendInteractionReply} from "./utils.mjs";
 export const createInteractionHandler = ({
   commandMap,
   roleManager,
+  componentHandler,
   logger
 }) => async (interaction) => {
   if (interaction?.isButton?.()) {
+    if (componentHandler) {
+      try {if (await componentHandler(interaction)) return;}
+      catch (error) {
+        logger?.warn?.("Reader component failed.", {error});
+        await sendInteractionReply(interaction, {content: "That action could not be saved. Please try again.", ephemeral: true}).catch(() => {});
+        return;
+      }
+    }
     for (const [commandName, command] of commandMap.entries()) {
       if (typeof command?.handleComponent !== "function") {
         continue;

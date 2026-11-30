@@ -14,6 +14,7 @@ import {buildLibraryPath, canAccessAdmin} from "../../lib/navigationRoutes.js";
 import {buildTitlePath} from "../../lib/titleRoutes.js";
 import {buildAvatarProps} from "../../lib/profile.js";
 import {Avatar, Button, Column, Flex} from "../UiPrimitives.jsx";
+import {SavedTitles} from "../SavedTitles.jsx";
 
 const StylePanel = dynamic(() => import("../OnceStylePanel.jsx"), {
   ssr: false,
@@ -283,6 +284,7 @@ export const ProfilePageClient = () => {
             : <p className="moon-muted">You are not following any titles yet.</p>}
         </div>
       </section>
+      <SavedTitles />
     </div>
   );
 

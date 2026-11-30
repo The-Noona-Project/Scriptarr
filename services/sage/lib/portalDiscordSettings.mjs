@@ -255,7 +255,12 @@ export const normalizePortalAppaSettings = (value = {}) => {
  *   notifications: {
  *     releaseChannelId: string,
  *     updateChannelId: string,
- *     releaseChannelIdsByLibraryType: Record<string, string>
+ *     releaseChannelIdsByLibraryType: Record<string, string>,
+ *     readerActionsEnabled: boolean,
+ *     notificationRoleChannelId: string,
+ *     notificationRoleMessageId: string,
+ *     notificationRoleIdsByLibraryType: Record<string, string>,
+ *     notificationRolesEnabledAt: string
  *   },
  *   trivia: ReturnType<typeof defaultPortalTriviaSettings>,
  *   noonaChat: ReturnType<typeof defaultPortalNoonaChatSettings>,
@@ -274,7 +279,12 @@ export const defaultPortalDiscordSettings = () => ({
   notifications: {
     releaseChannelId: "",
     updateChannelId: "",
-    releaseChannelIdsByLibraryType: {}
+    releaseChannelIdsByLibraryType: {},
+    readerActionsEnabled: false,
+    notificationRoleChannelId: "",
+    notificationRoleMessageId: "",
+    notificationRoleIdsByLibraryType: {},
+    notificationRolesEnabledAt: ""
   },
   trivia: defaultPortalTriviaSettings(),
   noonaChat: defaultPortalNoonaChatSettings(),
@@ -313,7 +323,12 @@ export const normalizePortalDiscordSettings = (value) => {
     notifications: {
       releaseChannelId: normalizeString(notifications.releaseChannelId),
       updateChannelId: normalizeString(notifications.updateChannelId),
-      releaseChannelIdsByLibraryType: normalizeChannelMap(notifications.releaseChannelIdsByLibraryType)
+      releaseChannelIdsByLibraryType: normalizeChannelMap(notifications.releaseChannelIdsByLibraryType),
+      readerActionsEnabled: normalizeBoolean(notifications.readerActionsEnabled, false),
+      notificationRoleChannelId: normalizeString(notifications.notificationRoleChannelId),
+      notificationRoleMessageId: normalizeString(notifications.notificationRoleMessageId),
+      notificationRoleIdsByLibraryType: normalizeChannelMap(notifications.notificationRoleIdsByLibraryType),
+      notificationRolesEnabledAt: normalizeString(notifications.notificationRolesEnabledAt)
     },
     trivia: normalizePortalTriviaSettings(source.trivia),
     noonaChat: normalizePortalNoonaChatSettings(source.noonaChat),

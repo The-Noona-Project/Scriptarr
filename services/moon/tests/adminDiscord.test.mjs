@@ -12,6 +12,11 @@ test("discord settings helper preserves notification channel and command role ru
     notifications: {
       releaseChannelId: " release-channel ",
       updateChannelId: " updates-channel ",
+      readerActionsEnabled: true,
+      notificationRoleChannelId: " roles-channel ",
+      notificationRoleMessageId: " panel ",
+      notificationRoleIdsByLibraryType: {OEL: "oel-role"},
+      notificationRolesEnabledAt: "2026-11-29T00:00:00Z",
       releaseChannelIdsByLibraryType: {
         Manga: " manga-channel ",
         webtoon: "",
@@ -34,6 +39,11 @@ test("discord settings helper preserves notification channel and command role ru
   assert.equal(settings.guildId, "guild");
   assert.equal(settings.notifications.releaseChannelId, "release-channel");
   assert.equal(settings.notifications.updateChannelId, "updates-channel");
+  assert.equal(settings.notifications.readerActionsEnabled, true);
+  assert.equal(settings.notifications.notificationRoleChannelId, "roles-channel");
+  assert.equal(settings.notifications.notificationRoleMessageId, "panel");
+  assert.deepEqual(settings.notifications.notificationRoleIdsByLibraryType, {oel: "oel-role"});
+  assert.equal(settings.notifications.notificationRolesEnabledAt, "2026-11-29T00:00:00Z");
   assert.deepEqual(settings.notifications.releaseChannelIdsByLibraryType, {
     manga: "manga-channel",
     "man-hwa": "manhwa-channel"

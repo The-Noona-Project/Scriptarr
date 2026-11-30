@@ -1,5 +1,24 @@
 # Sage AI Notes
 
+- `readerEngagement.mjs` owns follows, Saved for later, reaction inputs and canonical chapter-ready follow outboxes.
+  Share its per-Vault instance across route registrars. `reader-follow` jobs are authoritative; `moon.following.<uid>`
+  remains the compatibility projection. Baseline ready IDs on subscribe/migration; freeze a pending chapter set before
+  materializing `reader-follow-delivery` jobs. Retain every terminal receipt, independent of task history and feeds.
+  Unfollow changes the generation. Never reopen ambiguous/accepted sends on follow; only a definite DM rejection can
+  be rearmed by explicit follow. These generic job gates assume the supported single Sage runtime, not distributed CAS.
+- Durable follow mutations remain authoritative when reader controls are disabled. The permanent engagement-control
+  marker prevents reverting to legacy task DMs after activation. Bind subscriptions to the account's creation time,
+  recheck account existence at delivery, and reserve capacity for sendable work while rotating ambiguous reconciliation.
+- Reader mutation lock order is user then delivery. Use that order for explicit rearm and acknowledgement; claim and
+  receipt operations need only the delivery lock. Every mutation advances intent, including web actions without IDs.
+  DM Unfollow resolves its durable notification ID server-side and binds actor plus subscription generation.
+- `reader-action` receipts bind request IDs to user/title/action; stale incomplete requests cannot overwrite later
+  intent. Release-message reverse indexes bind reactions to accepted messages. Removing a reaction never reverses a
+  reader decision. `moon.savedTitles.<uid>` is separate from progress, bookmarks and subscriptions.
+- `notificationRoleRoutes.mjs` journals managed panel/role setup before its settings projection and records stable
+  self-role decisions. Repair only managed setup fields; preserve current command gates and reader-actions settings.
+  Admin reconciliation requires `discord.write` and stays Moon -> Sage -> Portal -> Discord.
+
 - Preserve optional `titleLimit` through Portal creation, Raven filters, and notification snapshots. Retain selected
   and deferred-by-limit counters without folding them into policy skips or failure counts. Vault generic jobs hold the durable selection.
 

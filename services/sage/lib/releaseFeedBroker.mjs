@@ -19,6 +19,12 @@ export const createReleaseFeedBroker = ({vaultClient: vault, config, clock = Dat
   let tail = Promise.resolve();
   const serial = work => {const result = tail.catch(() => {}).then(work); tail = result; return result;};
   const now = () => new Date(clock()).toISOString();
+  const indexMessage = async (job, receipt, guildId = "") => {
+    const jobId = `portal_release_message_${receipt.messageId}`;
+    await vault.upsertJob(jobId, {jobId, ownerService: "scriptarr-sage", kind: "portal-release-message",
+      requestedBy: "scriptarr-portal", status: "completed", payload: {titleId: job.payload.titleId,
+        channelId: receipt.channelId, messageId: receipt.messageId, guildId}, result: {}});
+  };
   const save = (jobId, payload, result, old) => vault.upsertJob(jobId, {jobId, ownerService: "scriptarr-sage",
     kind: jobId === CONTROL ? "portal-release-control" : KIND, label: "Discord release feed", requestedBy: "scriptarr-portal",
     status: result.pending?.phase === "ambiguous" ? "blocked" : result.pending || result.chapterWindowOpenedAt ? "running" : "completed",
@@ -86,6 +92,15 @@ export const createReleaseFeedBroker = ({vaultClient: vault, config, clock = Dat
         const chapterBatchReady = titleReady || clock() - Date.parse(openedAt) >= CHAPTER_WINDOW_MS;
         const event = fresh.length && (introduced ? chapterBatchReady : titleReady)
           ? buildReleaseFeedEvent({title, chapters: introduced ? fresh : ready, kind: introduced ? "chapters" : "title", channelId, publicBaseUrl: config.publicBaseUrl}) : null;
+        if (event) {
+          event.sourceUrl = title.sourceUrl || "";
+          event.readerActionsEnabled = settings.notifications.readerActionsEnabled;
+          const role = settings.notifications.notificationRoleIdsByLibraryType?.[event.libraryTypeSlug];
+          const enabledAt = Date.parse(settings.notifications.notificationRolesEnabledAt);
+          if (role && Number.isFinite(enabledAt) && clock() >= enabledAt) event.notificationRoleId = role;
+          event.notificationRoleChannelId = settings.notifications.notificationRoleChannelId;
+          event.guildId = settings.guildId;
+        }
         await save(releaseTitleJobId(title.id), {titleId: title.id}, {...state, introduced, knownChapterIds: [...known],
           // Recheck a held window even without another catalog write; retain its clock across restarts.
           observedVersion: fresh.length ? "" : releaseCardVersion(card),
@@ -108,18 +123,25 @@ export const createReleaseFeedBroker = ({vaultClient: vault, config, clock = Dat
     }),
     record: (id, receipt) => serial(async () => {
       const job = await loadEvent(id), pending = job.result.pending;
-      if (!pending) return job.result.lastReceipt;
+      if (!pending) {
+        const old = job.result.lastReceipt;
+        if (old.messageId !== receipt.messageId || old.channelId !== receipt.channelId) throw fail(409, "A different message is already recorded.");
+        await indexMessage(job, old);
+        return old;
+      }
       if (!/^[0-9]{1,25}$/.test(receipt.messageId || "") || receipt.channelId !== pending.event.channelId) throw fail(400, "The Discord receipt must match this event's channel.");
       if (pending.messageId && pending.messageId !== receipt.messageId) throw fail(409, "A different message is already recorded.");
       if (pending.phase === "pending") throw fail(409, "The release delivery has not been claimed.");
       const next = {...pending, phase: "sent", messageId: receipt.messageId, channelId: receipt.channelId};
       await save(job.jobId, job.payload, {...job.result, pending: next}, job);
+      await indexMessage(job, receipt, pending.event.guildId || "");
       return {...next, event: undefined};
     }),
     acknowledge: id => serial(async () => {
       const job = await loadEvent(id), pending = job.result.pending;
       if (!pending) return {ok: true};
       if (pending.phase !== "sent" || !pending.messageId) throw fail(409, "Record the accepted Discord message before acknowledgement.");
+      await indexMessage(job, pending, pending.event.guildId || "");
       const result = {...job.result, introduced: true, knownChapterIds: [...new Set([...array(job.result.knownChapterIds), ...pending.event.chapters.map(c => c.id)])],
         observedVersion: "", chapterWindowOpenedAt: "", pending: null, lastReceipt: {id, messageId: pending.messageId, channelId: pending.channelId}};
       // Write the per-event tombstone before advancing the title checkpoint, retaining every accepted message.

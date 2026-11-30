@@ -11,9 +11,9 @@ const ok = payload => ({ok: true, payload});
 
 test("rich card has one synopsis, source tags, full art and canonical title/read buttons", () => {
   const payload = buildReleaseCard({...event, artUrl: "attachment://cover.jpg"}, "Pax-Kun");
-  assert.equal(payload.content, undefined); assert.equal(payload.embeds[0].title, "Flying Witch");
-  assert.equal(payload.embeds[0].description, "A source synopsis."); assert.equal(payload.embeds[0].image.url, "attachment://cover.jpg");
-  assert.equal(payload.embeds[0].fields.find(f => f.name === "Tags").value, "Comedy • Magic");
+  assert.equal(payload.content, "✨ New Manga\nA source synopsis."); assert.equal(payload.embeds[0].title, "Flying Witch");
+  assert.equal(payload.embeds[0].description, undefined); assert.equal(payload.embeds[0].image.url, "attachment://cover.jpg");
+  assert.match(payload.embeds[0].fields.find(f => f.name === "Tags").value, /\[Comedy\].*q=Comedy.*\[Magic\].*q=Magic/);
   assert.deepEqual(payload.components[0].components.map(b => b.url), [event.titleUrl, event.readerUrl]);
   assert.doesNotMatch(JSON.stringify(payload), /Window|digest|Last Read/);
   assert.equal(releaseSynopsis("<b>Hi</b> &amp; bye.\nNotes: no"), "Hi & bye.");

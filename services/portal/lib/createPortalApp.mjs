@@ -100,6 +100,10 @@ export const createPortalApp = async ({
     await runtime.start();
     res.json(runtimeStatePayload());
   });
+  app.post("/api/runtime/discord/notification-roles/reconcile", requireServiceToken(config, async (_req, res) => {
+    try {res.json(await runtime.reconcileNotificationRoles());}
+    catch (error) {res.status(409).json({error: error.message || "Notification-role setup failed."});}
+  }));
 
   app.post("/api/runtime/discord/smoke/noona", requireServiceToken(config, async (req, res) => {
     try {

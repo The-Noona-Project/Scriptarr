@@ -1,6 +1,7 @@
 import {FOLLOW_NOTIFICATION_POLL_MS} from "./discord/constants.mjs";
 import {createDownloadAllDelivery} from "./downloadAllDelivery.mjs";
 import {createReleaseFeedDelivery} from "./releaseFeedDelivery.mjs";
+import {createFollowChapterDelivery} from "./followChapterDelivery.mjs";
 import {resolveBulkRunAttention} from "./discord/downloadAllShared.mjs";
 
 const normalizeArray = (value) => Array.isArray(value) ? value : [];
@@ -817,6 +818,7 @@ export const createFollowNotifier = ({
   let inFlightPromise = null;
   let generation = 0;
   const releaseFeedDelivery = createReleaseFeedDelivery({sage, discord, getBrandName, logger});
+  const followChapterDelivery = createFollowChapterDelivery({sage, discord, getBrandName, logger});
   const downloadAllDelivery = createDownloadAllDelivery({sage, discord: adminDiscord || discord,
     botIdentity: adminDiscord ? "appa" : "noona", logger,
     discordForIdentity: (identity) => identity === "noona" ? discord : identity === "appa" ? adminDiscord : null});
@@ -832,7 +834,7 @@ export const createFollowNotifier = ({
     inFlight = true;
     try {
       const canContinue = () => shouldContinue(pollGeneration);
-      await deliverNotifications({
+      if (!await followChapterDelivery.poll(canContinue)) await deliverNotifications({
         list: () => sage?.listFollowNotifications?.(),
         acknowledge: (id) => sage?.acknowledgeFollowNotification?.(id),
         kind: "follow",

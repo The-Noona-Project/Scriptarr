@@ -47,6 +47,12 @@ export const createReleaseFeedDelivery = ({sage, discord, getBrandName = () => "
           delivery = checked(await sage.recordReleaseDelivery(event.id, {messageId: message.id, channelId: message.channelId || message.channel.id})).delivery;
           accepted.delete(event.id);
         }
+        if (event.readerActionsEnabled) {
+          try {
+            message ||= await discord.fetchChannelMessage?.(delivery.channelId || event.channelId, delivery.messageId);
+            for (const emoji of ["🔔", "🔕", "🔖"]) await message?.react?.(emoji);
+          } catch (error) {logger?.warn?.("Release controls could not be seeded.", {notificationId: event.id, error});}
+        }
         checked(await sage.acknowledgeReleaseNotification(event.id));
       } catch (error) {logger?.error?.("Release delivery retained for retry.", {notificationId: event.id, error});}
     }

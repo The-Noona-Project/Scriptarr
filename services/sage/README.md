@@ -248,6 +248,14 @@ content for recovery; continue the existing run after an exhausted recovery wind
 
 Local development requires Node.js 22.19.0 or newer for Sage's pinned HTTP transport.
 
+Reader follows are shared between the website and Discord. Chapter DMs use durable catalogue-readiness checkpoints,
+baseline existing chapters on subscribe, and group new readable chapters for ten minutes or until processing finishes.
+Accepted message receipts survive retries and restarts. Unfollow invalidates pending deliveries. Saved for later is a
+separate reader collection and does not change progress or notifications. Configure persistent reader controls and
+provision or repair the permission-free notification roles from `/admin/discord`.
+Disabling persistent controls pauses chapter DMs while preserving website unfollows. Deleted or replaced reader
+accounts cannot receive pending subscription deliveries.
+
 Missing Content preserves source chapter quality and exact repair identities. It reads compact catalogue pages and loads chapter details only for affected titles.
 
 Bulk-run creation forwards optional Boolean `autoAdvance` while preserving legacy request identities. Conversion reconstruction retains fenced completion history. Download readiness stays behind the Moon-to-Sage service boundary.
