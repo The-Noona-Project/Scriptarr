@@ -36,7 +36,7 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
         const type = id.slice("reader-role:".length);
         if (type !== "clear" && !Object.hasOwn(NOTIFICATION_TYPES, type)) throw new Error("Unknown notification type.");
         await serial(user.id, async () => {
-          const guild = await discord.client.guilds.fetch(settings.guildId), member = await guild.members.fetch(user.id), me = await guild.members.fetchMe();
+          const guild = await discord.client.guilds.fetch(settings.guildId), member = await guild.members.fetch({user: user.id, force: true}), me = await guild.members.fetchMe();
           const channel = await guild.channels.fetch(interaction.channelId);
           if (!channel.permissionsFor(member).has("ViewChannel")) throw new Error("This role panel is unavailable to you.");
           for (const key of type === "clear" ? Object.keys(NOTIFICATION_TYPES) : [type]) {
@@ -69,7 +69,7 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
       if (!["follow", "unfollow", "save", "unsave"].includes(action) || !titleId) throw new Error("Unknown reader control.");
       if (owner && owner !== user.id) throw new Error("This private control belongs to another reader.");
       if (!owner || action === "follow" || action === "save") {
-        const member = await (await discord.client.guilds.fetch(settings.guildId)).members.fetch(user.id);
+        const member = await (await discord.client.guilds.fetch(settings.guildId)).members.fetch({user: user.id, force: true});
         access(user, owner ? settings.guildId : interaction.guildId, member, action);
       }
       await identity(user);
@@ -92,7 +92,7 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
       if (message.author?.id !== discord?.client?.user?.id) return false;
       const source = await sage.releaseMessage({messageId: message.id, channelId: message.channelId});
       if (!source?.ok) return false;
-      const member = await (await discord.client.guilds.fetch(message.guildId)).members.fetch(user.id);
+      const member = await (await discord.client.guilds.fetch(message.guildId)).members.fetch({user: user.id, force: true});
       access(user, message.guildId, member, action);
       await identity(user);
       checked(await sage.readerReaction({discordUserId: user.id, messageId: message.id, channelId: message.channelId,

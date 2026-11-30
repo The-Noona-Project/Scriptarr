@@ -154,3 +154,33 @@ test("encoded metadata links remain within Discord field limits", () => {
   for (const field of card.embeds[0].fields) assert.ok(field.value.length <= 1024, field.name);
   assert.equal(card.embeds[0].fields.find(f => f.name === "Author").value, "王".repeat(120));
 });
+
+test("role toggles use current server membership when member gateway updates are unavailable", async () => {
+  const serverRoles = new Set(["readers"]), intents = new Map(); let cached;
+  const member = () => {const snapshot = new Set(serverRoles); return {roles: {cache: {has: id => snapshot.has(id)},
+    async add(id) {serverRoles.add(id);}, async remove(id) {serverRoles.delete(id);}}};};
+  const guild = {members: {async fetch(options) {if (options?.force) return member(); return cached ||= member();}, async fetchMe() {return {roles: {highest: {position: 10}}};}},
+    channels: {async fetch() {return {permissionsFor: () => ({has: () => true})};}},
+    roles: {async fetch() {return {name: "~Manga~", position: 1, permissions: {bitfield: 0n}};}}};
+  const settings = {guildId: "10", notifications: {notificationRoleChannelId: "11", notificationRoleMessageId: "12", notificationRoleIdsByLibraryType: {manga: "manga"}}};
+  const handler = createReaderActions({getSettings: () => settings, getDiscord: () => ({client: {user: {id: "bot"}, guilds: {fetch: async () => guild}}}),
+    sage: {async notificationRoleIntent(body) {if (!intents.has(body.requestId)) intents.set(body.requestId, {roleId: "manga", desired: body.desired}); return ok(intents.get(body.requestId));}}});
+  const click = {id: "100", customId: "reader-role:manga", user: {id: "1"}, guildId: "10", channelId: "11", message: {id: "12", author: {id: "bot"}},
+    async deferReply() {this.deferred = true;}, async editReply() {}};
+  await handler.component(click); assert.equal(serverRoles.has("manga"), true);
+  await handler.component({...click, id: "101"}); assert.deepEqual([...serverRoles], ["readers"]);
+});
+
+test("private Follow again rejects a permission revoked after the member was cached", async () => {
+  let allowed = true, cached, writes = 0;
+  const guild = {members: {async fetch(options) {return options?.force ? {allowed} : cached ||= {allowed};}}};
+  const handler = createReaderActions({getSettings: () => ({guildId: "10", notifications: {readerActionsEnabled: true}}),
+    getDiscord: () => ({client: {user: {id: "bot"}, guilds: {fetch: async () => guild}}}),
+    sage: {async upsertDiscordUser() {return ok({});}, async readerAction() {writes++; return ok({});}},
+    roleManager: {checkAccess(subject) {return {allowed: subject.member.allowed, message: "Subscription permission revoked."};}}});
+  const click = {id: "100", customId: "reader:follow:title", user: {id: "1"}, guildId: "10", message: {author: {id: "bot"}},
+    async deferReply() {this.deferred = true;}, async editReply() {}};
+  await handler.component(click); allowed = false;
+  await assert.rejects(handler.component({...click, id: "101", guildId: null, customId: "reader:follow:title:1"}), /permission revoked/);
+  assert.equal(writes, 1);
+});
