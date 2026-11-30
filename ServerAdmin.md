@@ -1,5 +1,17 @@
 # Scriptarr Server Admin Guide
 
+## Source visibility and chapter announcements
+
+Download and metadata source URLs are available only through the existing grant-protected admin interfaces.
+Reader JSON, compatibility APIs and the public automation API omit source links, including nested metadata and
+request snapshots. Artwork transport remains authenticated and functional. Source identities remain in storage
+for downloading, moderation and recovery. Reader request state uses `hasDownloadSelection` rather than a URL.
+
+Noona new-title cards show available chapter ranges; chapter updates and follow DMs distinguish the new readable
+count from the title's total. Ranges never bridge missing chapters or decimal/special editions. Recorded release
+posts can have source fields removed in place without reposting, role mentions, attachment changes or control resets.
+Historical chapter additions require the original event snapshot; today's catalogue cannot reconstruct that history.
+
 ## Bulk download interruption recovery
 
 Use the same `/downloadall continue runid:<id>` run after a broker interruption. Preserve its canonical CBZs,

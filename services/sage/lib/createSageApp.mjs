@@ -29,6 +29,7 @@ import {
   normalizeMoonBrandingSettings
 } from "./adminUiSettings.mjs";
 import {registerMoonV3Routes} from "./registerMoonV3Routes.mjs";
+import {readerSourcePrivacy} from "./readerSourcePrivacy.mjs";
 import {createLiveEventHub} from "./liveEventHub.mjs";
 import {registerSageLiveWebSocketServer} from "./registerLiveWebSocketServer.mjs";
 import {createServiceAuth} from "./serviceAuth.mjs";
@@ -577,6 +578,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   }, logger);
 
   app.use(express.json({limit: INTERNAL_JSON_BODY_LIMIT}));
+  app.use(readerSourcePrivacy(config.publicBaseUrl));
 
   const purgeExpiredPublicSelectionTokens = () => {
     const now = Date.now();

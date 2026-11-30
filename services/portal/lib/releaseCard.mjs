@@ -1,4 +1,5 @@
 /** @file Deterministic, source-backed Discord title cards and compact chapter updates. */
+import {chapterAnnouncement} from "./chapterAnnouncement.mjs";
 const text = value => typeof value === "string" ? value.trim() : "";
 const truncate = (value, limit) => value.length > limit ? value.slice(0, limit - 1).trimEnd() + "…" : value;
 const escape = value => text(value).replace(/([\\*_`~|\[\]])/g, "\\$1").replace(/@/g, "＠");
@@ -19,9 +20,9 @@ export const releaseSynopsis = value => truncate(text(value).split(/\n\s*(?:_{3,
  * @returns {object} Discord message payload.
  */
 export const buildReleaseCard = (event, brand = "Scriptarr") => {
-  const titleUrl = safeUrl(event.titleUrl), readerUrl = safeUrl(event.readerUrl);
+  const announcement = chapterAnnouncement(Array.isArray(event.chapters) ? event.chapters : []);
+  const titleUrl = safeUrl(event.titleUrl), readerUrl = announcement.firstReaderUrl || safeUrl(event.readerUrl);
   const type = truncate(text(event.libraryTypeLabel), 60), siteName = truncate(text(brand), 80), title = truncate(escape(event.titleName), 230);
-  const chapters = Array.isArray(event.chapters) ? event.chapters : [];
   const actions = [{label: "Open title", url: titleUrl}, {label: event.kind === "title" ? "Start reading" : "Read new chapters", url: readerUrl}]
     .filter(action => action.url).map(action => ({type: 2, style: 5, ...action}));
   if (event.readerActionsEnabled && event.titleId && `reader:follow:${event.titleId}`.length <= 100) {
@@ -41,16 +42,10 @@ export const buildReleaseCard = (event, brand = "Scriptarr") => {
     return value.length <= limit ? value : plain;
   };
   if (event.kind === "chapters") {
-    const lines = [];
-    for (const chapter of chapters.slice(0, 12)) {
-      const label = truncate(escape(chapter.label), 90), link = safeUrl(chapter.readerUrl);
-      const line = link ? `[${label}](${link})` : label;
-      if ([...lines, line].join(" · ").length > 1700) break;
-      lines.push(line);
-    }
-    if (chapters.length > lines.length) lines.push(`+${chapters.length - lines.length} more — see the title page.`);
-    return {content: `${ping}📖 New chapters ready`, allowedMentions, embeds: [{title: `New chapter${chapters.length === 1 ? "" : "s"} · ${title}`, url: titleUrl || undefined,
-      description: lines.join(" · "), color: 0x8b5cf6,
+    const total = Math.max(Number(event.chapterCount) || 0, announcement.count);
+    return {content: `${ping}📖 ${announcement.count} new chapter${announcement.count === 1 ? "" : "s"} ready`, allowedMentions, embeds: [{title: `${announcement.count} new chapter${announcement.count === 1 ? "" : "s"} · ${title}`, url: titleUrl || undefined,
+      description: announcement.text, color: 0x8b5cf6,
+      fields: [{name: "Total ready to read", value: `${total} chapter${total === 1 ? "" : "s"}`, inline: true}],
       footer: {text: `${type} • ${siteName} • Noona`}}], components: actions.length ? [{type: 1, components: actions}] : []};
   }
   const seenTags = new Set();
@@ -66,16 +61,16 @@ export const buildReleaseCard = (event, brand = "Scriptarr") => {
     visibleTags.push(next.at(-1));
   }
   const tagLine = visibleTags.join(" • ");
-  const chapterCount = Number(event.chapterCount) || chapters.length;
+  const chapterCount = Number(event.chapterCount) || announcement.count;
   const fields = [
     {name: "Library", value: linked(type || "Library", search()), inline: true},
     event.author ? {name: "Author", value: linked(truncate(event.author, 120), search(event.author)), inline: true} : null,
     {name: "Ready to read", value: `${chapterCount} chapter${chapterCount === 1 ? "" : "s"}`, inline: true},
+    announcement.count ? {name: "Chapters available", value: announcement.text} : null,
     tagLine ? {name: "Tags", value: tagLine + (tags.length > visibleTags.length ? ` • ${linked(`+${tags.length - visibleTags.length} more`, titleUrl, 1021 - tagLine.length)}` : "")} : null,
-    safeUrl(event.sourceUrl) ? {name: "Source", value: linked("View source", safeUrl(event.sourceUrl)), inline: true} : null,
     event.guildId && event.notificationRoleChannelId ? {name: "Alerts", value: `[Choose notification roles](https://discord.com/channels/${event.guildId}/${event.notificationRoleChannelId})`, inline: true} : null
   ].filter(Boolean);
-  return {content: `${ping}✨ New ${type || "title"}\n${truncate(releaseSynopsis(event.summary), 500) || "A synopsis is not available from the source yet."}`,
+  return {content: `${ping}✨ New title added · ${type || "Library"} · ${chapterCount} chapter${chapterCount === 1 ? "" : "s"} ready\n${truncate(releaseSynopsis(event.summary), 500) || "A synopsis is not available yet."}`,
     allowedMentions, embeds: [{title, url: titleUrl || undefined, color: 0x8b5cf6,
     image: event.artUrl ? {url: event.artUrl} : undefined, fields,
     footer: {text: event.readerActionsEnabled ? `${siteName} • 🔔 Follow · 🔕 Unfollow · 🔖 Save for later` : `New ${type || "title"} • ${siteName} • Noona`}}], components: actions.length ? [{type: 1, components: actions}] : []};

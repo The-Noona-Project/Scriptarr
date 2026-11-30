@@ -11,7 +11,7 @@ const ok = payload => ({ok: true, payload});
 
 test("rich card has one synopsis, source tags, full art and canonical title/read buttons", () => {
   const payload = buildReleaseCard({...event, artUrl: "attachment://cover.jpg"}, "Pax-Kun");
-  assert.equal(payload.content, "✨ New Manga\nA source synopsis."); assert.equal(payload.embeds[0].title, "Flying Witch");
+  assert.equal(payload.content, "✨ New title added · Manga · 7 chapters ready\nA source synopsis."); assert.equal(payload.embeds[0].title, "Flying Witch");
   assert.equal(payload.embeds[0].description, undefined); assert.equal(payload.embeds[0].image.url, "attachment://cover.jpg");
   assert.match(payload.embeds[0].fields.find(f => f.name === "Tags").value, /\[Comedy\].*q=Comedy.*\[Magic\].*q=Magic/);
   assert.deepEqual(payload.components[0].components.map(b => b.url), [event.titleUrl, event.readerUrl]);
@@ -25,8 +25,8 @@ test("rich card has one synopsis, source tags, full art and canonical title/read
 test("chapter updates use actual reader links, remain compact, and never repeat a title introduction", () => {
   const payload = buildReleaseCard({...event, kind: "chapters"}, "Pax-Kun");
   assert.match(payload.embeds[0].description, /\[Chapter 1\]\(https:\/\/pax-kun.com\/reader/);
-  assert.equal(payload.embeds[0].image, undefined); assert.equal(payload.embeds[0].fields, undefined);
-  assert.match(payload.embeds[0].title, /^New chapter ·/);
+  assert.equal(payload.embeds[0].image, undefined); assert.equal(payload.embeds[0].fields[0].value, "7 chapters");
+  assert.match(payload.embeds[0].title, /^1 new chapter ·/);
 });
 
 test("large chapter groups fit the embed budget without truncating any reading link", () => {

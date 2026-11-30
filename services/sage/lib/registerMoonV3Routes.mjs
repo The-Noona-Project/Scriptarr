@@ -8,6 +8,7 @@ import {createHash, randomBytes} from "node:crypto";
 import {loadMissingContentTitles} from "./missingContent.mjs";
 import {registerChapterRepairRoutes} from "./registerChapterRepairRoutes.mjs";
 import {registerSourceMetadataRoutes} from "./registerSourceMetadataRoutes.mjs";
+import {createMetadataSourceLinks} from "./metadataSourceLinks.mjs";
 import {Readable} from "node:stream";
 import {hasReadyReaderRevision, readerPageRow, readerVariantQuery} from "./readerVariants.mjs";
 import {ADMIN_ACCESS_DOMAINS} from "@scriptarr/access";
@@ -1554,6 +1555,7 @@ export const registerMoonV3Routes = (app, {
     };
   };
 
+  const metadataSourceLinks = createMetadataSourceLinks(vaultClient);
   const fetchMetadataSearchResults = async (query, {libraryId = ""} = {}) => {
     const normalizedQuery = normalizeString(query);
     if (!normalizedQuery) {
@@ -1596,24 +1598,23 @@ export const registerMoonV3Routes = (app, {
         status: normalizeString(details.status, normalizeString(entry.status))
       };
     }));
-    return {
-      query: normalizedQuery,
-      results: hydratedResults
-    };
+    await metadataSourceLinks.remember(hydratedResults);
+    return {query: normalizedQuery, results: hydratedResults};
   };
 
   const fetchDownloadOptions = async ({query, selectedMetadata}) => {
+    const retainedMetadata = await metadataSourceLinks.restore(normalizeObject(selectedMetadata, {}) || {});
     const payload = await fetchRavenJson("/v1/intake/download-options", {
       method: "POST",
       body: {
         query: normalizeString(query),
-        selectedMetadata: normalizeObject(selectedMetadata, {}) || {}
+        selectedMetadata: retainedMetadata
       }
     });
     return {
       query: normalizeString(payload?.query, normalizeString(query)),
       availability: normalizeString(payload?.availability, "unavailable"),
-      selectedMetadata: normalizeObject(payload?.selectedMetadata, normalizeObject(selectedMetadata, {}) || {}),
+      selectedMetadata: normalizeObject(payload?.selectedMetadata, retainedMetadata),
       results: normalizeArray(payload?.results).map((entry) => normalizeDownloadOption(entry))
     };
   };

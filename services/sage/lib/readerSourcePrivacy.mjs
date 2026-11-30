@@ -1,0 +1,45 @@
+/** @file Reader response boundary: download and metadata origins remain admin-only. */
+const sourceKeys = new Set(["sourceurl", "currentsourceurl", "workkey", "requestworkkey"]);
+const artworkKeys = new Set(["coverurl", "coverthumburl", "thumbnailurl", "imageurl", "avatarurl", "logourl"]);
+
+/** Build a detached reader projection without changing durable download identities.
+ * @param {any} value JSON response value.
+ * @param {string} publicBaseUrl Configured first-party website origin.
+ * @returns {any} JSON safe for reader and automation clients.
+ */
+export const withoutReaderSources = (value, publicBaseUrl) => {
+  const origin = new URL(publicBaseUrl).origin;
+  const firstParty = url => {
+    if (typeof url !== "string" || !url) return true;
+    try {const parsed = new URL(url, origin); return parsed.origin === origin && !parsed.username && !parsed.password;}
+    catch {return false;}
+  };
+  const project = entry => {
+    if (Array.isArray(entry)) return entry.map(project);
+    if (!entry || typeof entry !== "object") return entry;
+    const result = {};
+    if (entry.details?.selectedDownload && Object.hasOwn(entry, "status")) {
+      result.hasDownloadSelection = Boolean(entry.details.selectedDownload.titleUrl);
+    }
+    for (const [key, child] of Object.entries(entry)) {
+      const normalized = key.replace(/[_-]/g, "").toLowerCase();
+      if (sourceKeys.has(normalized)) continue;
+      if (/(?:url|uri|href)$/i.test(key) && !artworkKeys.has(normalized) && !firstParty(child)) continue;
+      result[key] = project(child);
+    }
+    return result;
+  };
+  return project(value);
+};
+
+/** Install source filtering only on reader JSON; admin and internal brokers retain evidence.
+ * @param {string} publicBaseUrl Configured website URL.
+ * @returns {import("express").RequestHandler} Outbound JSON middleware.
+ */
+export const readerSourcePrivacy = publicBaseUrl => (req, res, next) => {
+  if (/^\/api\/(?:moon-v3\/user(?:\/|$)|public\/v1(?:\/|$)|library(?:\/|$)|requests(?:\/|$)|reader(?:\/|$))/i.test(req.path)) {
+    const json = res.json;
+    res.json = function (body) {return json.call(this, withoutReaderSources(body, publicBaseUrl));};
+  }
+  next();
+};
