@@ -1,5 +1,7 @@
 "use client";
 
+import {TitleSaveControl} from "../SavedTitles.jsx";
+
 /**
  * @file Chunked series detail page for Moon's Next user app.
  */
@@ -592,6 +594,7 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
               <Button variant="secondary" size="l" onClick={toggleFollow} disabled={busy}>
                 {following ? "Unfollow" : "Follow"}
               </Button>
+              <TitleSaveControl key={title.id} titleId={title.id} />
               <Button
                 variant="secondary"
                 size="l"

@@ -1,5 +1,10 @@
 # Moon AI Notes
 
+- `SavedTitles.jsx` uses bounded same-origin saved-title pages and the shared engagement state on title pages. Keep
+  saves independent of follows, read progress and bookmarks. Profile and title actions reach Sage only through Moon.
+- `/admin/discord` preserves all managed notification-role IDs and the reader-actions toggle on unrelated saves,
+  includes OEL, and brokers provision/repair with `discord.write`; do not expose bot credentials in browser payloads.
+
 - Moon contains three distinct programs in one runtime: the user app, the dedicated reader app, and the admin app.
 - User-facing library, title, request, following, and profile flows live at `/`.
 - Fullscreen reading lives in the dedicated `/reader` app.

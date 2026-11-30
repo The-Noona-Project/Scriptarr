@@ -870,6 +870,26 @@ backlog over subsequent polls rather than acknowledging hidden entries. Keep bot
 Links, Attach Files and Read Message History permissions enabled. Reader roles need View Channel and Read Message
 History; deny Send Messages for announcement-only feeds. Delete an old combined channel only after verifying its
 replacement destinations and clearing the old fallback setting.
+
+Enable persistent reader controls in `/admin/discord` after updating the website, broker and bot together. New-title
+posts put the source synopsis above the artwork embed, with linked library, author, tags and source fields. Readers
+can Read, Open title or Follow; 🔔 follows, 🔕 unfollows and 🔖 saves for later. Removing a reaction does not undo the
+action. Saved for later appears in the reader profile, independently of progress, bookmarks and follows.
+
+Use **Provision / repair roles and panel** on that admin page to create `#get-roles` beside the Manga feed with the
+same reader/staff visibility, and four permission-free roles: `~Manga~`, `~Manhwa~`, `~Manhua~`, `~OEL~`. Readers can
+toggle them or Clear all. The bot needs Manage Roles, Manage Channels and Add Reactions in addition to the feed
+permissions above; keep the notification roles below its highest role. The action rejects managed roles or roles
+with permissions, reuses the original panel, and journals uncertain creation outcomes for reconciliation. It does
+not modify reader or staff access roles. Only the corresponding opt-in role is allowed in mentions for future new
+titles and grouped chapter posts; activating it does not ping historical posts.
+
+Individual title follows share one durable state between web and Discord. Subscribe/migration captures currently
+readable chapters as a baseline. New complete reader revisions group for ten minutes or flush when processing
+finishes. These DMs are independent of public feeds and download history. Accepted message/channel receipts are kept
+before acknowledgement; old ambiguous outcomes require reconciliation rather than reposting. Definite closed-DM
+rejections remain blocked; the recipient can enable DMs and explicitly Follow again to retry. Unfollow invalidates
+pending generations, and the DM Unfollow control is bound to its recipient.
 If an update channel id is configured, Sage checks `The-Noona-Project/Scriptarr` after the managed image update refresh
 inside the scheduled or manual `update-check` task. New commits since the last posted update are summarized by Oracle
 in Noona's voice, stored durably, and posted by Portal with a stable `update:<latestSha>` id. If Oracle is unavailable

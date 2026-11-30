@@ -223,7 +223,12 @@ export const normalizePortalDiscordSettings = (value = {}, defaults = {}) => {
       releaseChannelIdsByLibraryType: normalizeChannelMap(
         source?.notifications?.releaseChannelIdsByLibraryType,
         normalizedDefaults?.notifications?.releaseChannelIdsByLibraryType
-      )
+      ),
+      readerActionsEnabled: normalizeBoolean(source?.notifications?.readerActionsEnabled, false),
+      notificationRoleChannelId: normalizeOptionalString(source?.notifications?.notificationRoleChannelId),
+      notificationRoleMessageId: normalizeOptionalString(source?.notifications?.notificationRoleMessageId),
+      notificationRoleIdsByLibraryType: normalizeChannelMap(source?.notifications?.notificationRoleIdsByLibraryType),
+      notificationRolesEnabledAt: normalizeOptionalString(source?.notifications?.notificationRolesEnabledAt)
     },
     trivia: normalizeTriviaSettings(source?.trivia, normalizedDefaults?.trivia),
     noonaChat: normalizeNoonaChatSettings(source?.noonaChat, normalizedDefaults?.noonaChat),

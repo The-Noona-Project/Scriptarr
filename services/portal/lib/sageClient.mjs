@@ -117,6 +117,27 @@ export const createSageClient = (config) => {
   };
 
   return {
+    readerAction(payload) {
+      return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/engagement/action", {method: "POST", body: payload});
+    },
+    readerReaction(payload) {
+      return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/engagement/reaction", {method: "POST", body: payload});
+    },
+    releaseMessage(query) {
+      return requestJson(config.sageBaseUrl, authHeader, withQuery("/api/internal/portal/engagement/message", query));
+    },
+    notificationRoleSetup(patch) {
+      return requestJson(config.sageBaseUrl, patch ? jsonHeaders : authHeader, "/api/internal/portal/notification-roles/setup", patch ? {method: "POST", body: patch} : {});
+    },
+    notificationRoleIntent(body) {
+      return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/notification-roles/intent", {method: "POST", body});
+    },
+    prepareFollowNotifications() {
+      return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/notifications/follows/prepare", {method: "POST", body: {}, timeoutMs: 60000});
+    },
+    followDelivery(id, action, body = {}) {
+      return requestJson(config.sageBaseUrl, jsonHeaders, `/api/internal/portal/notifications/follows/${encodeURIComponent(id)}/${action}`, {method: "POST", body});
+    },
     getDiscordSettings() {
       return requestJson(config.sageBaseUrl, authHeader, "/api/internal/portal/discord/settings", {
         retries: Number.isInteger(config.discordSettingsRetries) ? config.discordSettingsRetries : DISCORD_SETTINGS_RETRIES,

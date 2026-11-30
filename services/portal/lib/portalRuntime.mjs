@@ -1,5 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {createDiscordClient} from "./discord/client.mjs";
+import {createReaderActions} from "./discord/readerActions.mjs";
+import {reconcileNotificationRoles} from "./discord/notificationRoles.mjs";
 import {resolveDiscordBotIdentity} from "./discord/botIdentity.mjs";
 import {buildCommandInventory, filterCommandMap} from "./discord/commandCatalog.mjs";
 import {createPortalCommands} from "./discord/commands/index.mjs";
@@ -1189,6 +1191,7 @@ export const createPortalRuntime = ({
 
   const startDiscordClient = async ({enableGuildMemberEvents, splitOverride = null, generation}) => {
     let nextDiscord;
+    const readerActions = createReaderActions({sage, getSettings: () => settings, getDiscord: () => nextDiscord, roleManager});
     const splitEnabled = splitOverride == null ? isAppaSplitEnabled() : Boolean(splitOverride);
     const noonaMentionHandler = createNoonaMentionHandler({
       getSettings: () => settings,
@@ -1209,6 +1212,8 @@ export const createPortalRuntime = ({
       token: config.discordToken,
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
+      componentHandler: readerActions.component,
+      reactionRemoveHandler: (reaction, user) => readerActions.reaction(reaction, user, true),
       roleManager,
       getSettings: () => settings,
       directMessageHandler: splitEnabled ? null : createDirectMessageHandler({
@@ -1225,7 +1230,9 @@ export const createPortalRuntime = ({
           await triviaRuntime?.handleGuildMessage?.(message);
         }
       },
-      reactionHandler: splitEnabled ? null : async (reaction, user) => {
+      reactionHandler: async (reaction, user) => {
+        if (await readerActions.reaction(reaction, user)) return;
+        if (splitEnabled) return;
         const emoji = normalizeString(reaction?.emoji?.name || reaction?.emoji || "");
         if (![DOWNLOADALL_APPROVE_REACTION, DOWNLOADALL_DENY_REACTION].includes(emoji)) {
           return;
@@ -1812,6 +1819,12 @@ export const createPortalRuntime = ({
       };
     },
     renderOnboarding,
+    async reconcileNotificationRoles() {
+      if (!discord?.client || !state.connected) throw new Error("Discord is not connected.");
+      const result = await reconcileNotificationRoles({client: discord.client, settings, sage});
+      await refreshSettings();
+      return result;
+    },
     sendOnboardingTest,
     sendReleaseNotificationTest,
     sendUpdateNotificationTest,

@@ -1,5 +1,11 @@
 # Moon
 
+Save titles for later from their title page or a Discord release card. Your profile shows this reading list separately
+from the active bookshelf and follows; saving does not start reading or enable chapter DMs. Follow a title from either
+surface for private notifications when new chapters become readable, and unfollow from the website or a notification.
+Discord admin includes Manga, Manhwa, Manhua and OEL release destinations, a persistent reader-controls toggle, and a
+provision/repair action for the four notification roles and the shared get-roles panel.
+
 Admin Missing Content supports selected chapter repair for library root administrators. Select up to 50 damaged
 chapters from their saved source, then follow the existing queue for progress or retry. Healthy sibling chapters
 remain unchanged, and an incomplete repair keeps the current readable version available.

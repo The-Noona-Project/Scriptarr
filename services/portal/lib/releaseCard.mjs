@@ -24,6 +24,19 @@ export const buildReleaseCard = (event, brand = "Scriptarr") => {
   const chapters = Array.isArray(event.chapters) ? event.chapters : [];
   const actions = [{label: "Open title", url: titleUrl}, {label: event.kind === "title" ? "Start reading" : "Read new chapters", url: readerUrl}]
     .filter(action => action.url).map(action => ({type: 2, style: 5, ...action}));
+  if (event.readerActionsEnabled && event.titleId && `reader:follow:${event.titleId}`.length <= 100) {
+    actions.push({type: 2, style: 1, label: "Follow", emoji: {name: "🔔"}, custom_id: `reader:follow:${event.titleId}`});
+  }
+  const roleId = /^\d{1,25}$/.test(event.notificationRoleId || "") ? event.notificationRoleId : "";
+  const allowedMentions = {parse: [], roles: roleId ? [roleId] : []};
+  const ping = roleId ? `<@&${roleId}> ` : "";
+  const search = query => {
+    if (!titleUrl) return "";
+    const url = new URL("/library", titleUrl); url.searchParams.set("type", event.libraryTypeSlug || "manga");
+    if (query) url.searchParams.set("q", query);
+    return url.href;
+  };
+  const linked = (label, url) => url ? `[${escape(label)}](${url})` : escape(label);
   if (event.kind === "chapters") {
     const lines = [];
     for (const chapter of chapters.slice(0, 12)) {
@@ -33,7 +46,7 @@ export const buildReleaseCard = (event, brand = "Scriptarr") => {
       lines.push(line);
     }
     if (chapters.length > lines.length) lines.push(`+${chapters.length - lines.length} more — see the title page.`);
-    return {allowedMentions: {parse: []}, embeds: [{title: `New chapter${chapters.length === 1 ? "" : "s"} · ${title}`, url: titleUrl || undefined,
+    return {content: `${ping}📖 New chapters ready`, allowedMentions, embeds: [{title: `New chapter${chapters.length === 1 ? "" : "s"} · ${title}`, url: titleUrl || undefined,
       description: lines.join(" · "), color: 0x8b5cf6,
       footer: {text: `${type} • ${siteName} • Noona`}}], components: actions.length ? [{type: 1, components: actions}] : []};
   }
@@ -43,16 +56,24 @@ export const buildReleaseCard = (event, brand = "Scriptarr") => {
     if (!key || seenTags.has(key)) return false;
     seenTags.add(key); return true;
   }).map(text);
-  const tagLine = tags.slice(0, 8).map(t => escape(t)).join(" • ");
+  const visibleTags = [];
+  for (const tag of tags.slice(0, 8)) {
+    const next = [...visibleTags, linked(tag, search(tag))];
+    if (next.join(" • ").length > 850) break;
+    visibleTags.push(next.at(-1));
+  }
+  const tagLine = visibleTags.join(" • ");
   const chapterCount = Number(event.chapterCount) || chapters.length;
   const fields = [
-    {name: "Library", value: type || "Library", inline: true},
-    event.author ? {name: "Author", value: truncate(escape(event.author), 250), inline: true} : null,
+    {name: "Library", value: linked(type || "Library", search()), inline: true},
+    event.author ? {name: "Author", value: linked(truncate(event.author, 120), search(event.author)), inline: true} : null,
     {name: "Ready to read", value: `${chapterCount} chapter${chapterCount === 1 ? "" : "s"}`, inline: true},
-    tagLine ? {name: "Tags", value: truncate(tagLine + (tags.length > 8 ? ` • +${tags.length - 8} more on the title page` : ""), 1024)} : null
+    tagLine ? {name: "Tags", value: tagLine + (tags.length > visibleTags.length ? ` • ${linked(`+${tags.length - visibleTags.length} more`, titleUrl)}` : "")} : null,
+    safeUrl(event.sourceUrl) ? {name: "Source", value: linked("View source", safeUrl(event.sourceUrl)), inline: true} : null,
+    event.guildId && event.notificationRoleChannelId ? {name: "Alerts", value: `[Choose notification roles](https://discord.com/channels/${event.guildId}/${event.notificationRoleChannelId})`, inline: true} : null
   ].filter(Boolean);
-  return {allowedMentions: {parse: []}, embeds: [{title, url: titleUrl || undefined,
-    description: releaseSynopsis(event.summary) || "A synopsis is not available from the source yet.", color: 0x8b5cf6,
+  return {content: `${ping}✨ New ${type || "title"}\n${truncate(releaseSynopsis(event.summary), 500) || "A synopsis is not available from the source yet."}`,
+    allowedMentions, embeds: [{title, url: titleUrl || undefined, color: 0x8b5cf6,
     image: event.artUrl ? {url: event.artUrl} : undefined, fields,
-    footer: {text: `New ${type || "title"} • ${siteName} • Noona`}}], components: actions.length ? [{type: 1, components: actions}] : []};
+    footer: {text: event.readerActionsEnabled ? `${siteName} • 🔔 Follow · 🔕 Unfollow · 🔖 Save for later` : `New ${type || "title"} • ${siteName} • Noona`}}], components: actions.length ? [{type: 1, components: actions}] : []};
 };

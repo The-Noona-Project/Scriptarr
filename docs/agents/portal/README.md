@@ -1,5 +1,14 @@
 # Portal AI Notes
 
+- `readerActions.mjs` handles stateless Noona buttons and registered release-message reactions before command pickers.
+  Actor IDs come from Discord; private controls carry an owner binding. Reaction removal clears only its input receipt.
+  Follow/unfollow/save decisions go through Sage, never a session-local title picker. `notificationRoles.mjs` serializes
+  provision/repair and uses only the four configured permission-free roles, below the bot's highest role.
+- `followChapterDelivery.mjs` replaces task-derived follow DMs when `notifications.readerActionsEnabled` is enabled.
+  Keep stable 25-character nonces, accepted receipts before acknowledgements, and old ambiguous-send reconciliation.
+  Definite Discord DM rejection blocks only that outbox record. Do not append AI prose or fall back to legacy delivery
+  when the canonical notification broker is unavailable. Other request/system notification contracts stay unchanged.
+
 - `titlelimit` is an optional positive Discord integer forwarded as `titleLimit` through Sage. Do not confuse it with
   `groupsize`, drop it from retries, or present deferred candidates as failures. Existing uncapped command payloads remain compatible.
 

@@ -12,7 +12,7 @@ import {formatDate, formatDisplayValue, normalizeString} from "../lib/format.js"
 import {AdminActionBanner, AdminDenseTable, AdminStatusBadge} from "./AdminUi.jsx";
 
 const normalizeArray = (value) => Array.isArray(value) ? value : [];
-const RELEASE_LIBRARY_TYPES = ["manga", "manhwa", "manhua", "webtoon", "comic"];
+const RELEASE_LIBRARY_TYPES = ["manga", "manhwa", "manhua", "oel", "webtoon", "comic"];
 
 const parseChannelIds = (value) => normalizeString(value)
   .split(/[\s,]+/g)
@@ -359,6 +359,27 @@ export const DiscordPage = ({user}) => {
             <button className="admin-button ghost" type="button" disabled={!canWrite || busy !== ""} onClick={reload}>Reload runtime</button>
             <button className="admin-button ghost" type="button" disabled={!canWrite || busy !== "" || !hasReleaseChannel} onClick={testRelease}>Test release post</button>
             <button className="admin-button ghost" type="button" disabled={!canWrite || busy !== "" || !draft.notifications.updateChannelId} onClick={testUpdate}>Test update post</button>
+          </div>
+        </article>
+
+        <article className="admin-panel">
+          <div className="admin-section-heading"><div>
+            <div className="admin-kicker">Reader alerts</div><h2>Notification roles and title actions</h2>
+            <p className="admin-muted">Permission-free opt-in roles mention readers for new titles and grouped chapter updates. Individual title follows send private chapter DMs.</p>
+          </div></div>
+          <div className="admin-task-form">
+            <label><span>Enable persistent follow/save controls and chapter-ready DMs</span>
+              <input type="checkbox" disabled={!canWrite} checked={draft.notifications.readerActionsEnabled} onChange={event => setNotifications({readerActionsEnabled: event.target.checked})} />
+            </label>
+            <label><span>Get-roles channel</span><input readOnly value={draft.notifications.notificationRoleChannelId} /></label>
+            <label><span>Role panel message</span><input readOnly value={draft.notifications.notificationRoleMessageId} /></label>
+            {["manga", "manhwa", "manhua", "oel"].map(type => <label key={type}><span>{type === "oel" ? "OEL" : formatTypeLabel(type)} notification role</span>
+              <input readOnly value={draft.notifications.notificationRoleIdsByLibraryType[type] || ""} /></label>)}
+          </div>
+          <div className="admin-action-row">
+            <button className="admin-button solid" disabled={!canWrite || busy !== ""} onClick={save}>Save settings</button>
+            <button className="admin-button ghost" disabled={!canWrite || busy !== "" || !draft.guildId || !hasReleaseChannel}
+              onClick={() => saveThenRunAction("Provision or repair notification roles", "/api/moon/v3/admin/discord/notification-roles/reconcile", {method: "POST", json: {}}, () => refresh())}>Provision / repair roles and panel</button>
           </div>
         </article>
 
