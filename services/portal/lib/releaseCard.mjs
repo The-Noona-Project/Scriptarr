@@ -11,7 +11,7 @@ const safeUrl = value => {try {const url = new URL(value); return ["https:", "ht
  */
 export const releaseSynopsis = value => truncate(text(value).split(/\n\s*(?:_{3,}|-{3,}|\*{0,2}(?:Links|Notes?)\s*:\*{0,2})/i)[0]
   .replace(/<br\s*\/?\s*>/gi, "\n").replace(/<[^>]*>/g, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-  .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/https?:\/\/[^\s<>"')]+/gi, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\n{3,}/g, "\n\n").replace(/@/g, "＠").trim(), 900);
 
 /** Render canonical notification facts once, with useful reader links and no AI appendix.

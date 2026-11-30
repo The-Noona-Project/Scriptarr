@@ -23,6 +23,16 @@ test("nested source projections omit origins while preserving artwork, reader li
   assert.equal(withoutReaderSources({url: "//evil.test/source"}, origin).url, undefined);
 });
 
+test("provider synopsis link destinations are hidden without changing user notes or saved metadata", () => {
+  const metadata = {summary: 'A synopsis. [Official edition](https://provider.example/title) <a href="https://provider.example/source">Edition</a> https://provider.example/raw',
+    notes: "User note https://provider.example/note"};
+  const result = withoutReaderSources(metadata, origin);
+  assert.doesNotMatch(result.summary, /provider.example/);
+  assert.match(result.summary, /A synopsis\. Official edition Edition/);
+  assert.equal(result.notes, metadata.notes);
+  assert.match(metadata.summary, /provider.example/);
+});
+
 test("real HTTP boundary covers reader, compatibility and public APIs but leaves admin/internal evidence alone", async () => {
   const app = express(); app.use(readerSourcePrivacy(origin));
   const paths = ["/api/moon-v3/user/title/t", "/api/moon-v3/user/title/t/metadata", "/api/moon-v3/user/requests", "/api/public/v1/search", "/api/library", "/api/requests", "/api/reader/progress"];
