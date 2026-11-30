@@ -4,6 +4,8 @@
   source evidence behind their existing auth. Do not mutate stored targets or filter inbound intake selections.
   Nested external navigation URLs and URL-bearing work identities are omitted; artwork and first-party links remain.
   `hasDownloadSelection` preserves request status semantics without exposing `selectedDownload.titleUrl`.
+  `metadataSourceLinks.mjs` retains the latest 5,000 exact provider/edition search URLs in a Sage-owned Vault setting;
+  restore these before intake so a later provider-detail outage does not depend on a browser-held source URL.
 
 - `readerEngagement.mjs` owns follows, Saved for later, reaction inputs and canonical chapter-ready follow outboxes.
   Share its per-Vault instance across route registrars. `reader-follow` jobs are authoritative; `moon.following.<uid>`
