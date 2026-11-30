@@ -253,6 +253,8 @@ baseline existing chapters on subscribe, and group new readable chapters for ten
 Accepted message receipts survive retries and restarts. Unfollow invalidates pending deliveries. Saved for later is a
 separate reader collection and does not change progress or notifications. Configure persistent reader controls and
 provision or repair the permission-free notification roles from `/admin/discord`.
+Disabling persistent controls pauses chapter DMs while preserving website unfollows. Deleted or replaced reader
+accounts cannot receive pending subscription deliveries.
 
 Missing Content preserves source chapter quality and exact repair identities. It reads compact catalogue pages and loads chapter details only for affected titles.
 

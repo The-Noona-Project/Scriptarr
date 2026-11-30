@@ -890,6 +890,8 @@ finishes. These DMs are independent of public feeds and download history. Accept
 before acknowledgement; old ambiguous outcomes require reconciliation rather than reposting. Definite closed-DM
 rejections remain blocked; the recipient can enable DMs and explicitly Follow again to retry. Unfollow invalidates
 pending generations, and the DM Unfollow control is bound to its recipient.
+Disabling reader controls pauses this delivery path without reverting to old task notifications. Website unfollows
+still update durable membership. Removed or replaced reader accounts cannot receive pending subscription DMs.
 If an update channel id is configured, Sage checks `The-Noona-Project/Scriptarr` after the managed image update refresh
 inside the scheduled or manual `update-check` task. New commits since the last posted update are summarized by Oracle
 in Noona's voice, stored durably, and posted by Portal with a stable `update:<latestSha>` id. If Oracle is unavailable

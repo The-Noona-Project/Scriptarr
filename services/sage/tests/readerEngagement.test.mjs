@@ -1,16 +1,19 @@
 /** @file Reader membership, canonical chapter checkpoints and durable delivery recovery. */
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {getReaderEngagement} from "../lib/readerEngagement.mjs";
 
 const chapter = id => ({id, chapterNumber: id, available: true, pageCount: 2, ingestStatus: "ready",
   ingestRevision: "webp-0123456789abcdef", ingestedPageCount: 2, sourcePageCount: 2,
   expectedSegmentCount: 2, ingestedSegmentCount: 2, segmentsReady: true});
 const fixture = () => {
-  const settings = new Map(), jobs = new Map(); let time = Date.parse("2026-11-29T00:00:00Z"), fault;
+  const settings = new Map(), jobs = new Map(); let time = Date.parse("2026-11-29T00:00:00Z"), fault, deleted = false;
+  const account = {discordUserId: "1", createdAt: "2026-11-01T00:00:00Z"};
   const book = {id: "title", title: "Canonical title", libraryTypeSlug: "manga", ingestStatus: "ready", chapters: [chapter("1")]};
   const vault = {
-    async listUsers() {return [{discordUserId: "1"}];},
+    async listUsers() {return deleted ? [] : [structuredClone(account)];},
+    async getUserByDiscordId(id) {return !deleted && id === "1" ? structuredClone(account) : null;},
     async getSetting(id) {return {value: structuredClone(settings.get(id))};},
     async setSetting(id, value) {settings.set(id, structuredClone(value));},
     async getJob(id) {return structuredClone(jobs.get(id));},
@@ -19,7 +22,7 @@ const fixture = () => {
     async getRavenTitle(id) {return id === book.id ? structuredClone(book) : null;}
   };
   const make = () => getReaderEngagement({...vault}, {publicBaseUrl: "https://pax-kun.com"}, () => time);
-  return {book, settings, jobs, make, fail: fn => {fault = fn;}, advance: ms => {time += ms;}};
+  return {book, settings, jobs, make, account, removeAccount: () => {deleted = true;}, restoreAccount: () => {deleted = false; account.createdAt = "2026-11-29T00:00:00Z";}, fail: fn => {fault = fn;}, advance: ms => {time += ms;}};
 };
 
 test("subscribe and legacy migration baseline readable chapters; saves stay independent", async () => {
@@ -89,4 +92,35 @@ test("more than 500 terminal receipts remain durable and observational polling n
   assert.equal([...f.jobs.values()].filter(j => j.kind === "reader-follow-delivery").length, 504);
   const before = JSON.stringify([...f.jobs]); await f.make().list(); await r.list(); assert.equal(JSON.stringify([...f.jobs]), before);
   await f.make().prepare(); assert.deepEqual(await r.list(), []);
+});
+
+test("deleted and recreated accounts cannot receive old subscription deliveries", async () => {
+  const f = fixture(), r = f.make(); await r.action("1", "title", "follow"); f.book.chapters.push(chapter("2")); await r.prepare();
+  const event = (await r.list())[0]; f.removeAccount(); assert.deepEqual(await r.list(), []);
+  await assert.rejects(r.begin(event.id), /subscription changed/);
+  f.restoreAccount(); assert.deepEqual(await r.list(), []);
+  await r.prepare(); assert.deepEqual(await r.list(), []);
+  await r.action("1", "title", "follow", "new-account-approval"); await r.prepare(); assert.deepEqual(await r.list(), []);
+});
+
+test("uncertain sends rotate without starving fresh pending notifications", async () => {
+  const f = fixture(), r = f.make(); await r.action("1", "title", "follow"); f.book.chapters.push(chapter("2")); await r.prepare();
+  const original = [...f.jobs.values()].find(j => j.kind === "reader-follow-delivery"), id = original.jobId;
+  for (let i = 0; i < 60; i++) {
+    const clone = structuredClone(original); clone.jobId = `reader_dm_${createHash("sha256").update(String(i)).digest("hex")}`;
+    clone.payload.event.id = clone.jobId; clone.result = {phase: "ambiguous"}; clone.updatedAt = new Date(1000 * i).toISOString();
+    f.jobs.set(clone.jobId, clone);
+  }
+  f.jobs.delete(id); f.jobs.set(id, original);
+  const first = await r.list(); assert.equal(first.length, 50); assert.ok(first.some(e => e.id === id));
+  const oldest = first.find(e => e.delivery.phase === "ambiguous"); await r.begin(oldest.id);
+  const second = await r.list(); assert.equal(second.some(e => e.id === oldest.id), false); assert.ok(second.some(e => e.id === id));
+});
+
+test("durable unfollow remains authoritative across notification disable and re-enable", async () => {
+  const f = fixture(), r = f.make(); assert.equal(await r.hasStarted(), false); await r.action("1", "title", "follow");
+  assert.equal(await r.hasStarted(), true); assert.equal(await r.owns("1", "title"), true);
+  f.settings.set("portal.discord", {notifications: {readerActionsEnabled: false}});
+  await r.action("1", "title", "unfollow"); f.settings.set("portal.discord", {notifications: {readerActionsEnabled: true}});
+  await r.prepare(); assert.equal((await r.state("1", "title")).following, false); assert.deepEqual(await r.list(), []);
 });

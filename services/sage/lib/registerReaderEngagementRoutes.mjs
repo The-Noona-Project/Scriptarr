@@ -26,7 +26,7 @@ export const registerReaderEngagementRoutes = (app, {vaultClient, config, requir
     route("get", `${prefix}/saved-titles`, auth, async req => reader.saved(await user(req), req.query));
     route("post", `${prefix}/notifications/follows/prepare`, auth, async () => {
       const settings = await readPortalDiscordSettings(vaultClient);
-      return settings.notifications.readerActionsEnabled ? reader.prepare() : {ok: true, legacy: true};
+      return settings.notifications.readerActionsEnabled ? reader.prepare() : await reader.hasStarted() ? {ok: true, disabled: true} : {ok: true, legacy: true};
     });
     for (const action of ["begin", "delivery", "blocked"]) route("post", `${prefix}/notifications/follows/:id/${action}`, auth,
       req => action === "begin" ? reader.begin(req.params.id) : action === "delivery" ? reader.record(req.params.id, req.body || {}) : reader.block(req.params.id));

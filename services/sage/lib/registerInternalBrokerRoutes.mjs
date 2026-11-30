@@ -2163,7 +2163,7 @@ export const registerInternalBrokerRoutes = (app, {
   app.post("/api/internal/portal/following", withService(requireService, ["scriptarr-portal"], async (req, res) => {
     const discordUserId = normalizeString(req.body?.discordUserId);
     const nextEntry = buildFollowEntry(req.body || {});
-    if ((await readPortalDiscordSettings(vaultClient)).notifications.readerActionsEnabled) {
+    if ((await readPortalDiscordSettings(vaultClient)).notifications.readerActionsEnabled || await readerEngagement.owns(discordUserId, nextEntry.titleId)) {
       res.status(201).json(await readerEngagement.action(discordUserId, nextEntry.titleId, "follow", req.body.requestId)); return;
     }
     if (!discordUserId || !nextEntry.titleId) {
@@ -2243,7 +2243,7 @@ export const registerInternalBrokerRoutes = (app, {
   app.get("/api/internal/portal/notifications/follows", withService(requireService, ["scriptarr-portal"], async (_req, res) => {
     res.json({
       notifications: (await readPortalDiscordSettings(vaultClient)).notifications.readerActionsEnabled
-        ? await readerEngagement.list() : await buildFollowNotifications({config, vaultClient, serviceJson})
+        ? await readerEngagement.list() : await readerEngagement.hasStarted() ? [] : await buildFollowNotifications({config, vaultClient, serviceJson})
     });
   }));
 

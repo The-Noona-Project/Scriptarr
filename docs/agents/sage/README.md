@@ -6,6 +6,9 @@
   materializing `reader-follow-delivery` jobs. Retain every terminal receipt, independent of task history and feeds.
   Unfollow changes the generation. Never reopen ambiguous/accepted sends on follow; only a definite DM rejection can
   be rearmed by explicit follow. These generic job gates assume the supported single Sage runtime, not distributed CAS.
+- Durable follow mutations remain authoritative when reader controls are disabled. The permanent engagement-control
+  marker prevents reverting to legacy task DMs after activation. Bind subscriptions to the account's creation time,
+  recheck account existence at delivery, and reserve capacity for sendable work while rotating ambiguous reconciliation.
 - `reader-action` receipts bind request IDs to user/title/action; stale incomplete requests cannot overwrite later
   intent. Release-message reverse indexes bind reactions to accepted messages. Removing a reaction never reverses a
   reader decision. `moon.savedTitles.<uid>` is separate from progress, bookmarks and subscriptions.

@@ -70,6 +70,7 @@ test("closed DMs become an actionable blocked receipt; preparation failures neve
   const delivery = createFollowChapterDelivery({sage, getBrandName: () => "Pax-Kun", discord: {async sendDirectMessage() {throw Object.assign(Error("closed"), {code: 50007});}}});
   assert.equal(await delivery.poll(() => true), true); assert.equal(blocked, 1);
   sage.prepareFollowNotifications = async () => {throw Error("offline");}; assert.equal(await delivery.poll(() => true), true);
+  sage.prepareFollowNotifications = async () => ok({disabled: true}); assert.equal(await delivery.poll(() => true), true);
 });
 
 test("concurrent panel provisioning and interrupted receipt reuse permission-free roles and the original message", async () => {

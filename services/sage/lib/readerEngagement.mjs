@@ -9,6 +9,7 @@ const text = value => typeof value === "string" ? value.trim() : "";
 const fail = (status, message) => Object.assign(new Error(message), {status});
 const subscriptionId = (user, title) => `reader_follow_${hash([user, title])}`;
 const projectionKey = user => `moon.following.${user}`;
+const CONTROL = "reader_engagement_control";
 const publicTitle = title => ({titleId: title.id, title: title.title, latestChapter: title.latestChapter || "",
   mediaType: title.mediaType || title.libraryTypeSlug, libraryTypeLabel: title.libraryTypeLabel,
   libraryTypeSlug: title.libraryTypeSlug});
@@ -39,6 +40,7 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
     return row;
   };
   const following = async user => array((await vault.getSetting(projectionKey(user)))?.value);
+  const started = async () => {if (!await vault.getJob(CONTROL)) await save(CONTROL, "reader-engagement-control", {}, {});};
   const syncProjection = async job => {
     const user = job.payload.discordUserId, id = job.payload.titleId;
     const rows = (await following(user)).filter(row => row.titleId !== id);
@@ -46,7 +48,7 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
     await vault.setSetting(projectionKey(user), rows);
     return rows;
   };
-  const mutate = async (user, id, action) => {
+  const mutate = async (user, id, action, account) => {
     if (!["follow", "unfollow", "save", "unsave"].includes(action)) throw fail(400, "Unsupported reader action.");
     if (action === "save" || action === "unsave") {
       const key = `moon.savedTitles.${user}`, current = array((await vault.getSetting(key))?.value);
@@ -56,6 +58,7 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
       await vault.setSetting(key, rows);
       return {saved: action === "save", titleId: id};
     }
+    await started();
     const jobId = subscriptionId(user, id), old = await vault.getJob(jobId), active = action === "follow";
     let job = old;
     if (active && old?.payload.active && old.result.pending) {
@@ -65,9 +68,9 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
         await save(delivery.jobId, delivery.kind, delivery.payload, {phase: "pending"}, delivery);
       }
     }
-    if (!old || old.payload.active !== active) {
+    if (!old || old.payload.active !== active || old.payload.principalCreatedAt !== account.createdAt) {
       const row = active ? await title(id) : null;
-      job = await save(jobId, "reader-follow", {discordUserId: user, titleId: id, active, generation: randomUUID(),
+      job = await save(jobId, "reader-follow", {discordUserId: user, titleId: id, active, generation: randomUUID(), principalCreatedAt: account.createdAt,
         title: row ? publicTitle(row) : old?.payload.title || {titleId: id}},
       {knownChapterIds: row ? releaseReadyChapters(row).map(c => c.id) : [], pending: null, windowOpenedAt: ""}, old);
     }
@@ -82,13 +85,19 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
   };
   const liveMembership = async delivery => {
     const sub = await vault.getJob(delivery.payload.subscriptionId);
-    return sub?.payload.active && sub.payload.generation === delivery.payload.generation ? sub : null;
+    if (!sub?.payload.active || sub.payload.generation !== delivery.payload.generation) return null;
+    const account = await vault.getUserByDiscordId(sub.payload.discordUserId);
+    return account && account.createdAt === sub.payload.principalCreatedAt ? sub : null;
   };
   const api = {
+    owns: async (user, id) => Boolean(await vault.getJob(subscriptionId(user, id))),
+    hasStarted: async () => Boolean(await vault.getJob(CONTROL)),
     action: (user, id, action, requestId = "") => serial(`user:${user}`, async () => {
       if (!/^\d{1,25}$/.test(user || "")) throw fail(400, "A reader identity is required.");
       if (typeof id !== "string" || !/^[\w-]{1,150}$/.test(id)) throw fail(400, "A valid title is required.");
       if (typeof requestId !== "string" || requestId.length > 200) throw fail(400, "Invalid action identity.");
+      const account = await vault.getUserByDiscordId(user);
+      if (!account) throw fail(403, "A registered reader is required.");
       const receiptId = `reader_action_${hash([user, requestId])}`;
       const fingerprint = hash([id, action]);
       const old = requestId ? await vault.getJob(receiptId) : null;
@@ -102,7 +111,7 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
           await vault.setSetting(intentKey, requestId);
         }
       }
-      const response = await mutate(user, id, action);
+      const response = await mutate(user, id, action, account);
       if (requestId) await save(receiptId, "reader-action", {discordUserId: user, fingerprint}, {response}, old);
       return response;
     }),
@@ -133,8 +142,12 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
         saved: array((await vault.getSetting(`moon.savedTitles.${user}`))?.value).some(row => row.titleId === id)};
     },
     prepare: () => serial("prepare", async () => {
+      await started();
+      const users = await vault.listUsers();
+      if (!Array.isArray(users)) throw fail(503, "Reader identities are unavailable.");
+      const accounts = new Map(users.map(user => [user.discordUserId, user]));
       // Migrate legacy follows by capturing current readiness; never replay old task completions.
-      for (const user of array(await vault.listUsers())) {
+      for (const user of users) {
         for (const entry of await following(user.discordUserId)) {
           if (!await vault.getJob(subscriptionId(user.discordUserId, entry.titleId))) {
             try {await api.action(user.discordUserId, entry.titleId, "follow");}
@@ -150,6 +163,13 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
       for (const original of array(await vault.listJobs({ownerService: "scriptarr-sage", kind: "reader-follow"}))) {
         await serial(`user:${original.payload.discordUserId}`, async () => {
           let job = await vault.getJob(original.jobId);
+          const account = accounts.get(job.payload.discordUserId);
+          if (!account || account.createdAt !== job.payload.principalCreatedAt) {
+            if (job.payload.active) job = await save(job.jobId, job.kind, {...job.payload, active: false, generation: randomUUID()},
+              {...job.result, pending: null, problem: "Reader account was removed or replaced."}, job);
+            if (account) await syncProjection(job);
+            return;
+          }
           await syncProjection(job);
           if (!job.payload.active || job.result.pending) return;
           const id = job.payload.titleId;
@@ -187,10 +207,15 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
       const result = [];
       for (const job of array(await vault.listJobs({ownerService: "scriptarr-sage", kind: "reader-follow-delivery"}))) {
         if (!["acknowledged", "blocked"].includes(job.result.phase) && await liveMembership(job)) {
-          result.push({...job.payload.event, delivery: job.result});
+          result.push({...job.payload.event, delivery: {...job.result, updatedAt: job.updatedAt}});
         }
       }
-      return result.slice(0, 50);
+      const uncertain = row => row.delivery.phase === "ambiguous" || row.delivery.phase === "sending"
+        && clock() - Date.parse(row.delivery.attemptedAt) >= 120000;
+      const byAge = (a, b) => String(a.delivery.updatedAt || "").localeCompare(String(b.delivery.updatedAt || ""));
+      const ambiguous = result.filter(uncertain).sort(byAge), sendable = result.filter(row => !uncertain(row));
+      const ready = sendable.slice(0, ambiguous.length ? 40 : 50);
+      return [...ready, ...ambiguous.slice(0, 50 - ready.length)];
     },
     begin: id => serial(id, async () => {
       const job = await loadDelivery(id);

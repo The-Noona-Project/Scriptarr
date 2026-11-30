@@ -5732,7 +5732,7 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.post("/api/moon-v3/user/following", withUser(requireUser, async (req, res) => {
-    if ((await readPortalDiscordSettings()).notifications.readerActionsEnabled) {
+    if ((await readPortalDiscordSettings()).notifications.readerActionsEnabled || await readerEngagement.owns(req.user.discordUserId, req.body.titleId)) {
       res.status(201).json(await readerEngagement.action(req.user.discordUserId, req.body.titleId, "follow")); return;
     }
     const current = normalizeArray(await readUserScopedSetting(vaultClient, "moon.following", req.user.discordUserId, []));
@@ -5759,7 +5759,7 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.delete("/api/moon-v3/user/following/:titleId", withUser(requireUser, async (req, res) => {
-    if ((await readPortalDiscordSettings()).notifications.readerActionsEnabled) {
+    if ((await readPortalDiscordSettings()).notifications.readerActionsEnabled || await readerEngagement.owns(req.user.discordUserId, req.params.titleId)) {
       await readerEngagement.action(req.user.discordUserId, req.params.titleId, "unfollow"); res.status(204).end(); return;
     }
     const current = normalizeArray(await readUserScopedSetting(vaultClient, "moon.following", req.user.discordUserId, []));

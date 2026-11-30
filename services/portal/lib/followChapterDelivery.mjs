@@ -17,6 +17,7 @@ export const createFollowChapterDelivery = ({sage, discord, getBrandName, logger
     try {
       const prepared = checked(await sage.prepareFollowNotifications());
       if (prepared.legacy) return false;
+      if (prepared.disabled) return true;
       const notifications = checked(await sage.listFollowNotifications()).notifications || [];
       for (const event of notifications) {
         if (!shouldContinue()) break;
