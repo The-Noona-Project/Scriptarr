@@ -120,6 +120,9 @@ export const createSageClient = (config) => {
     readerAction(payload) {
       return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/engagement/action", {method: "POST", body: payload});
     },
+    readerNotificationAction(payload) {
+      return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/engagement/notification-action", {method: "POST", body: payload});
+    },
     readerReaction(payload) {
       return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/engagement/reaction", {method: "POST", body: payload});
     },

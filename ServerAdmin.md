@@ -889,7 +889,8 @@ readable chapters as a baseline. New complete reader revisions group for ten min
 finishes. These DMs are independent of public feeds and download history. Accepted message/channel receipts are kept
 before acknowledgement; old ambiguous outcomes require reconciliation rather than reposting. Definite closed-DM
 rejections remain blocked; the recipient can enable DMs and explicitly Follow again to retry. Unfollow invalidates
-pending generations, and the DM Unfollow control is bound to its recipient.
+pending generations, and the DM Unfollow control is bound to its recipient and original follow. An old DM cannot
+cancel a newer subscription; use the current title-page controls after following again.
 Disabling reader controls pauses this delivery path without reverting to old task notifications. Website unfollows
 still update durable membership. Removed or replaced reader accounts cannot receive pending subscription DMs.
 If an update channel id is configured, Sage checks `The-Noona-Project/Scriptarr` after the managed image update refresh

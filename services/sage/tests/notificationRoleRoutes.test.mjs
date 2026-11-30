@@ -35,6 +35,10 @@ test("notification role intents retain desired membership across lost responses,
   assert.equal((await post(path, {...input, discordUserId: "2"})).status, 409);
   await post(path, {...input, requestId: "101:manga", desired: false});
   assert.equal((await post(path, input)).body.superseded, true);
+  failSetting = true; const interrupted = {...input, requestId: "102:manga", desired: true};
+  assert.equal((await post(path, interrupted)).status, 503);
+  assert.equal((await post(path, interrupted)).body.superseded, false);
+  assert.equal((await post(path, {...input, requestId: "101:manga"})).body.superseded, true);
   assert.equal((await post(path, {...input, type: "administrator"})).status, 409);
   failSetting = true; const setup = "/api/internal/portal/notification-roles/setup";
   assert.equal((await post(setup, {notificationRoleChannelId: "123"})).status, 503);

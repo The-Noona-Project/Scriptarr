@@ -11,7 +11,7 @@ import {Button} from "./UiPrimitives.jsx";
  */
 export const SavedTitles = () => {
   const [cursor, setCursor] = useState("0"), [busy, setBusy] = useState(""), [failure, setFailure] = useState("");
-  const {data, error, loading, refresh} = useMoonJson(`/api/moon-v3/user/saved-titles?cursor=${cursor}&pageSize=20`, {fallback: {titles: []}});
+  const {data, error, loading, refreshing, refresh} = useMoonJson(`/api/moon-v3/user/saved-titles?cursor=${cursor}&pageSize=20`, {fallback: {titles: []}});
   const remove = async id => {
     setBusy(id); setFailure("");
     const result = await requestJson(`/api/moon-v3/user/saved-titles/${encodeURIComponent(id)}`, {method: "DELETE"});
@@ -23,10 +23,11 @@ export const SavedTitles = () => {
     <h3>Saved for later{data?.total ? ` (${data.total})` : ""}</h3>
     <p className="moon-muted">Your reading list from the website and Discord. Saving keeps reading progress and chapter DMs unchanged.</p>
     {(error || failure) && <p role="alert">{failure || error}</p>}
+    {error && <Button variant="secondary" onClick={refresh}>Retry saved titles</Button>}
     {loading ? <p>Loading saved titles…</p> : <div className="moon-list">
       {(data?.titles || []).map(title => <article key={title.titleId} className="moon-list-row moon-profile-preview-row">
         <Link className="moon-profile-inline-link" href={buildTitlePath(title.libraryTypeSlug || title.mediaType || "manga", title.titleId)}>{title.title}</Link>
-        <Button variant="secondary" disabled={Boolean(busy)} onClick={() => remove(title.titleId)}>Remove</Button>
+        <Button variant="secondary" disabled={Boolean(busy) || refreshing || Boolean(error)} onClick={() => remove(title.titleId)}>Remove</Button>
       </article>)}
       {!data?.titles?.length && <p className="moon-muted">Save a title here from its page or use 🔖 on a Discord release card.</p>}
     </div>}
@@ -42,7 +43,7 @@ export const SavedTitles = () => {
  * @returns {import("react").ReactNode} Private save/remove control.
  */
 export const TitleSaveControl = ({titleId}) => {
-  const {data, loading, error, setData} = useMoonJson(`/api/moon-v3/user/engagement/${encodeURIComponent(titleId)}`, {fallback: {saved: false}});
+  const {data, loading, refreshing, error, setData, refresh} = useMoonJson(`/api/moon-v3/user/engagement/${encodeURIComponent(titleId)}`, {fallback: {saved: false}});
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState("");
   const toggle = async () => {
     setBusy(true); setFailure("");
@@ -53,7 +54,8 @@ export const TitleSaveControl = ({titleId}) => {
     setBusy(false);
   };
   return <div>
-    <Button variant="secondary" size="l" disabled={busy || loading || Boolean(error)} onClick={toggle}>{data?.saved ? "Remove saved title" : "Save for later"}</Button>
+    <Button variant="secondary" size="l" disabled={busy || loading || refreshing || Boolean(error)} onClick={toggle}>{data?.saved ? "Remove saved title" : "Save for later"}</Button>
     {(failure || error) && <p role="alert">{failure || error}</p>}
+    {error && <Button variant="secondary" onClick={refresh}>Retry saved state</Button>}
   </div>;
 };

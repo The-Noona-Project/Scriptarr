@@ -9,6 +9,9 @@
 - Durable follow mutations remain authoritative when reader controls are disabled. The permanent engagement-control
   marker prevents reverting to legacy task DMs after activation. Bind subscriptions to the account's creation time,
   recheck account existence at delivery, and reserve capacity for sendable work while rotating ambiguous reconciliation.
+- Reader mutation lock order is user then delivery. Use that order for explicit rearm and acknowledgement; claim and
+  receipt operations need only the delivery lock. Every mutation advances intent, including web actions without IDs.
+  DM Unfollow resolves its durable notification ID server-side and binds actor plus subscription generation.
 - `reader-action` receipts bind request IDs to user/title/action; stale incomplete requests cannot overwrite later
   intent. Release-message reverse indexes bind reactions to accepted messages. Removing a reaction never reverses a
   reader decision. `moon.savedTitles.<uid>` is separate from progress, bookmarks and subscriptions.

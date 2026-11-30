@@ -21,6 +21,7 @@ export const registerReaderEngagementRoutes = (app, {vaultClient, config, requir
       return id;
     };
     route("post", `${prefix}/engagement/action`, auth, async req => reader.action(await user(req), req.body.titleId, req.body.action, req.body.requestId));
+    route("post", `${prefix}/engagement/notification-action`, auth, async req => reader.notificationAction(await user(req), req.body.notificationId, req.body.requestId));
     route("post", `${prefix}/engagement/reaction`, auth, async req => reader.reaction(await user(req), req.body));
     route("get", `${prefix}/engagement/state/:titleId`, auth, async req => reader.state(await user(req), req.params.titleId));
     route("get", `${prefix}/saved-titles`, auth, async req => reader.saved(await user(req), req.query));

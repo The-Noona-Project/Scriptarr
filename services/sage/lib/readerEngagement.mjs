@@ -62,11 +62,13 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
     const jobId = subscriptionId(user, id), old = await vault.getJob(jobId), active = action === "follow";
     let job = old;
     if (active && old?.payload.active && old.result.pending) {
-      const delivery = await vault.getJob(old.result.pending.id);
-      // Only a definite Discord rejection may be retried on explicit follow approval.
-      if (delivery?.result.phase === "blocked" && !delivery.result.messageId) {
-        await save(delivery.jobId, delivery.kind, delivery.payload, {phase: "pending"}, delivery);
-      }
+      await serial(old.result.pending.id, async () => {
+        const delivery = await vault.getJob(old.result.pending.id);
+        // Only a definite Discord rejection may be retried on explicit follow approval.
+        if (delivery?.result.phase === "blocked" && !delivery.result.messageId) {
+          await save(delivery.jobId, delivery.kind, delivery.payload, {phase: "pending"}, delivery);
+        }
+      });
     }
     if (!old || old.payload.active !== active || old.payload.principalCreatedAt !== account.createdAt) {
       const row = active ? await title(id) : null;
@@ -92,29 +94,35 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
   const api = {
     owns: async (user, id) => Boolean(await vault.getJob(subscriptionId(user, id))),
     hasStarted: async () => Boolean(await vault.getJob(CONTROL)),
-    action: (user, id, action, requestId = "") => serial(`user:${user}`, async () => {
+    action: (user, id, action, requestId = "", expectedGeneration = "") => serial(`user:${user}`, async () => {
       if (!/^\d{1,25}$/.test(user || "")) throw fail(400, "A reader identity is required.");
       if (typeof id !== "string" || !/^[\w-]{1,150}$/.test(id)) throw fail(400, "A valid title is required.");
       if (typeof requestId !== "string" || requestId.length > 200) throw fail(400, "Invalid action identity.");
       const account = await vault.getUserByDiscordId(user);
       if (!account) throw fail(403, "A registered reader is required.");
       const receiptId = `reader_action_${hash([user, requestId])}`;
-      const fingerprint = hash([id, action]);
+      const fingerprint = hash([id, action, expectedGeneration]);
       const old = requestId ? await vault.getJob(receiptId) : null;
       if (old && old.payload.fingerprint !== fingerprint) throw fail(409, "This action identity has different options.");
       if (old?.result.response) return old.result.response;
+      if (expectedGeneration && (await vault.getJob(subscriptionId(user, id)))?.payload.generation !== expectedGeneration) throw fail(409, "This follow changed; use the current title-page controls.");
+      const intentKey = `reader.action.${user}`;
       if (requestId) {
-        const intentKey = `reader.action.${user}`;
         if (old && (await vault.getSetting(intentKey))?.value !== requestId) throw fail(409, "This action is superseded or incomplete; use a new control.");
         if (!old) {
           await save(receiptId, "reader-action", {discordUserId: user, fingerprint}, {phase: "claimed"});
-          await vault.setSetting(intentKey, requestId);
         }
       }
+      if (!old) await vault.setSetting(intentKey, requestId || `web:${randomUUID()}`);
       const response = await mutate(user, id, action, account);
       if (requestId) await save(receiptId, "reader-action", {discordUserId: user, fingerprint}, {response}, old);
       return response;
     }),
+    notificationAction: async (user, id, requestId) => {
+      const delivery = await loadDelivery(id);
+      if (delivery.payload.discordUserId !== user) throw fail(403, "This notification belongs to another reader.");
+      return api.action(user, delivery.payload.event.titleId, "unfollow", requestId, delivery.payload.generation);
+    },
     reaction: (user, input) => serial(`reaction:${user}:${input.messageId}:${input.emoji}`, async () => {
       const action = {"🔔": "follow", "🔕": "unfollow", "🔖": "save"}[input.emoji];
       const source = await vault.getJob(`portal_release_message_${input.messageId}`);
@@ -234,17 +242,18 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
       const result = {...job.result, ...receipt, phase: job.result.phase === "acknowledged" ? "acknowledged" : "sent"};
       await save(id, job.kind, job.payload, result, job); return result;
     }),
-    acknowledge: id => serial(id, async () => {
-      const delivery = await loadDelivery(id);
-      return serial(`user:${delivery.payload.discordUserId}`, async () => {
+    acknowledge: async id => {
+      const owner = (await loadDelivery(id)).payload.discordUserId;
+      return serial(`user:${owner}`, () => serial(id, async () => {
+        const delivery = await loadDelivery(id);
         if (!["sent", "acknowledged"].includes(delivery.result.phase) || !delivery.result.messageId) throw fail(409, "Record the accepted message first.");
         const sub = await liveMembership(delivery);
         if (sub?.result.pending?.id === id) await save(sub.jobId, sub.kind, sub.payload, {...sub.result, pending: null,
           knownChapterIds: [...new Set([...array(sub.result.knownChapterIds), ...delivery.payload.event.chapters.map(c => c.id)])]}, sub);
         await save(id, delivery.kind, delivery.payload, {...delivery.result, phase: "acknowledged", acknowledgedAt: now()}, delivery);
         return {ok: true};
-      });
-    }),
+      }));
+    },
     block: id => serial(id, async () => {
       const job = await loadDelivery(id);
       if (job.result.messageId) throw fail(409, "An accepted delivery cannot be blocked.");

@@ -26,7 +26,7 @@ export const createFollowChapterDelivery = ({sage, discord, getBrandName, logger
           const payload = buildReleaseCard({...event, kind: "chapters", readerActionsEnabled: false, notificationRoleId: ""}, getBrandName());
           payload.content = "📖 New chapters for a title you follow";
           if (!payload.components?.length) payload.components = [{type: 1, components: []}];
-          payload.components[0].components.push({type: 2, style: 2, label: "Unfollow", custom_id: `reader:unfollow:${event.titleId}:${event.discordUserId}`});
+          payload.components[0].components.push({type: 2, style: 2, label: "Unfollow", custom_id: `reader-dm:${event.id}`});
           let delivery = checked(await sage.followDelivery(event.id, "begin")), message = accepted.get(event.id);
           if (delivery.phase === "acknowledged" || delivery.phase === "blocked") continue;
           if (!delivery.messageId && !message) {

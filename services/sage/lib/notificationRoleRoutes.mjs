@@ -42,7 +42,8 @@ export const registerNotificationRoleRoutes = (app, {vaultClient: vault, config,
     app.post(prefix + "/intent", auth, wrap(req => serial(async () => {
       const {discordUserId: user, type, requestId, desired, applied} = req.body || {};
       const settings = await readPortalDiscordSettings(vault);
-      if (!/^\d{1,25}$/.test(user || "") || !types.includes(type) || !/^[\w:.-]{1,200}$/.test(requestId || "")) fail("Invalid notification-role action.");
+      const interaction = /^(\d{1,25}):(manga|manhwa|manhua|oel)$/.exec(requestId || "");
+      if (!/^\d{1,25}$/.test(user || "") || !types.includes(type) || !interaction || interaction[2] !== type) fail("Invalid notification-role action.");
       const roleId = settings.notifications.notificationRoleIdsByLibraryType[type];
       if (!roleId) fail("This notification role is not configured.");
       const id = "notification_role_action_" + createHash("sha256").update(requestId).digest("hex"), old = await vault.getJob(id);
@@ -52,8 +53,10 @@ export const registerNotificationRoleRoutes = (app, {vaultClient: vault, config,
         if (typeof desired !== "boolean") fail("A desired membership is required.");
         await vault.upsertJob(id, {jobId: id, ownerService: "scriptarr-sage", kind: "portal-role-action", requestedBy: user,
           status: "running", payload: intent, result: {phase: "claimed"}});
-        await vault.setSetting(key, requestId);
       }
+      const current = (await vault.getSetting(key))?.value;
+      // Discord snowflakes order explicit clicks, allowing interrupted marker writes to heal without replaying older intent.
+      if (!current || /^\d{1,25}:/.test(current) && BigInt(current.split(":")[0]) < BigInt(interaction[1])) await vault.setSetting(key, requestId);
       const superseded = (await vault.getSetting(key))?.value !== requestId;
       if (applied && !superseded) await vault.upsertJob(id, {...old, jobId: id, ownerService: "scriptarr-sage", kind: "portal-role-action",
         requestedBy: user, payload: intent, status: "completed", result: {phase: "applied"}});

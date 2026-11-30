@@ -42,17 +42,21 @@ const reconcile = async ({client, settings, sage}) => {
     record = checked(await sage.notificationRoleSetup({notificationRoleIdsByLibraryType: ids}));
   }
   const channels = await guild.channels.fetch();
+  const feed = channels.get(settings.notifications.releaseChannelIdsByLibraryType?.manga || settings.notifications.releaseChannelId);
+  if (!feed) throw new Error("A reader release channel is required to establish visibility.");
+  const visibility = candidate => [...candidate.permissionOverwrites.cache.values()].map(o =>
+    [o.id, o.type, o.allow.bitfield.toString(), o.deny.bitfield.toString()]).sort((a, b) => a[0].localeCompare(b[0]));
   let channel = record.settings.notificationRoleChannelId ? channels.get(record.settings.notificationRoleChannelId) : null;
   if (!channel) {
-    const feedId = settings.notifications.releaseChannelIdsByLibraryType?.manga;
-    const feed = channels.get(feedId);
-    if (!feed) throw new Error("A reader release channel is required to establish visibility.");
     const matches = [...channels.values()].filter(c => c?.name === "get-roles" && c.parentId === feed.parentId);
     if (matches.length > 1) throw new Error("Multiple get-roles channels need reconciliation.");
     channel = matches[0] || await guild.channels.create({name: "get-roles", type: 0, parent: feed.parentId,
       topic: "Choose Pax-Kun notification roles. Follow titles for private chapter updates.",
       permissionOverwrites: [...feed.permissionOverwrites.cache.values()].map(o => ({id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield}))});
     record = checked(await sage.notificationRoleSetup({notificationRoleChannelId: channel.id}));
+  }
+  if (channel.parentId !== feed.parentId || JSON.stringify(visibility(channel)) !== JSON.stringify(visibility(feed))) {
+    throw new Error("The get-roles channel visibility must match the reader release channel before publishing the panel.");
   }
   const payload = notificationRolePanel();
   let message;

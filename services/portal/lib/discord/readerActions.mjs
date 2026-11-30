@@ -26,7 +26,7 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
   return {
     async component(interaction) {
       const id = interaction.customId || "";
-      if (!id.startsWith("reader:") && !id.startsWith("reader-role:")) return false;
+      if (!id.startsWith("reader:") && !id.startsWith("reader-role:") && !id.startsWith("reader-dm:")) return false;
       await interaction.deferReply?.({flags: 64});
       const user = interaction.user, settings = getSettings(), discord = getDiscord();
       if (interaction.message?.author?.id !== discord?.client?.user?.id || user?.bot) throw new Error("This control is not an original reader message.");
@@ -44,6 +44,7 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
             if (!role || role.managed || role.permissions.bitfield !== 0n || role.position >= me.roles.highest.position || role.name !== `~${NOTIFICATION_TYPES[key]}~`) throw new Error("The configured notification role is not safely manageable.");
             const body = {discordUserId: user.id, type: key, requestId: `${interaction.id}:${key}`, desired: type === "clear" ? false : !member.roles.cache.has(roleId)};
             const intent = checked(await sage.notificationRoleIntent(body));
+            if (intent.roleId !== roleId) throw new Error("Notification role settings changed; reload the panel before retrying.");
             if (!intent.superseded) {
               if (intent.desired) await member.roles.add(intent.roleId); else await member.roles.remove(intent.roleId);
               checked(await sage.notificationRoleIntent({...body, applied: true}));
@@ -54,6 +55,16 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
         return true;
       }
       if (!settings.notifications.readerActionsEnabled) throw new Error("Reader controls are temporarily disabled.");
+      if (id.startsWith("reader-dm:")) {
+        await identity(user);
+        const response = await sage.readerNotificationAction({discordUserId: user.id, notificationId: id.slice("reader-dm:".length), requestId: `discord:interaction:${interaction.id}`});
+        if (response?.status === 409) {
+          await sendInteractionReply(interaction, {content: "That DM belongs to an earlier follow. Use Open title to change your current follow.", ephemeral: true}); return true;
+        }
+        checked(response);
+        await sendInteractionReply(interaction, {content: "Unfollowed. No more chapter DMs will be queued for this title.", ephemeral: true});
+        return true;
+      }
       const [, action, titleId, owner] = id.split(":");
       if (!["follow", "unfollow", "save", "unsave"].includes(action) || !titleId) throw new Error("Unknown reader control.");
       if (owner) {if (owner !== user.id) throw new Error("This private control belongs to another reader.");}

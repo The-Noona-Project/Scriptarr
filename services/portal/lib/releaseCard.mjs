@@ -36,7 +36,10 @@ export const buildReleaseCard = (event, brand = "Scriptarr") => {
     if (query) url.searchParams.set("q", query);
     return url.href;
   };
-  const linked = (label, url) => url ? `[${escape(label)}](${url})` : escape(label);
+  const linked = (label, url, limit = 1024) => {
+    const plain = truncate(escape(label), limit), value = url ? `[${plain}](${url})` : plain;
+    return value.length <= limit ? value : plain;
+  };
   if (event.kind === "chapters") {
     const lines = [];
     for (const chapter of chapters.slice(0, 12)) {
@@ -68,7 +71,7 @@ export const buildReleaseCard = (event, brand = "Scriptarr") => {
     {name: "Library", value: linked(type || "Library", search()), inline: true},
     event.author ? {name: "Author", value: linked(truncate(event.author, 120), search(event.author)), inline: true} : null,
     {name: "Ready to read", value: `${chapterCount} chapter${chapterCount === 1 ? "" : "s"}`, inline: true},
-    tagLine ? {name: "Tags", value: tagLine + (tags.length > visibleTags.length ? ` • ${linked(`+${tags.length - visibleTags.length} more`, titleUrl)}` : "")} : null,
+    tagLine ? {name: "Tags", value: tagLine + (tags.length > visibleTags.length ? ` • ${linked(`+${tags.length - visibleTags.length} more`, titleUrl, 1021 - tagLine.length)}` : "")} : null,
     safeUrl(event.sourceUrl) ? {name: "Source", value: linked("View source", safeUrl(event.sourceUrl)), inline: true} : null,
     event.guildId && event.notificationRoleChannelId ? {name: "Alerts", value: `[Choose notification roles](https://discord.com/channels/${event.guildId}/${event.notificationRoleChannelId})`, inline: true} : null
   ].filter(Boolean);
