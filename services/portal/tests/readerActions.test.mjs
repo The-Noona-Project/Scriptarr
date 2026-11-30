@@ -38,6 +38,19 @@ test("only registered release reactions reach the shared reader state; removals 
   assert.deepEqual(inputs.map(i => i.removed), [false, true]); assert.equal(inputs[0].titleId, "title");
 });
 
+test("private Follow again rechecks current subscription access while recipient Unfollow remains available", async () => {
+  let allowed = false, writes = 0; const settings = {guildId: "10", notifications: {readerActionsEnabled: true}};
+  const sage = {async upsertDiscordUser() {return ok({});}, async readerAction() {writes++; return ok({});}};
+  const discord = {client: {user: {id: "bot"}, guilds: {async fetch() {return {members: {async fetch() {return {};}}};}}}};
+  const handler = createReaderActions({sage, getSettings: () => settings, getDiscord: () => discord,
+    roleManager: {checkAccess(_subject, command) {assert.equal(command, "subscribe"); return {allowed, message: "Subscription access removed."};}}});
+  const click = {id: "100", customId: "reader:follow:title:1", user: {id: "1"}, guildId: null, message: {author: {id: "bot"}},
+    async deferReply() {this.deferred = true;}, async editReply() {}};
+  await assert.rejects(handler.component(click), /access removed/); assert.equal(writes, 0);
+  await handler.component({...click, customId: "reader:unfollow:title:1"}); assert.equal(writes, 1);
+  allowed = true; await handler.component(click); assert.equal(writes, 2);
+});
+
 test("cards expose linked metadata and exactly one allowlisted role ping with restart-safe main controls", () => {
   const card = buildReleaseCard({kind: "title", titleId: "title", titleName: "A title", summary: "Source summary @everyone", author: "Azu",
     libraryTypeSlug: "manga", libraryTypeLabel: "Manga", tags: ["Comedy"], titleUrl: "https://pax-kun.com/title/manga/title",

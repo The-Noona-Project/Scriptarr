@@ -67,10 +67,10 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
       }
       const [, action, titleId, owner] = id.split(":");
       if (!["follow", "unfollow", "save", "unsave"].includes(action) || !titleId) throw new Error("Unknown reader control.");
-      if (owner) {if (owner !== user.id) throw new Error("This private control belongs to another reader.");}
-      else {
+      if (owner && owner !== user.id) throw new Error("This private control belongs to another reader.");
+      if (!owner || action === "follow" || action === "save") {
         const member = await (await discord.client.guilds.fetch(settings.guildId)).members.fetch(user.id);
-        access(user, interaction.guildId, member, action);
+        access(user, owner ? settings.guildId : interaction.guildId, member, action);
       }
       await identity(user);
       const result = checked(await sage.readerAction({discordUserId: user.id, titleId, action, requestId: `discord:interaction:${interaction.id}`}));
