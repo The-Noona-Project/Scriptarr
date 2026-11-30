@@ -891,6 +891,7 @@ before acknowledgement; old ambiguous outcomes require reconciliation rather tha
 rejections remain blocked; the recipient can enable DMs and explicitly Follow again to retry. Unfollow invalidates
 pending generations, and the DM Unfollow control is bound to its recipient and original follow. An old DM cannot
 cancel a newer subscription; use the current title-page controls after following again.
+Role toggles and new Discord follows refresh current membership rather than relying on cached member events.
 Disabling reader controls pauses this delivery path without reverting to old task notifications. Website unfollows
 still update durable membership. Removed or replaced reader accounts cannot receive pending subscription DMs.
 If an update channel id is configured, Sage checks `The-Noona-Project/Scriptarr` after the managed image update refresh

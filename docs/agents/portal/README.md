@@ -3,6 +3,8 @@
 - `readerActions.mjs` handles stateless Noona buttons and registered release-message reactions before command pickers.
   Actor IDs come from Discord; private controls carry an owner binding. Reaction removal clears only its input receipt.
   Chapter DM controls resolve a durable notification ID through Sage and cannot affect another subscription generation.
+  Force a current member fetch before role toggles or reader access checks; minimal-intent mode cannot refresh cached
+  member roles through gateway events, and Discord role mutation responses return a clone rather than patching it.
   Follow/unfollow/save decisions go through Sage, never a session-local title picker. `notificationRoles.mjs` serializes
   provision/repair and uses only the four configured permission-free roles, below the bot's highest role.
 - `followChapterDelivery.mjs` replaces task-derived follow DMs when `notifications.readerActionsEnabled` is enabled.
