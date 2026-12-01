@@ -686,8 +686,13 @@ public class BulkRunService {
                 admitWindow(runId, parallel, window.stream()
                     .map(batch -> stringValue(batch.get("taskId"))).collect(java.util.stream.Collectors.toSet()));
                 List<Map<String, Object>> queued = new ArrayList<>();
-                for (Map<String, Object> batch : window) queued.add(prepareBatch(runId, batch));
                 Set<String> completed = new LinkedHashSet<>();
+                for (Map<String, Object> batch : window) {
+                    Map<String, Object> prepared = prepareBatch(runId, batch);
+                    queued.add(prepared);
+                    // Reattach accepted retries now; discovery of another type may take a long time.
+                    if (pollBatchTasks(runId, prepared)) completed.add(stringValue(prepared.get("taskId")));
+                }
                 while (completed.size() < queued.size()) {
                     for (Map<String, Object> batch : queued) {
                         String batchId = stringValue(batch.get("taskId"));

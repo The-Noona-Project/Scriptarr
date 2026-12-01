@@ -166,7 +166,8 @@ All-type runs process the approved types for the current letter together, with a
 A title keeps its slot until its archives, catalog records, and reader pages are ready. Empty or finished types do
 not lend their slots to another type. Approval counts still limit batches, and a later letter waits for the current
 window. Single-type runs retain their configured title concurrency. Restarts preserve queued work and reconstruct
-the approved window before dispatch; status checks never start downloads.
+the approved window before dispatch; status checks never start downloads. Restoring bulk ownership does not hash
+the archive set first: each admitted title verifies its retained archives and reader pages before completion.
 
 A failed source scan, unresolved title, missing owned task, or exhausted retry allowance pauses the run with the exact
 recovery identities. Failed task records and partial files remain available for inspection. A long queue wait does

@@ -792,6 +792,8 @@ approved current-letter window. Use a global title-download limit of four for fo
 limits remain authoritative. Empty or finished types leave their slot idle. WebP worker capacity is independent
 and must not be raised to match the title count. Existing running all-type runs adopt this policy on lifecycle
 recovery without resetting files or history; paused runs still require explicit continuation.
+Bulk restore rebuilds ownership before dispatch; archive and reader-page verification runs inside each admitted
+title slot, so large retained archives do not hold every type behind the startup barrier.
 
 Use `/downloadall run type:<type> nsfw:<true|false> titlegroup:<prefix> groupsize:<count>` in a DM with Appa when the
 split admin bot is enabled, or with Noona in single-bot fallback mode.
