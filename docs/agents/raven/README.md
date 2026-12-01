@@ -7,6 +7,9 @@ or worker startup; single-type runs keep ordinary concurrency. Type reservation 
 and cleanup, including remote ingest waits. Close admission before persisting a pause/cancellation; healthy active
 work may drain, but queued tasks remain durable and cannot consume executor threads or escape approval boundaries.
 Status adds `schedulingPolicy` and per-type `active`, `queued`, `completed` counts without mutating durable state.
+Bulk restore must not call canonical completion verification inline: archive hashing and ready-page
+validation run at the beginning of the admitted title delegate, under its global/type capacity reservation.
+Failed bulk tasks retain their evidence and need the existing approved retry rather than implicit media work in restore.
 
 Discord artwork serving is isolated in `NotificationArtwork` and `NotificationArtworkController`: the caller supplies
 only a canonical title identity. Fetch only supported HTTPS provider cover hosts, bound bytes and decoded dimensions,

@@ -335,14 +335,17 @@ public class DownloaderService {
                 persistTask(taskId);
 
                 String status = String.valueOf(task.getOrDefault("status", ""));
-                if ("failed".equals(status) && isRecoverablePersistFailure(task) && recoverCompletedTask(taskId)) {
+                if ("failed".equals(status) && isRecoverablePersistFailure(task)
+                    && normalizeString(task.get("bulkRunId")).isBlank() && recoverCompletedTask(taskId)) {
                     continue;
                 }
                 if (!"queued".equals(status) && !"running".equals(status)) {
                     continue;
                 }
 
-                if (recoverCompletedTask(taskId)) {
+                // Bulk restore rebuilds durable ownership only. Media verification belongs to the admitted
+                // execution (process starts with recoverCompletedTask), never the global restore barrier.
+                if (normalizeString(task.get("bulkRunId")).isBlank() && recoverCompletedTask(taskId)) {
                     continue;
                 }
 

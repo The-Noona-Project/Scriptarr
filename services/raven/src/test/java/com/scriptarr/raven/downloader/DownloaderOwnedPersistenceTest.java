@@ -25,6 +25,34 @@ import static org.mockito.Mockito.*;
 
 /** Verify the real queue cannot start unpersisted owned work or release restoration prematurely. */
 class DownloaderOwnedPersistenceTest {
+    /** Bulk restoration must not scan/hash canonical media before its approved type can execute.
+     * @throws Exception when restoration fails */
+    @Test void restoreDefersBulkMediaVerificationUntilAdmission(@TempDir Path root) throws Exception {
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient();
+        LibraryService library = mock(LibraryService.class);
+        DownloadProvider provider = mock(DownloadProvider.class);
+        broker.putDownloadTask("restored", Map.ofEntries(Map.entry("taskId", "restored"), Map.entry("jobId", "restored"),
+            Map.entry("titleId", "existing"), Map.entry("titleName", "Existing title"), Map.entry("requestType", "Manga"),
+            Map.entry("titleUrl", "https://weebcentral.com/series/8ED3F6AD685B959EAD7022518E"), Map.entry("providerId", "weebcentral"),
+            Map.entry("status", "running"), Map.entry("details", Map.of("bulkRunId", "run", "bulkBatchId", "batch", "bulkPlanId", "plan"))));
+        Map<String, Object> failed = new java.util.LinkedHashMap<>(new com.fasterxml.jackson.databind.ObjectMapper()
+            .convertValue(broker.listDownloadTasks().get(0), Map.class));
+        failed.put("taskId", "failed-persistence"); failed.put("jobId", "failed-persistence");
+        failed.put("status", "failed"); failed.put("message", "Failed to persist Raven title.");
+        broker.putDownloadTask("failed-persistence", failed);
+        DownloaderService service = service(broker, provider, root, library);
+        try {
+            service.restorePersistedTasks();
+            assertTrue(service.restorationCompletion().isDone());
+            assertFalse(service.restorationCompletion().isCompletedExceptionally());
+            assertEquals("queued", service.snapshot().stream().filter(t -> "restored".equals(t.get("taskId"))).findFirst().orElseThrow().get("status"));
+            assertEquals("failed", service.snapshot().stream().filter(t -> "failed-persistence".equals(t.get("taskId"))).findFirst().orElseThrow().get("status"));
+            verify(library, never()).findTitle(anyString());
+            verify(library, never()).listTitles();
+            verify(provider, never()).getChapters(anyString());
+        } finally { service.shutdown(); }
+    }
+
     /** Matching primary labels remain unsafe because downstream catalog projection groups them. */
     @Test void matchingPrimaryTitlesStillRejectDifferentOwners(@TempDir Path root) throws Exception {
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient();

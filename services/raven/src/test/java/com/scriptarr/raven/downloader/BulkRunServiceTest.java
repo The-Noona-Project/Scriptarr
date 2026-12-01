@@ -48,6 +48,28 @@ class BulkRunServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-07T12:00:00Z");
     private final List<BulkRunService> services = new ArrayList<>();
 
+    /** A restored failed execution is retried before another type begins potentially slow discovery.
+     * @throws Exception on timeout */
+    @Test void restoresAcceptedWorkBeforeDiscoveringTheNextType() throws Exception {
+        Fixture f = fixture();
+        AtomicInteger retries = new AtomicInteger();
+        doAnswer(call -> { retries.incrementAndGet(); f.gateway.update("restored-failed", Map.of("status", "completed")); return Map.of(); })
+            .when(f.downloader).retryBulkTask(anyString(), anyString(), anyString(), anyString(), anyInt(), anyInt(), anyInt());
+        f.gateway.queueAction = (runId, batchId, cancelled, checkpoint) -> {
+            if (batchId.endsWith("_manga")) {
+                f.gateway.addOwned(runId, batchId, "restored-failed", "failed");
+                checkpoint.accept(Map.of("taskIds", List.of("restored-failed"), "discoveryComplete", true));
+                return result("Manga", false, "A", List.of("restored-failed"), 0);
+            }
+            assertEquals(1, retries.get(), "Do not hold an approved retry behind other types' discovery");
+            return result("Manhwa", false, "A", List.of(), 0);
+        };
+        String id = f.create(Map.of("type", "all", "titlegroup", "a", "groupsize", 4));
+        awaitStatus(f.service, id, "completed");
+        assertEquals(4, f.gateway.queueCalls.get());
+        assertEquals(1, retries.get());
+    }
+
     /** Cancellation during a slow readiness probe cannot reopen restored title dispatch.
      * @throws Exception on missed synchronization */
     @Test void cancellationDuringDependencyProbeNeverReopensTheWindow() throws Exception {
