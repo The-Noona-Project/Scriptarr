@@ -4,6 +4,8 @@
   IDs, collapse only consecutive unambiguous integer labels, preserve decimals/specials/editions and bound whole links.
   Never use today's full catalogue to label a historical addition. `releaseSourceRedaction.mjs` builds source-only
   historical PATCH bodies; verify durable receipt, channel and bot ownership, retain art/components and suppress mentions.
+  Rebind image URLs matching retained cover files with `attachment://<filename>` and their existing attachment IDs.
+  Discord PATCH responses can have incomplete attachment/image metadata; verify a fresh GET after processing settles.
 
 - `readerActions.mjs` handles stateless Noona buttons and registered release-message reactions before command pickers.
   Actor IDs come from Discord; private controls carry an owner binding. Reaction removal clears only its input receipt.

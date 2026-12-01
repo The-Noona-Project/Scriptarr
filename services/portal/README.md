@@ -3,6 +3,7 @@
 Release posts keep download and metadata source links private to website administrators. New-title cards show the
 available chapter ranges. Chapter updates and follow DMs show the exact new readable chapter count and ranges,
 with the title's total readable count separately. Reading links open the first chapter in the announced group.
+Historical edits retain the original cover file and its embed binding so the same image does not appear twice.
 
 Owner-only `/downloadall run` accepts optional `titlelimit:30` to select up to thirty titles needing work in each
 type/letter batch. `groupsize` still controls batches before approval. Existing complete titles do not consume slots;

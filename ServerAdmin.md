@@ -11,6 +11,7 @@ downloading, moderation and recovery. Reader request state uses `hasDownloadSele
 Noona new-title cards show available chapter ranges; chapter updates and follow DMs distinguish the new readable
 count from the title's total. Ranges never bridge missing chapters or decimal/special editions. Recorded release
 posts can have source fields removed in place without reposting, role mentions, attachment changes or control resets.
+Retained artwork must remain bound to its embed; validate the saved message after Discord's image processing settles.
 Historical chapter additions require the original event snapshot; today's catalogue cannot reconstruct that history.
 
 ## Bulk download interruption recovery
