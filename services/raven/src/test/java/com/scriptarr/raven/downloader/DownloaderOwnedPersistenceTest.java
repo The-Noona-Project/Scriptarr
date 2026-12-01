@@ -37,6 +37,7 @@ class DownloaderOwnedPersistenceTest {
         DownloaderService downloader = service(broker, provider, root);
         try {
             downloader.queueBulkOwned("primary-conflict", "run", "batch", "plan", new DownloadRequest(name, original, "Manhua", "owner", "weebcentral", "", Map.of(), Map.of("appendTitleId", "original"), "", "normal"));
+            downloader.admitBulkWindow("run", true, java.util.Set.of("batch"));
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             Map<String, Object> task = Map.of();
             while (System.nanoTime() < deadline) {
@@ -69,6 +70,7 @@ class DownloaderOwnedPersistenceTest {
         DownloaderService downloader = service(broker, provider, root);
         try {
             downloader.queueBulkOwned("bound-original", "run", "batch", "plan", new DownloadRequest(name, original, "Manhua", "owner", "weebcentral", "", metadata, Map.of("appendTitleId", "original"), "", "normal"));
+            downloader.admitBulkWindow("run", true, java.util.Set.of("batch"));
             assertTrue(reached.await(5, TimeUnit.SECONDS));
         } finally {downloader.shutdown();}
     }
@@ -93,6 +95,7 @@ class DownloaderOwnedPersistenceTest {
         DownloaderService downloader = service(broker, provider, root);
         try {
             downloader.queueBulkOwned("bound-reboot", "run", "batch", "plan", new DownloadRequest(name, url, "Manhua", "owner", "weebcentral", "", metadata, Map.of(), "", "normal"));
+            downloader.admitBulkWindow("run", true, java.util.Set.of("batch"));
             assertTrue(reached.await(5, TimeUnit.SECONDS));
         } finally {downloader.shutdown();}
     }
@@ -114,6 +117,7 @@ class DownloaderOwnedPersistenceTest {
         DownloaderService service=service(broker,provider,root,library);
         try {
             service.restorePersistedTasks();
+            service.admitBulkWindow("run", true, java.util.Set.of("batch"));
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
             Map<String,Object> task=Map.of();
             while(System.nanoTime()<deadline){task=service.snapshot().stream().filter(t->"append".equals(t.get("taskId"))).findFirst().orElse(Map.of());if("failed".equals(task.get("status")))break;Thread.sleep(10);}

@@ -541,6 +541,8 @@ class CanonicalArchiveRecoveryTest {
     private void start(Context context) {
         downloader = new DownloaderService(new DownloadProviderRegistry(List.of(context.provider()), context.settings()), null, context.library(), mock(DownloadIntakeService.class), mock(MetadataService.class), context.broker(), context.settings(), context.logger());
         downloader.restorePersistedTasks();
+        // Production lifecycle admits the restored approved batch only after the complete restore barrier.
+        downloader.admitBulkWindow("run", true, java.util.Set.of("batch"));
     }
 
     private Map<String, Object> awaitTask() throws Exception {

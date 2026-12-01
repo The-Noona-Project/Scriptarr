@@ -159,6 +159,7 @@ public class BulkRunService {
         runPayload.put("autoAdvance", autoAdvance);
         runPayload.put("batchCount", groups.size() * types.size());
         runPayload.put("batchesPerApproval", batchesPerApproval);
+        if ("all".equalsIgnoreCase(typeFilter)) runPayload.put("schedulingPolicy", "one-per-type-v1");
         if (titleLimit > 0) runPayload.put("titleLimit", titleLimit);
         runPayload.put("requestId", requestId);
         runPayload.put("fingerprint", fingerprint);
@@ -379,6 +380,7 @@ public class BulkRunService {
         response.put("requestedBy", stringValue(job.get("requestedBy")));
         response.put("active", activeRunIds.contains(normalizedRunId));
         response.put("filters", publicFilters(job));
+        response.put("schedulingPolicy", stringValue(normalizeMap(job.get("payload")).get("schedulingPolicy")));
         response.put("approvalId", approvalId(job));
         response.put("summaryRevision", toInt(normalizeMap(job.get("payload")).get("summaryRevision"), 0));
         response.put("summaryUpdatedAt", stringValue(normalizeMap(job.get("payload")).get("summaryUpdatedAt")));
@@ -390,6 +392,15 @@ public class BulkRunService {
         response.put("counts", summary);
         response.put("currentBatch", currentBatchPayload(batches));
         response.put("batches", batches.stream().map(this::batchStatusPayload).toList());
+        Map<String, Object> typeCounts = new LinkedHashMap<>();
+        for (String type : BULK_TYPES) {
+            List<Map<String, Object>> typed = batches.stream()
+                .filter(batch -> type.equals(stringValue(normalizeMap(batch.get("payload")).get("type")))).toList();
+            Map<String, Object> counts = buildRunSummary(typed);
+            typeCounts.put(type, Map.of("active", counts.get("runningTitleTaskCount"),
+                "queued", counts.get("queuedTitleTaskCount"), "completed", counts.get("completedTitleTaskCount")));
+        }
+        response.put("typeCounts", typeCounts);
         response.put("createdAt", stringValue(job.get("createdAt")));
         response.put("startedAt", stringValue(job.get("startedAt")));
         response.put("finishedAt", stringValue(job.get("finishedAt")));
@@ -476,6 +487,7 @@ public class BulkRunService {
      */
     @PreDestroy
     public void shutdown() {
+        activeRunIds.forEach(downloaderService::closeBulkWindow);
         recoveryWorker.shutdownNow();
         worker.shutdownNow();
     }
@@ -620,6 +632,7 @@ public class BulkRunService {
     }
 
     private synchronized void finishCancellation(String runId) {
+        downloaderService.closeBulkWindow(runId);
         pendingRunIds.remove(runId);
         try {
             gateway.cancelRun(runId);
@@ -656,18 +669,34 @@ public class BulkRunService {
                 .count();
             // A batch checkpoint can survive a crash before the separate parent counter write.
             int processedBatches = Math.max(toInt(payload.get("approvalBatchCount"), 0), completedInGeneration);
+            boolean parallel = "one-per-type-v1".equals(payload.get("schedulingPolicy"));
             while (processedBatches < batchesPerApproval || booleanValue(payload.get("autoAdvance"))) {
-                Map<String, Object> batch = nextRunnableBatch(runId);
-                if (batch == null) {
+                int remaining = booleanValue(payload.get("autoAdvance")) ? 4 : batchesPerApproval - processedBatches;
+                List<Map<String, Object>> window = BulkBatchWindow.select(loadBatchTasks(runId), remaining, parallel,
+                    batch -> !STATUS_COMPLETED.equals(stringValue(batch.get("status")))
+                        || hasUnresolvedBatch(normalizeMap(batch.get("result"))));
+                if (window.isEmpty()) {
                     Map<String, Object> completedJob = requireRun(runId);
                     updateRunStatus(completedJob, STATUS_COMPLETED, "Raven mega downloadall completed.", buildRunSummary(loadBatchTasks(runId)));
                     return;
                 }
                 throwIfRunCancelled(runId);
                 com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot());
-                if (booleanValue(payload.get("autoAdvance"))) downloaderService.requireMassDownloadReady(stringValue(normalizeMap(batch.get("payload")).get("titleGroup")));
-                processBatch(runId, batch);
-                processedBatches++;
+                if (booleanValue(payload.get("autoAdvance"))) downloaderService.requireMassDownloadReady(stringValue(normalizeMap(window.getFirst().get("payload")).get("titleGroup")));
+                admitWindow(runId, parallel, window.stream()
+                    .map(batch -> stringValue(batch.get("taskId"))).collect(java.util.stream.Collectors.toSet()));
+                List<Map<String, Object>> queued = new ArrayList<>();
+                for (Map<String, Object> batch : window) queued.add(prepareBatch(runId, batch));
+                Set<String> completed = new LinkedHashSet<>();
+                while (completed.size() < queued.size()) {
+                    for (Map<String, Object> batch : queued) {
+                        String batchId = stringValue(batch.get("taskId"));
+                        if (!completed.contains(batchId) && pollBatchTasks(runId, batch)) completed.add(batchId);
+                    }
+                    if (completed.size() < queued.size()) sleepBeforeNextPoll();
+                }
+                downloaderService.closeBulkWindow(runId);
+                processedBatches += window.size();
                 checkpointApprovalBudget(runId, generation, processedBatches);
             }
             Map<String, Object> refreshedJob = requireRun(runId);
@@ -702,6 +731,8 @@ public class BulkRunService {
                 firstNonBlank(error.getMessage(), "Raven paused downloadall. Continue after resolving the reported failure."),
                 error
             );
+        } finally {
+            downloaderService.closeBulkWindow(runId);
         }
     }
 
@@ -713,6 +744,16 @@ public class BulkRunService {
             }
         }
         return null;
+    }
+
+    /** Open dispatch atomically with respect to owner decisions, including cancellation during dependency checks.
+     * @param runId parent @param parallel one-per-type policy @param batches approved identities */
+    private synchronized void admitWindow(String runId, boolean parallel, Set<String> batches) {
+        throwIfRunCancelled(runId);
+        if (!STATUS_RUNNING.equals(stringValue(requireRun(runId).get("status")))) {
+            throw new BulkRunNeedsAdminRecoveryException("The run no longer permits title dispatch.");
+        }
+        downloaderService.admitBulkWindow(runId, parallel, batches);
     }
 
     /** Clear pressure only at an explicit creation/continue boundary, never lifecycle recovery or status GET. */
@@ -761,6 +802,12 @@ public class BulkRunService {
             || (STATUS_QUEUED.equals(status) && !booleanValue(normalizeMap(job.get("payload")).get("startRequested")))) {
             return null;
         }
+        Map<String, Object> payload = new LinkedHashMap<>(normalizeMap(job.get("payload")));
+        if ("all".equalsIgnoreCase(stringValue(payload.get("type")))) {
+            payload.put("schedulingPolicy", "one-per-type-v1");
+            job.put("payload", payload);
+            putJob(runId, job);
+        }
         updateRunStatus(job, STATUS_RUNNING, "Raven mega downloadall is running.", buildRunSummary(loadBatchTasks(runId)));
         return requireRun(runId);
     }
@@ -777,7 +824,7 @@ public class BulkRunService {
         putJob(runId, job);
     }
 
-    private void processBatch(String runId, Map<String, Object> batch) throws InterruptedException {
+    private Map<String, Object> prepareBatch(String runId, Map<String, Object> batch) throws InterruptedException {
         Map<String, Object> current = new LinkedHashMap<>(batch);
         Map<String, Object> result = new LinkedHashMap<>(normalizeMap(current.get("result")));
         int generation = toInt(normalizeMap(requireRun(runId).get("payload")).get("approvalGeneration"), 0);
@@ -791,8 +838,7 @@ public class BulkRunService {
         current.put("result", result);
         current = withBatchStatus(current, STATUS_RUNNING, "Discovering or reconciling owned title work.", 5);
         putBatchTask(runId, current);
-        current = queueBatch(runId, current);
-        waitForBatchTasks(runId, current);
+        return queueBatch(runId, current);
     }
 
     private Map<String, Object> queueBatch(String runId, Map<String, Object> batch) throws InterruptedException {
@@ -833,6 +879,9 @@ public class BulkRunService {
             current.put("result", result);
             Map<String, Object> waiting = withBatchStatus(current, STATUS_RUNNING, "Waiting for owned title tasks.", 25);
             putBatchTask(runId, waiting);
+            if (hasUnresolvedDiscovery(result)) {
+                pauseBatch(runId, waiting, "Bulk discovery has unresolved work. Continue after resolving the reported failure.", List.of());
+            }
             return waiting;
         } catch (BulkRunCancelledException | java.util.concurrent.CancellationException cancelled) {
             throw new BulkRunCancelledException();
@@ -871,9 +920,8 @@ public class BulkRunService {
         return result;
     }
 
-    private void waitForBatchTasks(String runId, Map<String, Object> batch) throws InterruptedException {
+    private boolean pollBatchTasks(String runId, Map<String, Object> batch) throws InterruptedException {
         Map<String, Object> current = new LinkedHashMap<>(batch);
-        while (true) {
             throwIfRunCancelled(runId);
             try { com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot()); }
             catch (java.io.IOException pressure) { throw new BulkRunNeedsAdminRecoveryException(pressure.getMessage()); }
@@ -1018,13 +1066,14 @@ public class BulkRunService {
                 result.remove("recoveryAction");
                 current.put("result", result);
                 putBatchTask(runId, withBatchStatus(current, STATUS_COMPLETED, "Batch completed.", 100));
-                return;
+                return true;
             }
             int percent = taskIds.isEmpty() ? 25 : Math.min(98, 25 + (int) Math.floor(completed.size() * 70.0 / taskIds.size()));
             current = withBatchStatus(current, STATUS_RUNNING, "Waiting for owned title tasks.", percent);
             putBatchTask(runId, current);
-            sleepBeforeNextPoll();
-        }
+            batch.clear();
+            batch.putAll(current);
+            return false;
     }
 
     private boolean hasUnresolvedDiscovery(Map<String, Object> result) {
@@ -1039,6 +1088,7 @@ public class BulkRunService {
     }
 
     private void pauseBatch(String runId, Map<String, Object> batch, String message, List<String> taskIds) {
+        downloaderService.closeBulkWindow(runId);
         Map<String, Object> result = new LinkedHashMap<>(normalizeMap(batch.get("result")));
         result.put("recoveryAction", Map.of("type", "unresolved-bulk-work", "runId", runId,
             "batchId", stringValue(batch.get("taskId")), "taskIds", taskIds,
@@ -1315,6 +1365,7 @@ public class BulkRunService {
     }
 
     private synchronized void updateRunStatus(Map<String, Object> job, String status, String message, Map<String, Object> summary) {
+        if (!STATUS_RUNNING.equals(status)) downloaderService.closeBulkWindow(stringValue(job.get("jobId")));
         Map<String, Object> updated = new LinkedHashMap<>(requireRun(stringValue(job.get("jobId"))));
         String previousStatus = stringValue(updated.get("status"));
         String runId = stringValue(updated.get("jobId"));

@@ -58,7 +58,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ScheduledExecutorService;
@@ -116,7 +115,7 @@ public class DownloaderService {
     private final Map<String, String> bulkTaskDispatches = new ConcurrentHashMap<>();
     private final AtomicLong queueSequence = new AtomicLong();
     private volatile int configuredActiveTitleDownloads = RavenDownloadRuntimeSettings.DEFAULT_ACTIVE_TITLE_DOWNLOADS;
-    private ThreadPoolExecutor queueWorker = createQueueWorker(configuredActiveTitleDownloads);
+    private TitleTaskScheduler queueWorker = createQueueWorker(configuredActiveTitleDownloads);
     private java.util.concurrent.ExecutorService pageDownloadWorker = createPageDownloadWorker();
     private final ScheduledExecutorService persistedTaskRestoreWorker =
         Executors.newSingleThreadScheduledExecutor((runnable) -> {
@@ -1154,7 +1153,7 @@ public class DownloaderService {
      */
     public synchronized Map<String, Object> executeManagedContentReset() {
         Map<String, Object> preview = previewManagedContentReset();
-        ThreadPoolExecutor previousQueueWorker = queueWorker;
+        TitleTaskScheduler previousQueueWorker = queueWorker;
         java.util.concurrent.ExecutorService previousPageWorker = pageDownloadWorker;
         queueWorker = createQueueWorker(configuredActiveTitleDownloads);
         pageDownloadWorker = createPageDownloadWorker();
@@ -1188,6 +1187,14 @@ public class DownloaderService {
 
     /** @return observational capacity and owner-pause state */
     public Map<String, Object> storageStatus() { return com.scriptarr.raven.support.StorageBudget.status(logger.getDownloadsRoot()); }
+
+    /** @param runId parent @param onePerType enforce one title per type @param batches approved window */
+    void admitBulkWindow(String runId, boolean onePerType, Set<String> batches) {
+        queueWorker.admit(runId, onePerType, batches);
+    }
+
+    /** @param runId parent whose queued work must stop dispatching */
+    void closeBulkWindow(String runId) { queueWorker.close(runId); }
 
     private void process(String taskId, DownloadRequest request) {
         queuedTasks.remove(taskId);
@@ -2568,6 +2575,8 @@ public class DownloaderService {
             taskSortOrder(task),
             queueSequence.getAndIncrement(),
             request,
+            normalizeString(task.get("bulkRunId")),
+            normalizeString(task.get("bulkBatchId")),
             () -> process(taskId, request)
         );
         boolean owned = !normalizeString(task.get("bulkRunId")).isBlank() || task.containsKey("chapterRepair");
@@ -2583,39 +2592,20 @@ public class DownloaderService {
         }
     }
 
-    private ThreadPoolExecutor createQueueWorker(int activeTitleDownloads) {
+    private TitleTaskScheduler createQueueWorker(int activeTitleDownloads) {
         int safeActiveTitleDownloads = RavenDownloadRuntimeSettings.normalizeActiveTitleDownloads(activeTitleDownloads);
-        return new ThreadPoolExecutor(
-            safeActiveTitleDownloads,
-            safeActiveTitleDownloads,
-            0L,
-            TimeUnit.MILLISECONDS,
-            new PriorityBlockingQueue<>()
-        );
+        return new TitleTaskScheduler(safeActiveTitleDownloads);
     }
 
     private void resizeQueueWorker(int requestedActiveTitleDownloads) {
         int nextActiveTitleDownloads = RavenDownloadRuntimeSettings.normalizeActiveTitleDownloads(requestedActiveTitleDownloads);
-        ThreadPoolExecutor worker = queueWorker;
+        TitleTaskScheduler worker = queueWorker;
         if (worker == null) {
             configuredActiveTitleDownloads = nextActiveTitleDownloads;
             queueWorker = createQueueWorker(nextActiveTitleDownloads);
             return;
         }
-        int currentMaximum = worker.getMaximumPoolSize();
-        int currentCore = worker.getCorePoolSize();
-        if (currentMaximum == nextActiveTitleDownloads && currentCore == nextActiveTitleDownloads) {
-            configuredActiveTitleDownloads = nextActiveTitleDownloads;
-            return;
-        }
-        if (nextActiveTitleDownloads > currentMaximum) {
-            worker.setMaximumPoolSize(nextActiveTitleDownloads);
-            worker.setCorePoolSize(nextActiveTitleDownloads);
-            worker.prestartAllCoreThreads();
-        } else {
-            worker.setCorePoolSize(nextActiveTitleDownloads);
-            worker.setMaximumPoolSize(nextActiveTitleDownloads);
-        }
+        worker.resize(nextActiveTitleDownloads);
         configuredActiveTitleDownloads = nextActiveTitleDownloads;
     }
 
@@ -2701,7 +2691,7 @@ public class DownloaderService {
 
     private void removeQueuedTaskEntry(String taskId) {
         PrioritizedTask queuedTask = queuedTasks.remove(taskId);
-        if (queuedTask != null && queueWorker.getQueue().remove(queuedTask)) {
+        if (queuedTask != null && queueWorker.remove(queuedTask)) {
             // A truly removed queued execution may be safely reprioritized or restored after a failed removal.
             bulkTaskDispatches.remove(taskId);
         }
@@ -3013,12 +3003,14 @@ public class DownloaderService {
         }
     }
 
-    private static final class PrioritizedTask implements Runnable, Comparable<PrioritizedTask> {
+    private static final class PrioritizedTask implements TitleTaskScheduler.Task {
         private final String taskId;
         private final int priorityRank;
         private final long sortOrder;
         private final long sequence;
         private final DownloadRequest request;
+        private final String runId;
+        private final String batchId;
         private final Runnable delegate;
 
         private PrioritizedTask(
@@ -3027,6 +3019,8 @@ public class DownloaderService {
             long sortOrder,
             long sequence,
             DownloadRequest request,
+            String runId,
+            String batchId,
             Runnable delegate
         ) {
             this.taskId = taskId;
@@ -3034,6 +3028,8 @@ public class DownloaderService {
             this.sortOrder = sortOrder;
             this.sequence = sequence;
             this.request = request;
+            this.runId = runId;
+            this.batchId = batchId;
             this.delegate = delegate;
         }
 
@@ -3043,7 +3039,8 @@ public class DownloaderService {
         }
 
         @Override
-        public int compareTo(PrioritizedTask other) {
+        public int compareTo(TitleTaskScheduler.Task value) {
+            PrioritizedTask other = (PrioritizedTask) value;
             int priorityComparison = Integer.compare(this.priorityRank, other.priorityRank);
             if (priorityComparison != 0) {
                 return priorityComparison;
@@ -3054,6 +3051,10 @@ public class DownloaderService {
             }
             return Long.compare(this.sequence, other.sequence);
         }
+
+        @Override public String runId() { return runId; }
+        @Override public String batchId() { return batchId; }
+        @Override public String type() { return LibraryNaming.normalizeTypeSlug(request.requestType()); }
     }
 
     private Map<String, Object> brokerClientPayloadToMap(com.fasterxml.jackson.databind.JsonNode node) {

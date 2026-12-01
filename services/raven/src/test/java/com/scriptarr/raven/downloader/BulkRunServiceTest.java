@@ -48,6 +48,72 @@ class BulkRunServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-07T12:00:00Z");
     private final List<BulkRunService> services = new ArrayList<>();
 
+    /** Cancellation during a slow readiness probe cannot reopen restored title dispatch.
+     * @throws Exception on missed synchronization */
+    @Test void cancellationDuringDependencyProbeNeverReopensTheWindow() throws Exception {
+        Fixture f = fixture();
+        CountDownLatch probing = new CountDownLatch(1), release = new CountDownLatch(1);
+        doAnswer(call -> { probing.countDown(); assertTrue(release.await(5, TimeUnit.SECONDS)); return null; })
+            .when(f.downloader).requireMassDownloadReady(anyString());
+        String id = f.create(Map.of("type", "all", "titlegroup", "all", "groupsize", 4, "autoAdvance", true));
+        try {
+            assertTrue(probing.await(3, TimeUnit.SECONDS));
+            f.service.cancelRun(id);
+        } finally { release.countDown(); }
+        await(() -> !(Boolean) f.service.status(id).get("active"));
+        verify(f.downloader, never()).admitBulkWindow(anyString(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anySet());
+        assertEquals(0, f.gateway.queueCalls.get());
+        assertEquals("cancelled", f.service.status(id).get("status"));
+    }
+
+    /** Every approved type is queued before waiting for any title to complete.
+     * @throws Exception when asynchronous orchestration does not settle */
+    @Test void allTypesAreDiscoveredWhileTheFirstTypeStillRuns() throws Exception {
+        Fixture f = fixture();
+        f.gateway.statusFactory = index -> "running";
+        String id = f.create(Map.of("type", "all", "titlegroup", "a", "groupsize", 4));
+        await(() -> f.gateway.queueCalls.get() == 4);
+        assertEquals("running", f.service.status(id).get("status"));
+        assertEquals("one-per-type-v1", f.service.status(id).get("schedulingPolicy"));
+        assertEquals(4, maps(f.service.status(id).get("batches")).stream().filter(b -> "running".equals(b.get("status"))).count());
+        f.gateway.ids().forEach(taskId -> f.gateway.update(taskId, Map.of("status", "completed")));
+        awaitStatus(f.service, id, "completed");
+    }
+
+    /** Partial approved windows cannot start later types or the next letter.
+     * @throws Exception when asynchronous orchestration does not settle */
+    @Test void parallelTypesRespectPartialApprovalAndLetterBoundaries() throws Exception {
+        Fixture f = fixture();
+        f.gateway.statusFactory = index -> "running";
+        String id = f.create(Map.of("type", "all", "titlegroup", "all", "groupsize", 2));
+        await(() -> f.gateway.queueCalls.get() == 2);
+        f.gateway.ids().forEach(taskId -> f.gateway.update(taskId, Map.of("status", "completed")));
+        awaitStatus(f.service, id, "paused");
+        assertEquals(2, f.gateway.queueCalls.get());
+        f.service.resumeRun(id);
+        await(() -> f.gateway.queueCalls.get() == 4);
+        f.gateway.ids().forEach(taskId -> f.gateway.update(taskId, Map.of("status", "completed")));
+        awaitStatus(f.service, id, "paused");
+        assertEquals(4, f.gateway.queueCalls.get());
+    }
+
+    /** Recovery adopts the policy only in lifecycle work and reconstructs unfinished approved lanes.
+     * @throws Exception on timeout */
+    @Test void legacyRunningAllTypeRunAdoptsPolicyWithoutResettingCompletedWork() throws Exception {
+        Fixture f = fixture();
+        String id = f.create(Map.of("type", "all", "titlegroup", "a", "groupsize", 4, "start", false));
+        Map<String, Object> job = f.broker.job(id), payload = map(job.get("payload"));
+        payload.remove("schedulingPolicy"); job.put("payload", payload); job.put("status", "running");
+        f.broker.putJob(id, job);
+        int writes = f.broker.jobWrites;
+        assertEquals("", f.service.status(id).get("schedulingPolicy"));
+        assertEquals(writes, f.broker.jobWrites);
+        f.service.reconcileInterruptedRuns();
+        awaitStatus(f.service, id, "completed");
+        assertEquals("one-per-type-v1", f.service.status(id).get("schedulingPolicy"));
+        assertEquals(4, f.gateway.discoveryCalls.get());
+    }
+
     /** Capped creation freezes the cap on all four batches and rejects conflicting request-key replay. */
     @Test void cappedCreationRepairsOnlyItsFourBatchesAndPreservesLegacyIdentity() {
         Fixture f = fixture();
