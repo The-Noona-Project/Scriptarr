@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.PriorityBlockingQueue;
@@ -110,7 +109,7 @@ class DownloaderBulkRetryTest {
         var workerField = DownloaderService.class.getDeclaredField("queueWorker");
         workerField.setAccessible(true);
         Object original = workerField.get(downloader);
-        ThreadPoolExecutor rejected = mock(ThreadPoolExecutor.class);
+        TitleTaskScheduler rejected = mock(TitleTaskScheduler.class);
         doThrow(new RejectedExecutionException("Temporary test dispatch rejection.")).when(rejected).execute(any());
         workerField.set(downloader, rejected);
         try {
@@ -252,12 +251,10 @@ class DownloaderBulkRetryTest {
     private HeldWorker holdDispatch() throws Exception {
         var workerField = DownloaderService.class.getDeclaredField("queueWorker");
         workerField.setAccessible(true);
-        ThreadPoolExecutor original = (ThreadPoolExecutor) workerField.get(downloader);
-        ThreadPoolExecutor held = mock(ThreadPoolExecutor.class);
+        TitleTaskScheduler original = (TitleTaskScheduler) workerField.get(downloader);
+        TitleTaskScheduler held = mock(TitleTaskScheduler.class);
         BlockingQueue<Runnable> queue = new PriorityBlockingQueue<>();
-        when(held.getQueue()).thenReturn(queue);
-        when(held.getMaximumPoolSize()).thenReturn(2);
-        when(held.getCorePoolSize()).thenReturn(2);
+        when(held.remove(any())).thenAnswer(call -> queue.remove(call.getArgument(0)));
         doAnswer(call -> { queue.add(call.getArgument(0)); return null; }).when(held).execute(any());
         workerField.set(downloader, held);
         return new HeldWorker(original, held, queue);
@@ -288,7 +285,10 @@ class DownloaderBulkRetryTest {
         when(provider.getChapters(anyString())).thenThrow(new IllegalStateException("Source offline."));
         downloader = new DownloaderService(new DownloadProviderRegistry(List.of(provider), settings), null, mock(LibraryService.class),
             mock(DownloadIntakeService.class), mock(MetadataService.class), broker, settings, logger);
-        if (restore) downloader.restorePersistedTasks();
+        if (restore) {
+            downloader.restorePersistedTasks();
+            downloader.admitBulkWindow("run", true, java.util.Set.of("batch"));
+        }
         return new Context(broker, provider, logger);
     }
 
@@ -314,5 +314,5 @@ class DownloaderBulkRetryTest {
     }
 
     private record Context(FakeRavenBrokerClient broker, DownloadProvider provider, ScriptarrLogger logger) { }
-    private record HeldWorker(ThreadPoolExecutor original, ThreadPoolExecutor worker, BlockingQueue<Runnable> queue) { }
+    private record HeldWorker(TitleTaskScheduler original, TitleTaskScheduler worker, BlockingQueue<Runnable> queue) { }
 }

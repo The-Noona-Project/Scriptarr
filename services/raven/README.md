@@ -162,6 +162,12 @@ after the download queue has fully restored; paused runs and deliberately unstar
 limit titles. For example, `type:Manhua nsfw:False titlegroup:t groupsize:20` creates one T/Manhua batch and considers
 every matching title. Download worker concurrency remains a separate setting.
 
+All-type runs process the approved types for the current letter together, with at most one active title per type.
+A title keeps its slot until its archives, catalog records, and reader pages are ready. Empty or finished types do
+not lend their slots to another type. Approval counts still limit batches, and a later letter waits for the current
+window. Single-type runs retain their configured title concurrency. Restarts preserve queued work and reconstruct
+the approved window before dispatch; status checks never start downloads.
+
 A failed source scan, unresolved title, missing owned task, or exhausted retry allowance pauses the run with the exact
 recovery identities. Failed task records and partial files remain available for inspection. A long queue wait does
 not expire healthy work. Each owner approval allows up to three attempts per unresolved title, while total attempts

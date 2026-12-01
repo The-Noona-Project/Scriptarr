@@ -74,6 +74,7 @@ class BulkTaskTerminalRecoveryTest {
             DownloadRequest request = new DownloadRequest("Alpha", "https://weebcentral.com/series/8ED3F6AD685B959EAD7022518E", "Manhua", "owner", "weebcentral", "",
                 Map.of(), Map.of("expectedChapters", List.of(Map.of("chapter_number", "1"))), "", "normal");
             f.service.queueBulkOwned("task", "run", "batch", "plan", request);
+            f.service.admitBulkWindow("run", true, java.util.Set.of("batch"));
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (System.nanoTime() < deadline && (!BulkTaskTerminalRecovery.dirtyFailure(f.tasks().get("task")) || !f.quiescent("task"))) Thread.sleep(5);
             assertTrue(BulkTaskTerminalRecovery.dirtyFailure(f.tasks().get("task")));

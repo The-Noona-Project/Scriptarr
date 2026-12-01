@@ -1,5 +1,13 @@
 # Raven AI Notes
 
+`TitleTaskScheduler` owns priority-ordered pending title execution, global capacity and type admission. Bulk tasks
+start closed until `BulkRunService` restores the run and admits its approved batch IDs. `BulkBatchWindow` fences
+later letters and respects the remaining approval budget. All-type runs durably adopt `one-per-type-v1` at creation
+or worker startup; single-type runs keep ordinary concurrency. Type reservation lasts through the complete delegate
+and cleanup, including remote ingest waits. Close admission before persisting a pause/cancellation; healthy active
+work may drain, but queued tasks remain durable and cannot consume executor threads or escape approval boundaries.
+Status adds `schedulingPolicy` and per-type `active`, `queued`, `completed` counts without mutating durable state.
+
 Discord artwork serving is isolated in `NotificationArtwork` and `NotificationArtworkController`: the caller supplies
 only a canonical title identity. Fetch only supported HTTPS provider cover hosts, bound bytes and decoded dimensions,
 and fall back to an already-ready whole-page thumbnail. Never extract a CBZ on demand, return a cropped tile, expose a

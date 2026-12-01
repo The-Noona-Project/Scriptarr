@@ -787,6 +787,12 @@ setting as capped user facts and server lore, not raw transcripts. Users can say
 `forget me`, or `what do you remember about me?`; admins can review memory counts and clear one user, server lore, or
 all Noona memory from `/admin/discord`. The memory helper rejects obvious tokens, secrets, passwords, API keys,
 sessions, cookies, and credentials.
+All-type bulk runs download up to one Manga, one Manhwa, one Manhua, and one OEL title concurrently within the
+approved current-letter window. Use a global title-download limit of four for four simultaneous titles; lower
+limits remain authoritative. Empty or finished types leave their slot idle. WebP worker capacity is independent
+and must not be raised to match the title count. Existing running all-type runs adopt this policy on lifecycle
+recovery without resetting files or history; paused runs still require explicit continuation.
+
 Use `/downloadall run type:<type> nsfw:<true|false> titlegroup:<prefix> groupsize:<count>` in a DM with Appa when the
 split admin bot is enabled, or with Noona in single-bot fallback mode.
 For a bounded A pilot, use `/downloadall run type:all nsfw:false titlegroup:a groupsize:1 titlelimit:30 autoadvance:false`.
