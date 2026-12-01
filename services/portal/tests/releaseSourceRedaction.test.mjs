@@ -1,7 +1,7 @@
 /** @file Historical edits retain covers, controls and message identities without mentions. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import {releaseSourceRedaction} from "../lib/releaseSourceRedaction.mjs";
+import {releaseSourceRedaction, releaseArtworkBinding} from "../lib/releaseSourceRedaction.mjs";
 
 test("source-only edit preserves artwork and every unrelated field without resetting attachments or controls", () => {
   const message = {id: "12", content: "<@&42> New title", attachments: [{id: "31", filename: "cover.jpg"}], components: [{type: 1}],
@@ -22,4 +22,15 @@ test("embedded source links are removed while first-party chapter links and mess
   assert.doesNotMatch(JSON.stringify(patch), /provider.example/);
   assert.match(patch.embeds[0].description, /Edition \[Chapter 12\]\(https:\/\/pax-kun.com/);
   assert.equal(patch.components, undefined);
+});
+
+test("source edits bind retained cover attachments instead of creating a separate visible image", () => {
+  const url = "https://cdn.discordapp.com/attachments/11/22/cover.jpg";
+  const message = {attachments: [{id: "22", filename: "cover.jpg", url: url + "?signature=one"}],
+    embeds: [{image: {url: url + "?signature=two", width: 512}, fields: [{name: "Source", value: "private"}]}]};
+  const patch = releaseSourceRedaction(message, "https://pax-kun.com");
+  assert.equal(patch.embeds[0].image.url, "attachment://cover.jpg");
+  assert.deepEqual(patch.attachments, [{id: "22", filename: "cover.jpg"}]);
+  assert.equal(patch.files, undefined); assert.equal(patch.components, undefined);
+  assert.equal(releaseArtworkBinding({...message, attachments: []}), null);
 });

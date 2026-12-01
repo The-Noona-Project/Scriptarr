@@ -1,5 +1,22 @@
 /** @file In-place removal of source fields from recorded, bot-owned release cards. */
 
+/** Rebind retained cover files so editing resolved CDN URLs does not duplicate visible art.
+ * @param {object} message Discord API message and retained attachment metadata.
+ * @param {object[]} [embeds] Embeds to preserve or edit.
+ * @returns {object | null} Existing-file PATCH body; no upload or file replacement.
+ */
+export const releaseArtworkBinding = (message, embeds = message.embeds || []) => {
+  let changed = false;
+  const bound = embeds.map(embed => {
+    if (!embed.image?.url) return embed;
+    const file = (message.attachments || []).find(a => a.url && a.url.split("?")[0] === embed.image.url.split("?")[0]);
+    if (!file) return embed;
+    changed = true;
+    return {...embed, image: {url: `attachment://${file.filename}`}};
+  });
+  return changed ? {embeds: bound, attachments: message.attachments.map(a => ({id: a.id, filename: a.filename}))} : null;
+};
+
 /** Build a source-only edit, retaining all artwork, components and message content.
  * Callers must verify the recorded channel/message identity and bot author before applying it.
  * @param {object} message Discord API message.
@@ -25,5 +42,5 @@ export const releaseSourceRedaction = (message, publicBaseUrl) => {
     if (description !== embed.description) changed = true;
     return {...embed, ...(fields ? {fields} : {}), ...(description !== undefined ? {description} : {})};
   });
-  return changed ? {embeds, ...(content !== message.content ? {content} : {}), allowed_mentions: {parse: [], roles: [], users: [], replied_user: false}} : null;
+  return changed ? {...(releaseArtworkBinding(message, embeds) || {embeds}), ...(content !== message.content ? {content} : {}), allowed_mentions: {parse: [], roles: [], users: [], replied_user: false}} : null;
 };
