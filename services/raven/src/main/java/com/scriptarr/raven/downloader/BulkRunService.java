@@ -883,6 +883,8 @@ public class BulkRunService {
                 pauseBatch(runId, waiting, "Bulk discovery has unresolved work. Continue after resolving the reported failure.", List.of());
             }
             return waiting;
+        } catch (BulkRunNeedsAdminRecoveryException recovery) {
+            throw recovery;
         } catch (BulkRunCancelledException | java.util.concurrent.CancellationException cancelled) {
             throw new BulkRunCancelledException();
         } catch (Exception error) {

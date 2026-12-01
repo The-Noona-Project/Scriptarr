@@ -636,6 +636,7 @@ class BulkRunServiceTest {
         Map<String, Object> status = awaitStatus(fixture.service, runId, "paused");
         Map<String, Object> batch = maps(status.get("batches")).getFirst();
         assertEquals(List.of("plan_failed"), map(map(batch.get("result")).get("recoveryAction")).get("planIds"));
+        assertEquals(true, map(batch.get("result")).get("discoveryComplete"));
         assertTrue(number(batch.get("percent")) < 100);
     }
 
