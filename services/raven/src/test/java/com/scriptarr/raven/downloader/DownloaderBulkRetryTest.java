@@ -253,6 +253,11 @@ class DownloaderBulkRetryTest {
     @Test void networkWaitDoesNotSpendAnAttemptAndCanReattachAfterRestart() throws Exception {
         AtomicBoolean loseWaitResponse = new AtomicBoolean(true);
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override public JsonNode listDownloadTasks() {
+                JsonNode rows = super.listDownloadTasks().deepCopy();
+                rows.forEach(row -> ((com.fasterxml.jackson.databind.node.ObjectNode) row).remove("sortOrder"));
+                return rows;
+            }
             @Override public JsonNode putDownloadTask(String id, Map<String, Object> task) {
                 JsonNode saved = super.putDownloadTask(id, task);
                 if (task.containsKey("networkWait") && loseWaitResponse.compareAndSet(true, false)) throw new IllegalStateException("Lost network-wait response.");
@@ -271,6 +276,7 @@ class DownloaderBulkRetryTest {
             while (!downloader.snapshot().getFirst().containsKey("networkWait") && System.nanoTime() < deadline) Thread.sleep(10);
             Map<String, Object> task = downloader.snapshot().getFirst();
             assertEquals("queued", task.get("status")); assertTrue(task.containsKey("networkWait"));
+            assertEquals(19L, ((Number) task.get("sortOrder")).longValue());
             assertEquals(2, c.broker().listDownloadTasks().get(0).path("details").path("bulkRetryAttempt").path("cumulativeAttempt").asInt());
             verify(c.provider(), never()).getChapters(anyString());
             retry("retry-2", 2, 1, 2); verify(c.provider(), never()).getChapters(anyString());
@@ -313,7 +319,7 @@ class DownloaderBulkRetryTest {
     }
 
     private Context context(FakeRavenBrokerClient broker, Map<String, Object> receipt, boolean restore) throws Exception {
-        Map<String, Object> details = new java.util.LinkedHashMap<>(Map.of("bulkRunId", "run", "bulkBatchId", "batch", "bulkPlanId", "plan"));
+        Map<String, Object> details = new java.util.LinkedHashMap<>(Map.of("bulkRunId", "run", "bulkBatchId", "batch", "bulkPlanId", "plan", "sortOrder", 19L));
         if (!receipt.isEmpty()) details.put("bulkRetryAttempt", receipt);
         broker.putDownloadTask("owned", Map.ofEntries(Map.entry("taskId", "owned"), Map.entry("jobId", "owned"), Map.entry("titleName", "Alpha"),
             Map.entry("titleUrl", "https://weebcentral.com/series/8ED3F6AD685B959EAD7022518E"), Map.entry("requestType", "Manhua"), Map.entry("providerId", "weebcentral"),

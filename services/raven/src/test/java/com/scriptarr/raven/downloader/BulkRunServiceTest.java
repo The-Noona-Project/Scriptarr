@@ -973,6 +973,18 @@ class BulkRunServiceTest {
         assertNotEquals(token, manual.get("approvalId")); verify(f.downloader, never()).resumeNetworkTasks(anyString());
     }
 
+    /** Restored retry receipts must attach before the scheduler opens a lane to later work.
+     * @throws Exception on synchronization failure */
+    @Test void restoresRetryBeforeOpeningTheApprovedDispatchWindow() throws Exception {
+        Fixture f = fixture(); String runId = seedQueuedRetryBeforeDispatch(f);
+        doAnswer(call -> {
+            assertFalse(f.requestedRetryIds.isEmpty(), "Retry attachment precedes dispatch admission");
+            return null;
+        }).when(f.downloader).admitBulkWindow(eq(runId), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anySet());
+        f.service.resumeInterruptedRuns();
+        awaitStatus(f.service, runId, "completed");
+    }
+
     private void decide(Fixture fixture, String runId, String token, boolean yes, AtomicInteger accepted, AtomicInteger conflicts) {
         try {
             if (yes) {

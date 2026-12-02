@@ -695,11 +695,20 @@ public class BulkRunService {
                 throwIfRunCancelled(runId);
                 com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot());
                 if (booleanValue(payload.get("autoAdvance"))) downloaderService.requireMassDownloadReady(stringValue(normalizeMap(window.getFirst().get("payload")).get("titleGroup")));
+                // Attach approved failed retries before opening restored lanes to later queued titles.
+                List<Map<String, Object>> restoredWindow = new ArrayList<>();
+                for (Map<String, Object> batch : window) {
+                    if (Boolean.TRUE.equals(normalizeMap(batch.get("result")).get("discoveryComplete"))) {
+                        batch = prepareBatch(runId, batch);
+                        pollBatchTasks(runId, batch);
+                    }
+                    restoredWindow.add(batch);
+                }
                 admitWindow(runId, parallel, window.stream()
                     .map(batch -> stringValue(batch.get("taskId"))).collect(java.util.stream.Collectors.toSet()));
                 List<Map<String, Object>> queued = new ArrayList<>();
                 Set<String> completed = new LinkedHashSet<>();
-                for (Map<String, Object> batch : window) {
+                for (Map<String, Object> batch : restoredWindow) {
                     Map<String, Object> prepared = prepareBatch(runId, batch);
                     queued.add(prepared);
                     // Reattach accepted retries now; discovery of another type may take a long time.
