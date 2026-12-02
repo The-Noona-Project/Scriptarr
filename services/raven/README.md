@@ -306,3 +306,5 @@ Changed saved metadata can be reconstructed only against the broker's fenced pub
 Started bulk downloads wait when a source transport failure is confirmed by a protected connectivity check. Existing files, task identities, chapter plans, queue order, and retry allowances are retained. Two successful checks at least 30 seconds apart resume the same approved work. VPN reconnects retain the existing settings and occur at most once every five minutes. Source HTTP errors, challenge pages, authentication problems, and exhausted content retries still require attention. Owner-paused, unstarted, and cancelled runs never automatically start.
 
 Broker-restored retries and network waits retain their queue order from the durable task details. Accepted retries are reattached before restored batch lanes admit later queued titles.
+
+VPN health snapshots remain available while a connection is being replaced.
