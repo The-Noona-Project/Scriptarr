@@ -1208,3 +1208,5 @@ HTTP responses, including 403 and 429, establish network reachability and never 
 Noona sends deduplicated network-wait and recovery notices without Continue reactions. `/downloadall cancel runid:<id>` remains available. Raven health exposes cached `network` readiness separately from application liveness; health and bulk status reads do not initiate probes or resume work.
 
 Broker-restored retries and network waits retain their queue order from the durable task details. Accepted retries are reattached before restored batch lanes admit later queued titles.
+
+VPN health snapshots remain available while a connection is being replaced.

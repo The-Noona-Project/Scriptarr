@@ -242,7 +242,8 @@ public class VpnService {
     private Map<String, Object> statusSnapshot(boolean runtimeCapable) {
         boolean enabled = hasLastKnownSettings && lastKnownSettings.enabled();
         String region = activeRegion.isBlank() ? normalizeRegionKey(lastKnownSettings.region()) : activeRegion;
-        boolean connectedNow = connected && openVpnProcess != null && openVpnProcess.isAlive();
+        Process process = openVpnProcess;
+        boolean connectedNow = connected && process != null && process.isAlive();
         boolean settingsFresh = settingsFresh(now());
         String displayedError = enabled
             ? firstNonBlank(lastError, lastSettingsError, lastRuntimeError)
