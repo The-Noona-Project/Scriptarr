@@ -336,6 +336,29 @@ class CanonicalArchiveRecoveryTest {
         verify(context.provider(), never()).resolvePages(anyString());
     }
 
+    /** An in-memory ready result cannot conceal a newer incomplete durable catalog checkpoint. */
+    @Test
+    void completionReloadsDurableChaptersAfterIngest() throws Exception {
+        Context original = context(); LibraryTitle title = seed(original, 2, 1);
+        Map<Path, Fingerprint> untouched = fingerprints(title, true);
+        LibraryService library = spy(original.library());
+        doAnswer(call -> {
+            LibraryTitle ready = (LibraryTitle) call.callRealMethod();
+            Map<String, Object> pending = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(
+                ready.chapters().getFirst(), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { });
+            pending.put("ingestStatus", "pending"); pending.put("ingestedPageCount", 0); pending.put("segmentsReady", false);
+            original.broker().putLibraryChapter(ready.id(), String.valueOf(pending.get("id")), Map.of("chapter", pending));
+            return ready;
+        }).when(library).ingestTitle(anyString(), anyString(), any(), any());
+        Context context = new Context(original.broker(), original.settings(), library, original.provider(), original.logger());
+        seedTask(context, title, List.of(chapter(1), chapter(2)), "offline-fixture", "running", "", false);
+        start(context);
+        Map<String, Object> task = awaitTask();
+        assertEquals("failed", task.get("status")); assertTrue(((Number) task.get("percent")).intValue() < 100);
+        assertTrue(String.valueOf(task.get("message")).contains("reader output is not ready"));
+        assertFingerprints(untouched); verifyNoProvider(context.provider());
+    }
+
     /** Cancellation at the ingest-only boundary never publishes a completed title task. */
     @Test
     void cancellationDuringCanonicalIngestNeverPublishesCompletion() throws Exception {

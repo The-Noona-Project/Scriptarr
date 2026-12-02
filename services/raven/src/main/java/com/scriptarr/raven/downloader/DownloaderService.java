@@ -692,8 +692,9 @@ public class DownloaderService {
     private void requireComplete(String taskId, LibraryTitle title) {
         Map<String, Object> task = tasks.get(taskId);
         List<Map<String, String>> expected = expectedChapters(task);
-        if (completionVerifier.complete(title, expected)) return;
-        List<Map<String, Object>> problems = completionVerifier.problems(title, expected, true);
+        LibraryTitle persisted = title == null ? null : libraryService.findTitle(title.id());
+        if (completionVerifier.complete(persisted, expected)) return;
+        List<Map<String, Object>> problems = completionVerifier.problems(persisted, expected, true);
         task.put("completionProblems", problems);
         String message = problems.isEmpty() ? "Planned chapter completion could not be verified." : normalizeString(problems.getFirst().get("message"));
         throw new IllegalStateException(message);

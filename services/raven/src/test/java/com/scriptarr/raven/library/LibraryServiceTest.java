@@ -253,14 +253,13 @@ class LibraryServiceTest {
     }
 
     /**
-     * Verify background rescans load one complete ownership census rather than
-     * repeatedly pulling the catalog for each folder or hiding duplicate ids behind cards.
+     * Known folders share one ownership census; an unknown folder must refresh it before creation.
      *
      * @param tempDir temporary test directory
      * @throws Exception when the test fixture cannot be prepared
      */
     @Test
-    void rescanDownloadedFilesUsesOneOwnershipCensusForMultipleFolders(@TempDir Path tempDir) throws Exception {
+    void rescanDownloadedFilesRefreshesOwnershipOnlyForUnknownFolders(@TempDir Path tempDir) throws Exception {
         FakeRavenBrokerClient brokerClient = new FakeRavenBrokerClient();
         ScriptarrLogger logger = mock(ScriptarrLogger.class);
         when(logger.getDownloadsRoot()).thenReturn(tempDir);
@@ -285,7 +284,55 @@ class LibraryServiceTest {
 
         service.rescanDownloadedFiles();
 
-        assertEquals(fullCallsBeforeRescan + 1, brokerClient.listLibraryTitlesCalls());
+        assertEquals(fullCallsBeforeRescan + 2, brokerClient.listLibraryTitlesCalls());
+    }
+
+    /** A title created after the initial census keeps its canonical identity, source and ready pages. */
+    @Test
+    void rescanRefreshesNewFolderOwnerBeforeTakingItsIngestLease(@TempDir Path root) throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var stale = new java.util.concurrent.atomic.AtomicBoolean();
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override public JsonNode listLibraryTitles() {
+                JsonNode current = super.listLibraryTitles();
+                return stale.getAndSet(false) ? json.createArrayNode() : current;
+            }
+        };
+        ScriptarrLogger logger = mock(ScriptarrLogger.class); when(logger.getDownloadsRoot()).thenReturn(root);
+        LibraryService service = new LibraryService(broker, new RavenSettingsService(broker, logger, List.of()), logger);
+        Path folder = root.resolve("downloaded/manga/New_Title");
+        Path archive = writeArchive(folder.resolve("New Title c001.cbz"), Map.of("001.png", pngPage(40)));
+        String source = "https://weebcentral.com/series/NEW/New-Title", chapterSource = "https://weebcentral.com/chapters/NEW1";
+        LibraryTitle title = service.recordDownloadedTitle("New Title", "Manga", source, "https://art.example/cover.png", null,
+            List.of(new LibraryChapter("", "Chapter 1", "1", 1, "", true, archive.toString(), chapterSource, null)), null, folder);
+        LibraryChapter ready = service.ingestTitle(title.id(), "qa").chapters().getFirst();
+        Path manifest = Path.of(ready.ingestManifestPath()); byte[] bytes = Files.readAllBytes(manifest);
+        var modified = Files.getLastModifiedTime(manifest);
+        stale.set(true);
+        service.rescanDownloadedFiles();
+        LibraryTitle saved = service.findTitle(title.id());
+        assertEquals(1, service.listTitles().size()); assertEquals(source, saved.sourceUrl());
+        assertEquals("https://art.example/cover.png", saved.coverUrl());
+        assertEquals(ready, saved.chapters().getFirst()); assertEquals(chapterSource, saved.chapters().getFirst().sourceUrl());
+        assertArrayEquals(bytes, Files.readAllBytes(manifest)); assertEquals(modified, Files.getLastModifiedTime(manifest));
+    }
+
+    /** A failed fresh ownership read cannot authorize creating a replacement catalog row. */
+    @Test
+    void unknownFolderOwnershipRefreshFailsClosed(@TempDir Path root) throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override public JsonNode listLibraryTitles() {
+                if (calls.incrementAndGet() == 2) throw new IllegalStateException("Unavailable census");
+                return super.listLibraryTitles();
+            }
+        };
+        ScriptarrLogger logger = mock(ScriptarrLogger.class); when(logger.getDownloadsRoot()).thenReturn(root);
+        LibraryService service = new LibraryService(broker, new RavenSettingsService(broker, logger, List.of()), logger);
+        Path archive = writeArchive(root.resolve("downloaded/manga/New/New c001.cbz"));
+        byte[] bytes = Files.readAllBytes(archive);
+        service.rescanDownloadedFiles();
+        assertTrue(service.listTitles().isEmpty()); assertArrayEquals(bytes, Files.readAllBytes(archive));
     }
 
     /**

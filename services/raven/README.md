@@ -228,6 +228,9 @@ matching its display name, so metadata renames retain the title and chapter iden
 same path remain untouched and appear in the durable rescan recovery diagnostics; resolve ownership before rescanning.
 The scan keeps its in-memory catalog context current as it repairs folders, which prevents two folders discovered in the
 same pass from creating duplicate durable rows for the same logical title.
+Folders absent from the initial snapshot receive a fresh ownership check before catalog creation. Titles added while
+a long scan is running retain their source metadata and completed reader pages.
+Download completion rechecks the persisted chapter inventory after reader processing, so an older in-memory result cannot hide a catalog failure.
 During AVIF ingest, Raven checkpoints each chapter's terminal `ready`, `missing`, or `failed` state through Sage's
 single-chapter broker route instead of replacing the full chapter list after every chapter. Full chapter-list
 replacement remains for catalog creation, imports, rescans, and merge repairs, while hot ingest progress writes are

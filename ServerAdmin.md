@@ -292,6 +292,10 @@ Background scanning retains only a small identity index from that snapshot; disp
 folder owners. If multiple titles claim one path, Raven leaves them and
 their files untouched, records a failed rescan with recovery diagnostics, and continues scanning unrelated folders.
 Resolve that ownership conflict before retrying the scan; it is not a reason to delete or merge records automatically.
+Before creating a catalog entry for an unknown folder, the scan refreshes ownership while sharing the download/import
+creation lock. A title added after the initial snapshot is reloaded under its existing ingest lock, preserving newer
+chapter checkpoints. An unavailable ownership refresh leaves the folder untouched and records scan recovery evidence.
+Download completion reloads the durable title after reader processing and withholds success if its planned chapters are no longer reader-ready.
 Raven's WeebCentral chapter scraper now follows the live source's HTMX full-chapter-list flow for long-running
 series, which is required for titles such as Tomb Raider King that hide older chapters behind a show-all request.
 
