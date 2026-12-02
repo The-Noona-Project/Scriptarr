@@ -300,3 +300,7 @@ The storage pause applies to all download work. After restoring capacity, the co
 Reader reconstruction preserves malformed metadata as recovery evidence and validates retained pages before publishing a repaired manifest. Conflicting content remains paused for review.
 Reconstructed pages can retain their original immutable manifest. The new completion records that publication identity so later recovery still verifies the correct files.
 Changed saved metadata can be reconstructed only against the broker's fenced publication receipt and validated page files; rejected metadata is preserved as evidence. Interrupted older publications retain their accepted-artifact proof through cancellation and retry.
+
+### Internet outage recovery
+
+Started bulk downloads wait when a source transport failure is confirmed by a protected connectivity check. Existing files, task identities, chapter plans, queue order, and retry allowances are retained. Two successful checks at least 30 seconds apart resume the same approved work. VPN reconnects retain the existing settings and occur at most once every five minutes. Source HTTP errors, challenge pages, authentication problems, and exhausted content retries still require attention. Owner-paused, unstarted, and cancelled runs never automatically start.

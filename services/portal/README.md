@@ -213,3 +213,7 @@ round is open report the existing round instead of reposting the clue, and stale
 duplicate hints, timeouts, leaderboards, or next rounds.
 
 The owner-only DM command accepts optional `autoadvance:True` for `type:All nsfw:False titlegroup:all groupsize:4`. It advances through A-Z when storage, backup and service checks pass, and pauses on failures. Omit the option to retain the existing approval-window behavior. Completed content is reused during later runs.
+
+### Bulk download internet interruptions
+
+Noona reports when a started bulk run is waiting for protected internet connectivity and when it resumes. These notices do not ask for Continue approval or add approval reactions. Existing files and retry allowances are preserved. Use `/downloadall cancel runid:<id>` to stop the run. Ordinary recovery pauses still use the existing approval flow.

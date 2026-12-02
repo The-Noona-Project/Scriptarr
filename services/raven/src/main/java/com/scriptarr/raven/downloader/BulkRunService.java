@@ -382,6 +382,7 @@ public class BulkRunService {
         response.put("filters", publicFilters(job));
         response.put("schedulingPolicy", stringValue(normalizeMap(job.get("payload")).get("schedulingPolicy")));
         response.put("approvalId", approvalId(job));
+        response.put("requiresApproval", STATUS_PAUSED.equals(job.get("status")) && !normalizeMap(job.get("payload")).containsKey("networkRecovery"));
         response.put("summaryRevision", toInt(normalizeMap(job.get("payload")).get("summaryRevision"), 0));
         response.put("summaryUpdatedAt", stringValue(normalizeMap(job.get("payload")).get("summaryUpdatedAt")));
         response.put("metadataRecheckPending", normalizeMap(normalizeMap(job.get("payload")).get("metadataRecheckPending")));
@@ -466,7 +467,8 @@ public class BulkRunService {
                     } else if (STATUS_CANCELLED.equals(status) && booleanValue(payload.get("cancellationPending"))) {
                         finishCancellation(runId);
                     } else if (STATUS_PAUSED.equals(status) && !activeRunIds.contains(runId)) {
-                        reconcilePausedOutcomes(job);
+                        if (payload.containsKey("networkRecovery")) reconcileNetworkPause(job);
+                        else reconcilePausedOutcomes(job);
                     } else if (STATUS_RUNNING.equals(status)
                         || (STATUS_QUEUED.equals(status) && booleanValue(payload.get("startRequested")))) {
                         repairManifest(job);
@@ -557,6 +559,8 @@ public class BulkRunService {
             tryScheduleRunWorker(normalizedRunId);
             return status(normalizedRunId);
         }
+        payload.remove("networkRecovery");
+        payload.remove("networkEvent");
         payload.put("approvalId", newApprovalId());
         payload.put("startRequested", true);
         if ("continue".equals(action)) {
@@ -675,6 +679,14 @@ public class BulkRunService {
                 List<Map<String, Object>> window = BulkBatchWindow.select(loadBatchTasks(runId), remaining, parallel,
                     batch -> !STATUS_COMPLETED.equals(stringValue(batch.get("status")))
                         || hasUnresolvedBatch(normalizeMap(batch.get("result"))));
+                Map<String, Object> savedWindow = normalizeMap(normalizeMap(requireRun(runId).get("payload")).get("activeBatchWindow"));
+                if (toInt(savedWindow.get("approvalGeneration"), -1) == generation) {
+                    Set<String> approvedIds = new LinkedHashSet<>(stringList(savedWindow.get("batchIds")));
+                    List<Map<String, Object>> unfinished = loadBatchTasks(runId).stream()
+                        .filter(b -> approvedIds.contains(stringValue(b.get("taskId"))))
+                        .filter(b -> !STATUS_COMPLETED.equals(b.get("status")) || hasUnresolvedBatch(normalizeMap(b.get("result")))).toList();
+                    if (!unfinished.isEmpty()) window = unfinished;
+                }
                 if (window.isEmpty()) {
                     Map<String, Object> completedJob = requireRun(runId);
                     updateRunStatus(completedJob, STATUS_COMPLETED, "Raven mega downloadall completed.", buildRunSummary(loadBatchTasks(runId)));
@@ -715,6 +727,8 @@ public class BulkRunService {
                 "Batch completed. Waiting for owner permission to continue.",
                 buildRunSummary(loadBatchTasks(runId))
             );
+        } catch (NetworkWaitException waiting) {
+            // The network pause and its approval fence were committed together before unwinding.
         } catch (BulkRunNeedsAdminRecoveryException recovery) {
             safelyUpdateRunAfterFailure(runId, STATUS_PAUSED, recovery.getMessage(), null);
         } catch (BulkRunCancelledException ignored) {
@@ -729,6 +743,10 @@ public class BulkRunService {
                 interrupted
             );
         } catch (Exception error) {
+            if (downloaderService.confirmedNetworkOutage(error)) {
+                try { pauseForNetwork(runId); return; }
+                catch (RuntimeException checkpointError) { error.addSuppressed(checkpointError); }
+            }
             logger.error("DOWNLOAD", "Raven mega downloadall run failed.", error);
             safelyUpdateRunAfterFailure(
                 runId,
@@ -740,6 +758,53 @@ public class BulkRunService {
             downloaderService.closeBulkWindow(runId);
         }
     }
+
+    private synchronized void pauseForNetwork(String runId) {
+        downloaderService.closeBulkWindow(runId);
+        Map<String, Object> job = requireRun(runId);
+        if (!STATUS_RUNNING.equals(job.get("status"))) throw new BulkRunNeedsAdminRecoveryException("The run no longer permits automatic recovery.");
+        Map<String, Object> payload = new LinkedHashMap<>(normalizeMap(job.get("payload")));
+        String token = newApprovalId();
+        payload.put("approvalId", token);
+        payload.put("networkRecovery", Map.of("token", token, "approvalGeneration", toInt(payload.get("approvalGeneration"), 0),
+            "window", payload.getOrDefault("activeBatchWindow", Map.of()), "since", now(), "phase", "waiting"));
+        job.put("payload", payload); job.put("status", STATUS_PAUSED);
+        job.put("message", "Protected network is unavailable. This run will resume automatically after connectivity is stable.");
+        job.put("updatedAt", now()); job.put("result", buildRunSummary(loadBatchTasks(runId)));
+        putJob(runId, job);
+    }
+
+    private void reconcileNetworkPause(Map<String, Object> job) {
+        String runId = stringValue(job.get("jobId"));
+        Map<String, Object> payload = new LinkedHashMap<>(normalizeMap(job.get("payload")));
+        Map<String, Object> intent = normalizeMap(payload.get("networkRecovery"));
+        if (!stringValue(intent.get("token")).equals(approvalId(job))
+            || toInt(intent.get("approvalGeneration"), -1) != toInt(payload.get("approvalGeneration"), 0)) return;
+        if (!downloaderService.networkRecovered()) return;
+        List<Map<String, Object>> owned = gateway.ownedTasks(runId, "");
+        Set<String> ownedIds = owned.stream().map(t -> stringValue(t.get("taskId"))).collect(java.util.stream.Collectors.toSet());
+        boolean missingOwned = loadBatchTasks(runId).stream().flatMap(b -> stringList(normalizeMap(b.get("result")).get("taskIds")).stream())
+            .anyMatch(id -> !ownedIds.contains(id));
+        if (missingOwned || owned.stream().anyMatch(t -> !Set.of(STATUS_QUEUED, STATUS_RUNNING, STATUS_COMPLETED).contains(stringValue(t.get("status")))
+            || !stringValue(t.get("persistenceError")).isBlank())) {
+            payload.remove("networkRecovery"); payload.remove("networkEvent"); payload.put("approvalId", newApprovalId());
+            job.put("payload", payload); job.put("message", "Connectivity recovered; other owned work needs explicit recovery.");
+            job.put("result", buildRunSummary(loadBatchTasks(runId))); job.put("updatedAt", now()); putJob(runId, job);
+            return;
+        }
+        Map<String, Object> resuming = new LinkedHashMap<>(intent); resuming.put("phase", "resuming");
+        payload.put("networkRecovery", resuming); job.put("payload", payload); putJob(runId, job);
+        if (!downloaderService.resumeNetworkTasks(runId)) return;
+        payload.remove("networkRecovery");
+        payload.put("networkEvent", Map.of("id", intent.get("token"), "kind", "resumed", "at", now()));
+        payload.put("approvalId", newApprovalId());
+        job.put("payload", payload); job.put("status", STATUS_RUNNING); job.put("updatedAt", now());
+        job.put("message", "Protected network recovered. Resuming the same approved work.");
+        putJob(runId, job); tryScheduleRunWorker(runId);
+    }
+
+    /** Signals a durably committed transport pause without overwriting its token. */
+    private static final class NetworkWaitException extends RuntimeException { }
 
     private Map<String, Object> nextRunnableBatch(String runId) {
         for (Map<String, Object> batch : loadBatchTasks(runId)) {
@@ -758,6 +823,10 @@ public class BulkRunService {
         if (!STATUS_RUNNING.equals(stringValue(requireRun(runId).get("status")))) {
             throw new BulkRunNeedsAdminRecoveryException("The run no longer permits title dispatch.");
         }
+        Map<String, Object> job = requireRun(runId);
+        Map<String, Object> payload = new LinkedHashMap<>(normalizeMap(job.get("payload")));
+        payload.put("activeBatchWindow", Map.of("approvalGeneration", toInt(payload.get("approvalGeneration"), 0), "batchIds", List.copyOf(batches)));
+        job.put("payload", payload); putJob(runId, job);
         downloaderService.admitBulkWindow(runId, parallel, batches);
     }
 
@@ -1068,6 +1137,13 @@ public class BulkRunService {
                 Set<String> unresolved = new LinkedHashSet<>(failed);
                 unresolved.addAll(missing);
                 pauseBatch(runId, current, "Some owned title work needs recovery. Continue retries only unresolved work.", List.copyOf(unresolved));
+            }
+            boolean networkWaiting = snapshots.values().stream().anyMatch(task ->
+                task.containsKey("networkWait") || normalizeMap(task.get("details")).containsKey("networkWait"));
+            if (networkWaiting) {
+                putBatchTask(runId, withBatchStatus(current, STATUS_RUNNING, "Waiting for protected network recovery.", 25));
+                pauseForNetwork(runId);
+                throw new NetworkWaitException();
             }
             if (!pending && completed.size() == taskIds.size()) {
                 result.remove("recoveryAction");

@@ -472,7 +472,7 @@ class CanonicalArchiveRecoveryTest {
         when(logger.getDownloadsRoot()).thenReturn(root);
         broker.setSetting("raven.download.providers", Map.of("providers", List.of(Map.of("id", "weebcentral", "enabled", true, "priority", 1))));
         RavenSettingsService settings = new RavenSettingsService(broker, logger, List.of());
-        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloadProvider provider = mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         when(provider.id()).thenReturn("weebcentral");
         when(provider.name()).thenReturn("WeebCentral");
         when(provider.supportsUrl(anyString())).thenReturn(true);

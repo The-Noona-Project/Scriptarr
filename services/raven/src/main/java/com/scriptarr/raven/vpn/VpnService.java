@@ -60,7 +60,8 @@ public class VpnService {
 
     private final Deque<String> recentLogLines = new ArrayDeque<>();
 
-    private Process openVpnProcess;
+    private final java.util.concurrent.locks.ReentrantLock connectionLock = new java.util.concurrent.locks.ReentrantLock();
+    private volatile Process openVpnProcess;
     private volatile boolean connected;
     private volatile String activeRegion = "";
     private volatile String lastError = "";
@@ -94,7 +95,12 @@ public class VpnService {
     /**
      * Ensure an enabled VPN profile is connected before Raven starts a download.
      */
-    public synchronized void ensureConnectedIfEnabled() {
+    public void ensureConnectedIfEnabled() {
+        connectionLock.lock();
+        try { ensureConnected(); } finally { connectionLock.unlock(); }
+    }
+
+    private void ensureConnected() {
         RavenVpnSettings settings = loadRequiredSettings();
         if (!settings.enabled()) {
             if (openVpnProcess != null && openVpnProcess.isAlive()) {
@@ -163,7 +169,7 @@ public class VpnService {
      *
      * @return VPN test result with a refreshed status payload
      */
-    public synchronized Map<String, Object> testConnection() {
+    public Map<String, Object> testConnection() {
         try {
             ensureConnectedIfEnabled();
             Map<String, Object> payload = status();
@@ -178,26 +184,64 @@ public class VpnService {
         }
     }
 
+    /** @return whether cached settings permit transport recovery rather than an authentication/configuration repair */
+    public boolean networkRecoveryAllowed() {
+        RavenVpnSettings settings = lastKnownSettings;
+        return hasLastKnownSettings && settingsFresh(now()) && (!settings.enabled()
+            || (lastRuntimeCapable && !settings.piaUsername().isBlank() && !settings.piaPassword().isBlank()
+                && !isAuthenticationFailure(lastError.toLowerCase(Locale.ROOT))));
+    }
+
+    /** Prepare a protected source probe without changing credentials, region, or DNS settings.
+     * @param reconnect whether a cooldown-governed lifecycle requests a fresh session
+     * @return whether public source traffic is allowed */
+    public boolean prepareNetworkProbe(boolean reconnect) {
+        if (reconnect) {
+            connectionLock.lock();
+            try {
+                RavenVpnSettings settings = loadRequiredSettings();
+                if (!settings.enabled()) return true;
+                destroyActiveProcess("Recovering protected connectivity after an outage.");
+                ensureConnectedIfEnabled();
+            } finally { connectionLock.unlock(); }
+        }
+        if (!hasLastKnownSettings || !settingsFresh(now())) return false;
+        if (!lastKnownSettings.enabled()) return true;
+        Process process = openVpnProcess;
+        if (connecting || !connected || process == null || !process.isAlive()) return false;
+        try {
+            Process route = new ProcessBuilder("ip", "-4", "route", "get", "1.1.1.1").redirectErrorStream(true).start();
+            if (!route.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) { route.destroyForcibly(); return false; }
+            String output = new String(route.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            return route.exitValue() == 0 && output.matches("(?s).*\\bdev\\s+tun[0-9]+\\b.*");
+        } catch (Exception error) { return false; }
+    }
+
     /**
      * Build the VPN status payload exposed by Raven health endpoints.
      *
      * @return VPN status snapshot
      */
-    public synchronized Map<String, Object> status() {
-        refreshSettingsForStatus();
-        boolean enabled = hasLastKnownSettings && lastKnownSettings.enabled();
-        String region = activeRegion;
-        if (region.isBlank()) {
-            region = normalizeRegionKey(lastKnownSettings.region());
-        }
+    public Map<String, Object> status() {
+        // A reconnect may wait on OpenVPN for minutes; health must remain observable.
+        if (!connectionLock.tryLock()) return statusSnapshot(lastRuntimeCapable);
+        try { return refreshedStatus(); } finally { connectionLock.unlock(); }
+    }
 
+    private Map<String, Object> refreshedStatus() {
+        refreshSettingsForStatus();
         if (openVpnProcess != null && !openVpnProcess.isAlive()) {
             destroyActiveProcess("OpenVPN process exited before status check.");
             lastError = "OpenVPN process exited.";
         }
-
         String runtimeProblem = vpnRuntimeProblem();
         boolean runtimeCapable = runtimeProblem.isBlank();
+        return statusSnapshot(runtimeCapable);
+    }
+
+    private Map<String, Object> statusSnapshot(boolean runtimeCapable) {
+        boolean enabled = hasLastKnownSettings && lastKnownSettings.enabled();
+        String region = activeRegion.isBlank() ? normalizeRegionKey(lastKnownSettings.region()) : activeRegion;
         boolean connectedNow = connected && openVpnProcess != null && openVpnProcess.isAlive();
         boolean settingsFresh = settingsFresh(now());
         String displayedError = enabled
@@ -227,8 +271,9 @@ public class VpnService {
      * Stop the active OpenVPN process during shutdown.
      */
     @PreDestroy
-    public synchronized void stop() {
-        destroyActiveProcess("Stopping Raven VPN.");
+    public void stop() {
+        connectionLock.lock();
+        try { destroyActiveProcess("Stopping Raven VPN."); } finally { connectionLock.unlock(); }
     }
 
     /**
@@ -609,16 +654,20 @@ public class VpnService {
     }
 
     private void consumeOutput(InputStream stream) {
+        Process expected = openVpnProcess;
         Thread reader = new Thread(() -> {
             try (BufferedReader input = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = input.readLine()) != null) {
+                    if (expected != openVpnProcess) continue;
                     recordLogLine(line);
                     String normalized = line.toLowerCase(Locale.ROOT);
+                    if (disconnectSignal(normalized)) connected = false;
                     if (normalized.contains("initialization sequence completed")) {
                         connected = true;
                     }
                     if (isAuthenticationFailure(normalized)) {
+                        connected = false;
                         lastError = "PIA authentication failed.";
                     }
                 }
@@ -627,6 +676,12 @@ public class VpnService {
         });
         reader.setDaemon(true);
         reader.start();
+    }
+
+    /** @param line normalized OpenVPN event @return whether the previous tunnel readiness is invalid */
+    public static boolean disconnectSignal(String line) {
+        return line.contains("sigusr1") || line.contains("inactivity timeout") || line.contains("connection reset")
+            || line.contains("restarting") || line.contains("sigterm") || line.contains("process exiting");
     }
 
     private void recordLogLine(String line) {

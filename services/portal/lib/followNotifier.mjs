@@ -166,8 +166,9 @@ export const buildDownloadAllDirectMessagePayload = (notification = {}, publicBa
   const {failedTitles, unresolvedPlans, pauseReason} = resolveBulkRunAttention(notification);
   const staleTitles = toCount(summary.staleTitles ?? counts.staleTitleTaskCount ?? notification.staleTitleTaskCount, 0);
   const displayRunId = compactRunId(runId);
-  const hasApproval = Boolean(normalizeString(notification.approvalId));
-  const actionLine = status === "paused" && hasApproval
+  const networkWaiting = status === "paused" && notification.requiresApproval === false;
+  const hasApproval = !networkWaiting && Boolean(normalizeString(notification.approvalId));
+  const actionLine = networkWaiting ? "Waiting for stable protected connectivity; downloads will resume automatically." : status === "paused" && hasApproval
     ? `React ${DOWNLOADALL_APPROVE_REACTION} to run the next ${batchesPerApproval} batch(es), or ${DOWNLOADALL_DENY_REACTION} to cancel.`
     : status === "paused" ? "Use the continue slash command to approve the next batch window." : `Run ${displayRunId || "unknown"} is ${status}.`;
   const fallbackCommand = runId ? `\`/downloadall continue runid:${runId}\`` : "`/downloadall continue runid:<id>`";
@@ -190,7 +191,7 @@ export const buildDownloadAllDirectMessagePayload = (notification = {}, publicBa
 
   return {
     content: [
-      status === "paused"
+      networkWaiting || (status === "running" && notification.requiresApproval === false) ? notification.message : status === "paused"
         ? pauseReason ? `Downloadall paused: ${pauseReason}.` : completedBatches ? `Downloadall paused after ${completedBatches} batch(es).` : "Downloadall paused before any batch completed."
         : `Downloadall ${status}: ${completedTitles} title task(s) completed.`,
       actionLine
@@ -248,7 +249,7 @@ export const buildDownloadAllDirectMessagePayload = (notification = {}, publicBa
         } : null,
         status === "paused" ? {
           name: "Next action",
-          value: [
+          value: networkWaiting ? `Automatic recovery is enabled. To stop: /downloadall cancel runid:${runId}` : [
             ...(hasApproval ? [`${DOWNLOADALL_APPROVE_REACTION} Continue next **${batchesPerApproval}** batch(es)`, `${DOWNLOADALL_DENY_REACTION} Cancel remaining run`] : []),
             `Fallback: ${fallbackCommand}`
           ].join("\n"),

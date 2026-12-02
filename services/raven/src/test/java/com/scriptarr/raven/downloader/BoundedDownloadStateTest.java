@@ -35,7 +35,7 @@ class BoundedDownloadStateTest {
                 return super.putJob(id, value);
             }
         };
-        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloadProvider provider = mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         DownloaderService first = service(broker, provider, root);
         try {
             assertThrows(IllegalStateException.class, () -> first.queueDownload(new DownloadRequest("Bounded", "https://example.invalid/series/bounded",
@@ -65,7 +65,7 @@ class BoundedDownloadStateTest {
                 return super.putDownloadTask(id, value);
             }
         };
-        DownloaderService service = service(broker, mock(DownloadProvider.class), root);
+        DownloaderService service = service(broker, mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS), root);
         try {
             var field = DownloaderService.class.getDeclaredField("tasks"); field.setAccessible(true);
             Map<String, Map<String, Object>> tasks = (Map<String, Map<String, Object>>) field.get(service);

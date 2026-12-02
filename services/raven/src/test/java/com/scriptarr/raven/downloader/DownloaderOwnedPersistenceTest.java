@@ -30,7 +30,7 @@ class DownloaderOwnedPersistenceTest {
     @Test void restoreDefersBulkMediaVerificationUntilAdmission(@TempDir Path root) throws Exception {
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient();
         LibraryService library = mock(LibraryService.class);
-        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloadProvider provider = mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         broker.putDownloadTask("restored", Map.ofEntries(Map.entry("taskId", "restored"), Map.entry("jobId", "restored"),
             Map.entry("titleId", "existing"), Map.entry("titleName", "Existing title"), Map.entry("requestType", "Manga"),
             Map.entry("titleUrl", "https://weebcentral.com/series/8ED3F6AD685B959EAD7022518E"), Map.entry("providerId", "weebcentral"),
@@ -56,7 +56,7 @@ class DownloaderOwnedPersistenceTest {
     /** Matching primary labels remain unsafe because downstream catalog projection groups them. */
     @Test void matchingPrimaryTitlesStillRejectDifferentOwners(@TempDir Path root) throws Exception {
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient();
-        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloadProvider provider = mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         when(provider.supportsUrl(anyString())).thenReturn(true);
         String name = "The King's Avatar", original = "https://weebcentral.com/series/01J76XYCH9QX9GSDFR6959N669/The-Kings-Avatar";
         broker.putLibraryTitle("original", Map.of("id", "original", "title", name, "sourceUrl", original, "libraryTypeSlug", "manhua", "downloadRoot", root.resolve("original").toString(), "chapters", List.of()));
@@ -81,7 +81,7 @@ class DownloaderOwnedPersistenceTest {
     /** An original's exact owner wins over its separately owned reboot's shared English alias. */
     @Test void originalPassesDespiteRebootAlias(@TempDir Path root) throws Exception {
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient();
-        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloadProvider provider = mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         when(provider.supportsUrl(anyString())).thenReturn(true);
         CountDownLatch reached = new CountDownLatch(1);
         when(provider.getChapters(anyString())).thenAnswer(call -> {reached.countDown(); return List.of();});
@@ -105,7 +105,7 @@ class DownloaderOwnedPersistenceTest {
     /** A verified year-backed reboot reaches real execution instead of exhausting retries at the legacy anchor. */
     @Test void boundRebootPassesExecutionFence(@TempDir Path root) throws Exception {
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient();
-        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloadProvider provider = mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         when(provider.supportsUrl(anyString())).thenReturn(true);
         CountDownLatch reached = new CountDownLatch(1);
         when(provider.getChapters(anyString())).thenAnswer(call -> {reached.countDown(); return List.of();});
@@ -137,7 +137,7 @@ class DownloaderOwnedPersistenceTest {
         when(old.chapters()).thenReturn(List.of(new LibraryChapter("one","Chapter1","1",1,"",true,root.resolve("old.cbz").toString(),"https://weebcentral.com/chapters/one",null)));
         when(library.findTitle("existing")).thenReturn(old);
         when(library.listTitles()).thenReturn(List.of(old));
-        DownloadProvider provider=mock(DownloadProvider.class);
+        DownloadProvider provider=mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         when(provider.supportsUrl(anyString())).thenReturn(true);
         when(provider.getChapters(anyString())).thenReturn(List.of(Map.of("chapter_number","1","href","https://weebcentral.com/chapters/one")));
         Map<String,Object> selected=Map.of("downloadMode","append","appendTitleId","existing","chapterNumbers",List.of("2"),"expectedChapters",List.of(Map.of("chapter_number","2","href","https://weebcentral.com/chapters/two")));
@@ -162,7 +162,7 @@ class DownloaderOwnedPersistenceTest {
         FakeRavenBrokerClient broker=new FakeRavenBrokerClient(){
             @Override public JsonNode putDownloadTask(String id,Map<String,Object> task){throw new IllegalStateException("Broker unavailable.");}
         };
-        DownloadProvider provider=mock(DownloadProvider.class);
+        DownloadProvider provider=mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         DownloaderService service=service(broker,provider,root);
         try {
             DownloadRequest request=new DownloadRequest("Alpha","https://weebcentral.com/series/8ED3F6AD685B959EAD7022518E","Manhua","owner","weebcentral","",Map.of(),Map.of(),"","normal");
@@ -184,7 +184,7 @@ class DownloaderOwnedPersistenceTest {
                 return super.listDownloadTasks();
             }
         };
-        DownloaderService service=service(broker,mock(DownloadProvider.class),root);
+        DownloaderService service=service(broker,mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS),root);
         try {
             CompletableFuture<Void> barrier=service.bulkRunGateway().restoreCompletion();
             CompletableFuture<Void> attempt=CompletableFuture.runAsync(service::restorePersistedTasks);

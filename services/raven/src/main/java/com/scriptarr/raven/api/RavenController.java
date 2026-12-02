@@ -89,6 +89,7 @@ public class RavenController {
             "service", "scriptarr-raven",
             "downloads", downloaderService.stats(),
             "storage", downloaderService.storageStatus(),
+            "network", downloaderService.connectivityStatus(),
             "vpn", vpnService.status(),
             "ingest", Map.of("hardware", libraryService.ingestHardwareStatus()),
             "metadataProviders", settingsService.getMetadataProviderSettings(),

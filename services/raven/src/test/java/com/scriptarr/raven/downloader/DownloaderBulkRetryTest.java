@@ -248,6 +248,40 @@ class DownloaderBulkRetryTest {
         verify(context.provider(), times(1)).getChapters(anyString());
     }
 
+    /** A confirmed outage retains the accepted attempt and restores the same queued execution.
+     * @throws Exception on worker synchronization failure */
+    @Test void networkWaitDoesNotSpendAnAttemptAndCanReattachAfterRestart() throws Exception {
+        Context c = context(new FakeRavenBrokerClient(), Map.of());
+        DownloadConnectivity connectivity = new DownloadConnectivity(new DownloadConnectivity.Probe() {
+            @Override public boolean online() { return false; }
+            @Override public void reconnect() { }
+        }, () -> 0);
+        downloader.setDownloadConnectivity(connectivity);
+        try {
+            retry("retry-2", 2, 1, 2);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!downloader.snapshot().getFirst().containsKey("networkWait") && System.nanoTime() < deadline) Thread.sleep(10);
+            Map<String, Object> task = downloader.snapshot().getFirst();
+            assertEquals("queued", task.get("status")); assertTrue(task.containsKey("networkWait"));
+            assertEquals(2, c.broker().listDownloadTasks().get(0).path("details").path("bulkRetryAttempt").path("cumulativeAttempt").asInt());
+            verify(c.provider(), never()).getChapters(anyString());
+            retry("retry-2", 2, 1, 2); verify(c.provider(), never()).getChapters(anyString());
+            downloader.shutdown();
+            RavenSettingsService settings = new RavenSettingsService(c.broker(), c.logger(), List.of());
+            downloader = new DownloaderService(new DownloadProviderRegistry(List.of(c.provider()), settings), null,
+                mock(LibraryService.class), mock(DownloadIntakeService.class), mock(MetadataService.class), c.broker(), settings, c.logger());
+            downloader.restorePersistedTasks();
+            assertTrue(downloader.snapshot().getFirst().containsKey("networkWait"));
+            verify(c.provider(), never()).getChapters(anyString());
+            long finish = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!downloader.resumeNetworkTasks("run") && System.nanoTime() < finish) Thread.sleep(10);
+            downloader.admitBulkWindow("run", true, java.util.Set.of("batch"));
+            awaitFailure();
+            assertEquals(2, c.broker().listDownloadTasks().get(0).path("details").path("bulkRetryAttempt").path("cumulativeAttempt").asInt());
+            verify(c.provider(), times(1)).getChapters(anyString());
+        } finally { connectivity.shutdown(); }
+    }
+
     private HeldWorker holdDispatch() throws Exception {
         var workerField = DownloaderService.class.getDeclaredField("queueWorker");
         workerField.setAccessible(true);
@@ -280,7 +314,7 @@ class DownloaderBulkRetryTest {
         when(logger.getDownloadsRoot()).thenReturn(root);
         broker.setSetting("raven.download.providers", Map.of("providers", List.of(Map.of("id", "weebcentral", "enabled", true, "priority", 1))));
         RavenSettingsService settings = new RavenSettingsService(broker, logger, List.of());
-        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloadProvider provider = mock(DownloadProvider.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         when(provider.id()).thenReturn("weebcentral"); when(provider.name()).thenReturn("WeebCentral"); when(provider.supportsUrl(anyString())).thenReturn(true);
         when(provider.getChapters(anyString())).thenThrow(new IllegalStateException("Source offline."));
         downloader = new DownloaderService(new DownloadProviderRegistry(List.of(provider), settings), null, mock(LibraryService.class),

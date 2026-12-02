@@ -319,3 +319,26 @@ test("authenticated create route forwards exact Manhua false t 20 and requestId"
     assert.deepEqual(calls[3].options.body, {...capped, titlegroup: "a", groupsize: 1});
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
+
+
+test("network waits need no approval prompt and recovery notices keep stable delivery tombstones", async () => {
+  const f = fixture(), run = f.jobs.get("run-1");
+  run.payload.networkRecovery = {token: "window-1", approvalGeneration: 2};
+  let n = (await f.broker.listNotifications()).notifications[0];
+  assert.equal(n.requiresApproval, false); assert.equal(n.networkWaiting, true);
+  assert.match(n.message, /automatically/);
+  await f.broker.beginDelivery(n.id, {botIdentity: "noona"});
+  await f.broker.recordDelivery(n.id, {messageId: "offline-message", channelId: "channel"});
+  await assert.rejects(f.broker.registerPrompt(n.id, {messageId: "offline-message"}), {status: 409});
+  await f.broker.acknowledge(n.id);
+  assert.deepEqual((await f.broker.listNotifications()).notifications, []);
+  run.status = "running"; delete run.payload.networkRecovery;
+  run.payload.networkEvent = {id: "window-1", kind: "resumed"};
+  n = (await f.broker.listNotifications()).notifications[0];
+  assert.match(n.id, /network-resumed$/); assert.equal(n.requiresApproval, false);
+  await f.broker.beginDelivery(n.id, {botIdentity: "noona"});
+  await f.broker.recordDelivery(n.id, {messageId: "resumed-message", channelId: "channel"});
+  await f.broker.acknowledge(n.id);
+  assert.deepEqual((await f.broker.listNotifications()).notifications, []);
+  assert.equal(f.calls.length, 0);
+});

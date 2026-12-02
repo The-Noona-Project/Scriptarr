@@ -262,3 +262,7 @@ accounts cannot receive pending subscription deliveries.
 Missing Content preserves source chapter quality and exact repair identities. It reads compact catalogue pages and loads chapter details only for affected titles.
 
 Bulk-run creation forwards optional Boolean `autoAdvance` while preserving legacy request identities. Conversion reconstruction retains fenced completion history. Download readiness stays behind the Moon-to-Sage service boundary.
+
+### Bulk download connectivity notices
+
+The Discord broker retains one network-wait notice and one recovery notice per outage in the existing durable delivery ledger. Automatic recovery notices need no approval prompt. Application health remains separate from protected source connectivity.

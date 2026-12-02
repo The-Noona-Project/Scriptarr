@@ -306,6 +306,7 @@ public final class BulkQueueCoordinator implements BulkRunGateway {
                 summary.add("failed", name, "");
                 if (durable) save(runId, planId, "bulk-title-plan", batchId, "failed", plan,
                     Map.of("category", "unresolved", "error", safeError(error), "downloadTaskId", taskId));
+                if (SourceFailure.network(error)) { checkpoint.accept(summary.checkpoint(unresolved)); throw error; }
             }
             Map<String, Object> state = summary.checkpoint(unresolved);
             if (titleLimit > 0) state.putAll(limit.counts(titles.size()));
@@ -325,7 +326,7 @@ public final class BulkQueueCoordinator implements BulkRunGateway {
         ChapterDiscoveryResult result = provider.discoverChapters(url, cancelled);
         if (result == null) result = ChapterDiscoveryResult.fromChapters(provider.getChapters(url));
         if (result.unavailable()) throw new SourceUnavailableException();
-        if (!result.error().isBlank()) throw new IllegalStateException(result.error());
+        if (!result.error().isBlank()) throw new SourceFailure(result.failureCode(), result.error(), null);
         return result.chapters();
     }
 
