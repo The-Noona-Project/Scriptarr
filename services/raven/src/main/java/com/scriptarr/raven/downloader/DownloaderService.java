@@ -1429,7 +1429,13 @@ public class DownloaderService {
         waiting.put("message", "Waiting for protected network recovery; the current execution will resume automatically.");
         waiting.put("updatedAt", Instant.now().toString());
         try { persistTaskSnapshot(taskId, waiting); }
-        catch (RuntimeException unavailable) { return false; }
+        catch (RuntimeException unavailable) {
+            try {
+                Map<String, Object> accepted = loadDurableBulkRetryTask(taskId);
+                if (runId.equals(accepted.get("bulkRunId")) && "queued".equals(accepted.get("status"))
+                    && normalizeMap(waiting.get("networkWait")).equals(normalizeMap(accepted.get("networkWait")))) waiting = accepted;
+            } catch (RuntimeException unreadable) { /* Retain dirty wait evidence for an explicit recovery pause. */ }
+        }
         tasks.put(taskId, waiting);
         connectivity.requestRecovery();
         return true;

@@ -251,7 +251,15 @@ class DownloaderBulkRetryTest {
     /** A confirmed outage retains the accepted attempt and restores the same queued execution.
      * @throws Exception on worker synchronization failure */
     @Test void networkWaitDoesNotSpendAnAttemptAndCanReattachAfterRestart() throws Exception {
-        Context c = context(new FakeRavenBrokerClient(), Map.of());
+        AtomicBoolean loseWaitResponse = new AtomicBoolean(true);
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override public JsonNode putDownloadTask(String id, Map<String, Object> task) {
+                JsonNode saved = super.putDownloadTask(id, task);
+                if (task.containsKey("networkWait") && loseWaitResponse.compareAndSet(true, false)) throw new IllegalStateException("Lost network-wait response.");
+                return saved;
+            }
+        };
+        Context c = context(broker, Map.of());
         DownloadConnectivity connectivity = new DownloadConnectivity(new DownloadConnectivity.Probe() {
             @Override public boolean online() { return false; }
             @Override public void reconnect() { }
