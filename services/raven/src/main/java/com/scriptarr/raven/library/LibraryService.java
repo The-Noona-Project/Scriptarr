@@ -1747,92 +1747,140 @@ public final class LibraryService {
             String typeLabel = LibraryNaming.normalizeTypeLabel(rawType);
             String typeSlug = LibraryNaming.normalizeTypeSlug(typeLabel);
             RavenNamingSettings namingSettings = scanContext.namingSettings();
-            List<LibraryChapter> chapters = new ArrayList<>();
             String existingId = scanContext.ownership().resolve(folder, typeSlug, titleName);
-            String titleId = existingId == null || existingId.isBlank() ? UUID.randomUUID().toString() : existingId;
-
-            try (var lease = titleOperationLocks.acquire(titleId)) {
-                chapterRepairs.recover(titleId);
-                List<Path> archives = listArchiveFiles(folder);
-                if (archives.isEmpty() && (existingId == null || existingId.isBlank())) return;
-                // A startup ingest may have committed newer chapter state while this scan waited.
-                LibraryTitle existing = existingId == null || existingId.isBlank() ? null : loadScanTitle(titleId);
-                if (existing != null) scanContext.ownership().assertReloadMatches(folder, titleId, existing.downloadRoot());
-                Map<Path, LibraryChapter> knownArchives = new LinkedHashMap<>();
-                if (existing != null) for (LibraryChapter chapter : Optional.ofNullable(existing.chapters()).orElse(List.of())) {
-                    try {
-                        if (!stringValue(chapter.archivePath()).isBlank()) knownArchives.putIfAbsent(Path.of(chapter.archivePath()).toAbsolutePath().normalize(), chapter);
-                    } catch (RuntimeException ignored) { /* Invalid stored paths cannot identify a scanned archive. */ }
-                }
-                for (Path archive : archives) {
-                    LibraryChapter known = knownArchives.get(archive.toAbsolutePath().normalize());
-                    String chapterNumber = known != null && !stringValue(known.chapterNumber()).isBlank() ? known.chapterNumber()
-                        : LibraryNaming.extractChapterNumber(archive.getFileName().toString(), namingSettings, typeLabel);
-                    int pages = countArchivePages(archive);
-                    ArchiveDownloadEvidence.Quality quality = ArchiveDownloadEvidence.read(archive,
-                        known == null || stringValue(known.sourceUrl()).isBlank() ? null : known.sourceUrl(), pages);
-                    chapters.add(new LibraryChapter(
-                        chapterId(titleId, chapterNumber),
-                        "Chapter " + chapterNumber,
-                        chapterNumber,
-                        pages,
-                        resolveArchiveTimestamp(archive),
-                        true,
-                        archive.toString(),
-                        known == null ? null : known.sourceUrl(),
-                        quality == null ? known == null ? "clean" : known.qualityStatus() : quality.status(),
-                        quality == null ? known == null ? pages : known.expectedPageCount() : quality.pages(),
-                        quality == null ? known == null ? 0 : known.missingPageCount() : quality.missing().size(),
-                        quality == null ? known == null ? List.of() : known.missingPages() : quality.missing(),
-                        quality == null ? known == null ? List.of() : known.qualityNotes() : quality.notes(),
-                        null
-                    ));
-                }
-                chapters = preserveReadyScannedChapters(existing, normalizeChapters(titleId, chapters));
-                if (existing != null && scannedTitleIsUnchanged(existing, chapters, folder, workingRoot)) {
-                    return;
-                }
-
-                LibraryTitle title = new LibraryTitle(
-                    titleId,
-                    existing != null ? existing.title() : titleName,
-                    LibraryNaming.normalizeMediaType(typeLabel),
-                    typeLabel,
-                    typeSlug,
-                    existing != null ? existing.status() : "active",
-                    resolveLatestChapter(chapters),
-                    existing != null ? existing.coverAccent() : resolveCoverAccent(titleId),
-                    existing != null ? existing.summary() : "",
-                    existing != null ? existing.releaseLabel() : "",
-                    chapters.size(),
-                    (int) chapters.stream().filter(LibraryChapter::available).count(),
-                    existing != null ? existing.author() : "",
-                    existing != null ? existing.tags() : List.of(),
-                    existing != null ? existing.aliases() : List.of(),
-                    existing != null ? existing.metadataProvider() : "",
-                    existing != null ? existing.metadataMatchedAt() : null,
-                    existing != null ? existing.relations() : List.of(),
-                    existing != null ? existing.sourceUrl() : "",
-                    existing != null ? existing.coverUrl() : "",
-                    workingRoot != null ? workingRoot.toString() : (existing != null ? existing.workingRoot() : ""),
-                    folder.toString(),
-                    List.copyOf(chapters),
-                    existing != null ? existing.updatedAt() : null
-                );
-                LibraryTitle persisted = upsertTitle(title);
-                String persistedTitleId = persisted != null && persisted.id() != null && !persisted.id().isBlank()
-                    ? persisted.id()
-                    : titleId;
-                List<LibraryChapter> chaptersToPersist = Objects.equals(persistedTitleId, titleId)
-                    ? chapters
-                    : rekeyChapters(persistedTitleId, chapters);
-                replaceChapters(persistedTitleId, chaptersToPersist);
-                scanContext.ownership().register(folder, typeSlug, titleName, persistedTitleId);
-            }
+            scanOwnedTitleFolder(folder, workingRoot, scanContext, titleName, typeLabel, typeSlug, namingSettings, existingId);
         } catch (Exception error) {
             scanContext.ownership().recordFailure(folder, error);
             logger.warn("LIBRARY", "Raven import scan could not index a title folder.", error.getMessage());
         }
+    }
+
+    /**
+     * Scan archives outside the creation monitor and reload late-created owners under their ingest lease.
+     * @param folder canonical archive folder
+     * @param workingRoot matching temporary download folder
+     * @param scanContext complete ownership index and scan diagnostics
+     * @param titleName observed folder label
+     * @param typeLabel library display type
+     * @param typeSlug canonical library type
+     * @param namingSettings configured archive naming rules
+     * @param existingId freshly resolved canonical owner, or null for serialized creation
+     * @throws Exception when ownership, archive verification or persistence fails
+     */
+    private void scanOwnedTitleFolder(Path folder, Path workingRoot, ScanCatalogContext scanContext, String titleName,
+                                     String typeLabel, String typeSlug, RavenNamingSettings namingSettings, String existingId) throws Exception {
+        List<LibraryChapter> chapters = new ArrayList<>();
+        String titleId = existingId == null || existingId.isBlank() ? UUID.randomUUID().toString() : existingId;
+
+        try (var lease = titleOperationLocks.acquire(titleId)) {
+            chapterRepairs.recover(titleId);
+            List<Path> archives = listArchiveFiles(folder);
+            if (archives.isEmpty() && (existingId == null || existingId.isBlank())) return;
+            // A startup ingest may have committed newer chapter state while this scan waited.
+            LibraryTitle existing = existingId == null || existingId.isBlank() ? null : loadScanTitle(titleId);
+            if (existing != null) scanContext.ownership().assertReloadMatches(folder, titleId, existing.downloadRoot());
+            Map<Path, LibraryChapter> knownArchives = new LinkedHashMap<>();
+            if (existing != null) for (LibraryChapter chapter : Optional.ofNullable(existing.chapters()).orElse(List.of())) {
+                try {
+                    if (!stringValue(chapter.archivePath()).isBlank()) knownArchives.putIfAbsent(Path.of(chapter.archivePath()).toAbsolutePath().normalize(), chapter);
+                } catch (RuntimeException ignored) { /* Invalid stored paths cannot identify a scanned archive. */ }
+            }
+            for (Path archive : archives) {
+                LibraryChapter known = knownArchives.get(archive.toAbsolutePath().normalize());
+                String chapterNumber = known != null && !stringValue(known.chapterNumber()).isBlank() ? known.chapterNumber()
+                    : LibraryNaming.extractChapterNumber(archive.getFileName().toString(), namingSettings, typeLabel);
+                int pages = countArchivePages(archive);
+                ArchiveDownloadEvidence.Quality quality = ArchiveDownloadEvidence.read(archive,
+                    known == null || stringValue(known.sourceUrl()).isBlank() ? null : known.sourceUrl(), pages);
+                chapters.add(new LibraryChapter(
+                    chapterId(titleId, chapterNumber),
+                    "Chapter " + chapterNumber,
+                    chapterNumber,
+                    pages,
+                    resolveArchiveTimestamp(archive),
+                    true,
+                    archive.toString(),
+                    known == null ? null : known.sourceUrl(),
+                    quality == null ? known == null ? "clean" : known.qualityStatus() : quality.status(),
+                    quality == null ? known == null ? pages : known.expectedPageCount() : quality.pages(),
+                    quality == null ? known == null ? 0 : known.missingPageCount() : quality.missing().size(),
+                    quality == null ? known == null ? List.of() : known.missingPages() : quality.missing(),
+                    quality == null ? known == null ? List.of() : known.qualityNotes() : quality.notes(),
+                    null
+                ));
+            }
+            chapters = preserveReadyScannedChapters(existing, normalizeChapters(titleId, chapters));
+            if (existing != null && scannedTitleIsUnchanged(existing, chapters, folder, workingRoot)) {
+                return;
+            }
+            if (existingId == null || existingId.isBlank()) {
+                String currentId;
+                // Archive reads must not block unrelated chapter checkpoints. Serialize only the
+                // fresh ownership check and new-row write with download/import catalog creation.
+                synchronized (this) {
+                    currentId = ScanCatalogOwnership.load(brokerClient).resolve(folder, typeSlug, titleName);
+                    if (currentId == null || currentId.isBlank()) {
+                        persistScannedTitle(folder, workingRoot, scanContext, titleName, typeLabel, typeSlug, titleId, null, chapters);
+                        return;
+                    }
+                    scanContext.ownership().register(folder, typeSlug, titleName, currentId);
+                }
+                // Discard observations made without the canonical owner's lease and reload it.
+                scanOwnedTitleFolder(folder, workingRoot, scanContext, titleName, typeLabel, typeSlug, namingSettings, currentId);
+                return;
+            }
+            persistScannedTitle(folder, workingRoot, scanContext, titleName, typeLabel, typeSlug, titleId, existing, chapters);
+        }
+    }
+
+    /**
+     * Persist one verified scan while its title lease and, for new owners, creation monitor remain held.
+     * @param folder canonical archive folder
+     * @param workingRoot matching temporary folder
+     * @param scanContext ownership index and diagnostics
+     * @param titleName observed folder label
+     * @param typeLabel library display type
+     * @param typeSlug canonical library type
+     * @param titleId leased title identity
+     * @param existing latest canonical title or null for serialized creation
+     * @param chapters verified inventory loaded under the correct ownership scope
+     * @throws IOException when canonical ownership changes during persistence
+     */
+    private void persistScannedTitle(Path folder, Path workingRoot, ScanCatalogContext scanContext, String titleName,
+                                    String typeLabel, String typeSlug, String titleId, LibraryTitle existing, List<LibraryChapter> chapters) throws IOException {
+        LibraryTitle title = new LibraryTitle(
+            titleId,
+            existing != null ? existing.title() : titleName,
+            LibraryNaming.normalizeMediaType(typeLabel),
+            typeLabel,
+            typeSlug,
+            existing != null ? existing.status() : "active",
+            resolveLatestChapter(chapters),
+            existing != null ? existing.coverAccent() : resolveCoverAccent(titleId),
+            existing != null ? existing.summary() : "",
+            existing != null ? existing.releaseLabel() : "",
+            chapters.size(),
+            (int) chapters.stream().filter(LibraryChapter::available).count(),
+            existing != null ? existing.author() : "",
+            existing != null ? existing.tags() : List.of(),
+            existing != null ? existing.aliases() : List.of(),
+            existing != null ? existing.metadataProvider() : "",
+            existing != null ? existing.metadataMatchedAt() : null,
+            existing != null ? existing.relations() : List.of(),
+            existing != null ? existing.sourceUrl() : "",
+            existing != null ? existing.coverUrl() : "",
+            workingRoot != null ? workingRoot.toString() : (existing != null ? existing.workingRoot() : ""),
+            folder.toString(),
+            List.copyOf(chapters),
+            existing != null ? existing.updatedAt() : null
+        );
+        LibraryTitle persisted = upsertTitle(title);
+        String persistedTitleId = persisted != null && persisted.id() != null && !persisted.id().isBlank()
+            ? persisted.id()
+            : titleId;
+        if (!Objects.equals(persistedTitleId, titleId)) throw new IOException("Canonical scan ownership changed during creation; retry the scan.");
+        replaceChapters(persistedTitleId, chapters);
+        scanContext.ownership().register(folder, typeSlug, titleName, persistedTitleId);
     }
 
     private List<LibraryChapter> preserveReadyScannedChapters(LibraryTitle existing, List<LibraryChapter> scanned) {

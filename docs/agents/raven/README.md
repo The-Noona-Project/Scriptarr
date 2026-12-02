@@ -311,6 +311,10 @@ Staging uses a SHA-256 identity of the complete ordered page URL array; changed 
   starve auth/bootstrap traffic. The long startup rescan must not hold the same `LibraryService` monitor used by
   per-title AVIF ingest; fresh or recovered ingest runs need to write progress while the rescan is still walking the
   catalog.
+- A folder absent from a scan's initial ownership census requires a fresh complete census under the same
+  `LibraryService` monitor used by download/import creation. Create a genuinely new entry while retaining that
+  monitor; release it before waiting for an existing canonical title's operation lease. Reload that owner under its
+  lease so late-created titles cannot lose source metadata or completed reader checkpoints to stale scan observations.
 - Raven title-download concurrency is brokered through `raven.download.runtime`. Keep the default at two active titles,
   allow only `1` through `6`, reload it live without cancelling running downloads, and preserve priority ordering plus
   queued-task move up/down behavior for work that has not started yet. Per-title page download concurrency stays fixed.
