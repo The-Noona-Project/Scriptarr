@@ -1206,3 +1206,5 @@ Confirmed source transport outages close new bulk dispatch and retain queued net
 HTTP responses, including 403 and 429, establish network reachability and never trigger VPN rotation. Challenges, authentication/configuration failures, unresolved content, and exhausted non-network retries require attention. Owner-paused, deliberately unstarted, and cancelled runs never automatically start. An older run paused after exhausting retries needs one explicit Continue approval after source verification; cumulative attempt history remains intact.
 
 Noona sends deduplicated network-wait and recovery notices without Continue reactions. `/downloadall cancel runid:<id>` remains available. Raven health exposes cached `network` readiness separately from application liveness; health and bulk status reads do not initiate probes or resume work.
+
+Broker-restored retries and network waits retain their queue order from the durable task details. Accepted retries are reattached before restored batch lanes admit later queued titles.

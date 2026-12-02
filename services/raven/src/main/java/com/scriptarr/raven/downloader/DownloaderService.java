@@ -1015,7 +1015,7 @@ public class DownloaderService {
                 if (!taskId.equals(node.path("taskId").asText())) continue;
                 Map<String, Object> restored = brokerClientPayloadToMap(node);
                 Map<String, Object> details = normalizeMap(restored.get("details"));
-                for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "actualProgressAt", "stage")) {
+                for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
                     if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                 }
                 Map<String, Object> stable = new ConcurrentHashMap<>();
@@ -2726,7 +2726,7 @@ public class DownloaderService {
                     Map<String, Object> restored = brokerClientPayloadToMap(node);
                     Map<String, Object> details = normalizeMap(restored.get("details"));
                     if (normalizeString(details.get("bulkRunId")).isBlank() && !details.containsKey("chapterRepair")) break;
-                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "actualProgressAt", "stage")) {
+                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
                         if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                     }
                     Map<String, Object> stable = new ConcurrentHashMap<>();
