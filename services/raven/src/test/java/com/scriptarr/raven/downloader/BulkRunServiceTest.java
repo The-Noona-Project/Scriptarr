@@ -977,11 +977,14 @@ class BulkRunServiceTest {
      * @throws Exception on synchronization failure */
     @Test void restoresRetryBeforeOpeningTheApprovedDispatchWindow() throws Exception {
         Fixture f = fixture(); String runId = seedQueuedRetryBeforeDispatch(f);
+        Map<String, Object> batch = map(f.broker.listJobTasks(runId, "").get(0));
+        Map<String, Object> result = map(batch.get("result")); result.put("discoveryComplete", true);
+        batch.put("result", result); f.broker.putJobTask(runId, String.valueOf(batch.get("taskId")), batch);
         doAnswer(call -> {
             assertFalse(f.requestedRetryIds.isEmpty(), "Retry attachment precedes dispatch admission");
             return null;
         }).when(f.downloader).admitBulkWindow(eq(runId), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anySet());
-        f.service.resumeInterruptedRuns();
+        f.service.startRun(runId);
         awaitStatus(f.service, runId, "completed");
     }
 
