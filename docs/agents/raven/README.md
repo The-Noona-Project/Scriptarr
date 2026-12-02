@@ -421,3 +421,7 @@ publication can replace a chapter directory. Existing verified `publishing`/`com
 without running a converter. Never rely on checking the returned output format after destructive local conversion.
 
 See [mass-download operations](../mass-download-operations.md) for storage admission/latches, automatic consent identity, provider cooldowns, completed-artifact reclamation and fenced reconstruction from canonical CBZs.
+
+### Durable network waits
+
+`DownloadConnectivity` owns protected transport checks and reconnect pacing. A queued title `networkWait` retains its execution receipt. The parent `networkRecovery` intent is fenced by approval token and generation; the restore-gated lifecycle repairs executor attachment without a new attempt and resumes `activeBatchWindow`. Cancellation or explicit decisions remove the intent. Ordinary owner pauses never recover automatically. HTTP access errors and TLS authentication failures are not WAN outages. Status reads expose cached diagnostics only.

@@ -269,6 +269,7 @@ public class TitleScraper {
                 titleDocument = Document.createShell(titleUrl);
             }
             if (verifiedUnavailable(titleUrl, titleDocument)) return new ChapterDiscoveryResult(List.of(), true, "");
+            requireChapterHtml(titleDocument);
             ChapterListRequest chapterListRequest = resolveChapterListRequest(titleUrl, titleDocument);
             String listUrl = chapterListRequest.url();
             if (listUrl == null || listUrl.isBlank()) {
@@ -288,6 +289,8 @@ public class TitleScraper {
                     return fetch(connection, cancelled);
                 }
             );
+
+            requireChapterHtml(doc);
 
             List<Map<String, String>> rawChapters = new ArrayList<>();
             Elements chapterLinks = doc.select("a[href^=https://weebcentral.com/chapters/], a[href^=/chapters/]");
@@ -313,7 +316,17 @@ public class TitleScraper {
         } catch (Exception error) {
             if (error instanceof CancellationException || Thread.currentThread().isInterrupted()) throw new CancellationException("Chapter discovery cancelled.");
             logger.warn("SCRAPER", "Chapter list request failed.", error.getMessage());
-            return new ChapterDiscoveryResult(List.of(), false, "Chapter discovery failed: " + sanitizeError(error));
+            return new ChapterDiscoveryResult(List.of(), false, "Chapter discovery failed: " + sanitizeError(error), SourceFailure.classify(error));
+        }
+    }
+
+    /** Reject structural access challenges without treating ordinary title/synopsis words as a challenge.
+     * @param document source response */
+    private void requireChapterHtml(Document document) {
+        if (document.selectFirst("#challenge-running, #challenge-form, .cf-challenge, [name=cf-turnstile-response]") != null
+            || (document.select("a[href*=/chapters/], [hx-get*=/full-chapter-list]").isEmpty()
+                && document.title().matches("(?is).*(just a moment|access denied|verify you are human).*"))) {
+            throw new SourceFailure("source_challenge", "The source returned an access challenge instead of chapters.", null);
         }
     }
 
@@ -510,6 +523,13 @@ public class TitleScraper {
             if (showAllButton != null) {
                 String hxUrl = normalizeChapterListUrl(titleUrl, showAllButton.attr("hx-get"));
                 if (!hxUrl.isBlank()) {
+                    URI series = URI.create(titleUrl), target = URI.create(hxUrl);
+                    String expected = URI.create(resolveFullChapterListUrl(titleUrl)).getPath();
+                    if (!java.util.Objects.equals(series.getScheme(), target.getScheme())
+                        || !java.util.Objects.equals(series.getAuthority(), target.getAuthority())
+                        || !expected.equals(target.getPath()) || target.getUserInfo() != null || target.getFragment() != null) {
+                        throw new SourceFailure("source_invalid_endpoint", "The source chapter-list endpoint changed identity.", null);
+                    }
                     return new ChapterListRequest(
                         hxUrl,
                         true,

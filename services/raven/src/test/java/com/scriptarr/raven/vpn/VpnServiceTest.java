@@ -36,6 +36,22 @@ import static org.mockito.Mockito.when;
  * Unit tests for Raven's hardened VPN connection flow.
  */
 class VpnServiceTest {
+    /** Health reads must not wait behind long VPN reconnects.
+     * @param tempDir fixture root @throws Exception on concurrency failure */
+    @Test void healthRemainsResponsiveWhileConnectionLockIsBusy(@TempDir Path tempDir) throws Exception {
+        ScriptarrLogger logger = mock(ScriptarrLogger.class);
+        when(logger.getDownloadsRoot()).thenReturn(tempDir);
+        VpnService service = new VpnService(new RavenSettingsService(new FakeRavenBrokerClient(), logger, List.of()), logger);
+        var field = VpnService.class.getDeclaredField("connectionLock"); field.setAccessible(true);
+        var lock = (java.util.concurrent.locks.ReentrantLock) field.get(service);
+        lock.lock();
+        try {
+            var read = java.util.concurrent.CompletableFuture.supplyAsync(service::status);
+            assertEquals(false, read.get(2, java.util.concurrent.TimeUnit.SECONDS).get("connected"));
+        } finally { lock.unlock(); service.stop(); }
+        assertTrue(VpnService.disconnectSignal("sigusr1[soft,connection-reset] received, process restarting"));
+    }
+
     /**
      * Verify Raven reconnects when the requested VPN region changes.
      *

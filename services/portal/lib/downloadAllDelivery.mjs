@@ -54,7 +54,7 @@ export const createDownloadAllDelivery = ({sage, discord, botIdentity, logger,
             }), "delivery receipt")?.delivery;
             accepted.delete(id);
           }
-          if (notification.status === "paused" && notification.approvalId) {
+          if (notification.status === "paused" && notification.requiresApproval !== false && notification.approvalId) {
             if (!delivery.promptReady) checked(await sage.recordDownloadAllDecisionPrompt(id, {messageId: delivery.messageId}), "approval prompt");
             // Persist the prompt before exposing its reactions to the owner.
             try {

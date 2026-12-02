@@ -334,3 +334,7 @@ Sage to Raven only. Downloadall diagnostics are bounded projections from durable
 and delivery identities when editing an existing prompt.
 
 Missing Content pages exhaust compact card pagination with repeated-cursor rejection, hydrate only affected titles with title-scoped Vault reads in bounded batches, and return only damaged/unavailable chapter rows. Preserve title and chapter quality fields in Moon projections so selected repair keeps its source identity.
+
+### Network recovery delivery
+
+Downloadall `requiresApproval: false` suppresses prompt registration and prompt-before-ack requirements for automatic network waits and recovery notices. Stable outage-token recovery IDs use the existing durable delivery tombstones. Legacy paused notifications retain their approval requirements. Network recovery never consumes a Discord approval.

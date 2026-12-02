@@ -278,7 +278,9 @@ export const formatBulkRunSummary = (result = {}) => {
     lines.push(
       "",
       ...(pauseReason ? [`Pause reason: ${pauseReason}.`] : []),
-      `Next: react ✅ to continue the next ${batchesPerApproval} batch(es), react ❌ to cancel, or use /downloadall continue runid:${runId || "<id>"}.`
+      result.requiresApproval === false
+        ? `Downloads will resume automatically when protected connectivity is stable. To stop this run, use /downloadall cancel runid:${runId || "<id>"}.`
+        : `Next: react ✅ to continue the next ${batchesPerApproval} batch(es), react ❌ to cancel, or use /downloadall continue runid:${runId || "<id>"}.`
     );
   }
   const content = lines.join("\n");

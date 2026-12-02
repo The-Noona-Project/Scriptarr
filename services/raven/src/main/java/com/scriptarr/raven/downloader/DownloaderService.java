@@ -130,6 +130,28 @@ public class DownloaderService {
 
     private final DownloadProviderRegistry downloadProviderRegistry;
     private final VpnService vpnService;
+    private DownloadConnectivity connectivity;
+
+    /** @param value protected network recovery coordinator */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setDownloadConnectivity(DownloadConnectivity value) { connectivity = value; }
+
+    /** @return cached transport diagnostics, independent of application liveness */
+    public Map<String, Object> connectivityStatus() { return connectivity == null ? Map.of("state", "unknown") : connectivity.snapshot(); }
+
+    /** @param error source failure @return independently confirmed transport outage, never an HTTP denial */
+    boolean confirmedNetworkOutage(Throwable error) {
+        return connectivity != null && SourceFailure.network(error)
+            && (vpnService == null || vpnService.networkRecoveryAllowed()) && connectivity.confirmOutage();
+    }
+
+    /** @return stable transport recovery; lifecycle only */
+    boolean networkRecovered() {
+        if (connectivity == null) return false;
+        connectivity.requestRecovery();
+        return connectivity.stableOnline();
+    }
+
     private final LibraryService libraryService;
     private final DownloadIntakeService downloadIntakeService;
     private final MetadataService metadataService;
@@ -265,7 +287,7 @@ public class DownloaderService {
                     }
                     copyIfPresent(detailsNode, task, "startedAt");
                     copyNumberIfPresent(detailsNode, task, "downloadSpeedBytesPerSecond");
-                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
                         if (detailsNode.has(key)) task.put(key, brokerClientValue(detailsNode.path(key)));
                     }
                     if (restoredSortOrder < 0) {
@@ -335,6 +357,7 @@ public class DownloaderService {
                 persistTask(taskId);
 
                 String status = String.valueOf(task.getOrDefault("status", ""));
+                if (task.containsKey("networkWait")) { closeBulkWindow(normalizeString(task.get("bulkRunId"))); continue; }
                 if ("failed".equals(status) && isRecoverablePersistFailure(task)
                     && normalizeString(task.get("bulkRunId")).isBlank() && recoverCompletedTask(taskId)) {
                     continue;
@@ -974,7 +997,7 @@ public class DownloaderService {
         accepted.put("bulkRetryAttempt", requested.payload());
         accepted.put("status", "queued"); accepted.put("message", "Queued for approved bulk retry."); accepted.put("percent", 0);
         accepted.put("queuedAt", Instant.now().toString()); accepted.put("updatedAt", Instant.now().toString());
-        accepted.put("sortOrder", nextQueuedSortOrder()); accepted.put("startedAt", ""); accepted.put("downloadSpeedBytesPerSecond", 0L);
+        accepted.put("sortOrder", durable.getOrDefault("sortOrder", nextQueuedSortOrder())); accepted.put("startedAt", ""); accepted.put("downloadSpeedBytesPerSecond", 0L);
         accepted.put("stage", "queued");
         // Never publish an uncommitted receipt or let it make a later replay look accepted.
         persistTaskSnapshot(taskId, accepted);
@@ -992,7 +1015,7 @@ public class DownloaderService {
                 if (!taskId.equals(node.path("taskId").asText())) continue;
                 Map<String, Object> restored = brokerClientPayloadToMap(node);
                 Map<String, Object> details = normalizeMap(restored.get("details"));
-                for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "actualProgressAt", "stage")) {
+                for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "actualProgressAt", "stage")) {
                     if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                 }
                 Map<String, Object> stable = new ConcurrentHashMap<>();
@@ -1004,6 +1027,7 @@ public class DownloaderService {
     }
 
     private void reattachAcceptedBulkRetry(String taskId, String runId, Map<String, Object> accepted) {
+        if (accepted.containsKey("networkWait")) return;
         if (!"queued".equals(normalizeString(accepted.get("status"))) || queuedTasks.containsKey(taskId) || runningTaskThreads.containsKey(taskId)) return;
         tasks.put(taskId, accepted);
         cancellationRequestedTaskIds.remove(taskId);
@@ -1227,14 +1251,19 @@ public class DownloaderService {
                 finishCanonicalIngest(taskId, request, canonicalTitle);
                 return;
             }
+            if (connectivity != null && !connectivity.check() && (vpnService == null || vpnService.networkRecoveryAllowed()))
+                throw new SourceFailure("network_connection", "Protected source connectivity is unavailable.", null);
             ensureVpnProtectedIfEnabled();
 
             DownloadProvider provider = resolveProvider(request);
             throwIfCancelled(taskId);
-            List<Map<String, String>> chapters = provider.getChapters(request.titleUrl());
-            if (chapters.isEmpty()) {
-                throw new IllegalStateException("No chapters were found for the requested title URL.");
-            }
+            if (connectivity != null && !connectivity.check()) throw new SourceFailure("network_connection", "Protected source connectivity is unavailable.", null);
+            ChapterDiscoveryResult discovery = provider.discoverChapters(request.titleUrl(), () -> isCancellationRequested(taskId));
+            throwIfCancelled(taskId);
+            if (!discovery.error().isBlank()) throw new SourceFailure(discovery.failureCode(), discovery.error(), null);
+            if (discovery.unavailable()) throw new SourceFailure("source_unavailable", "The planned source title is no longer available.", null);
+            List<Map<String, String>> chapters = discovery.chapters();
+            if (chapters.isEmpty()) throw new SourceFailure("source_empty", "The source did not return a verifiable chapter list.", null);
             TitleDetails details = provider.getTitleDetails(request.titleUrl());
             details = mergeRequestTagsIntoDetails(details, request);
             String typeLabel = resolveLibraryTypeLabel(request, details);
@@ -1345,7 +1374,8 @@ public class DownloaderService {
         } catch (Exception error) {
             if (isCancellationRequested(taskId)) {
                 markTaskCancelled(taskId);
-            } else {
+            } else if (!waitForNetwork(taskId, error)) {
+                tasks.get(taskId).put("failureCode", SourceFailure.classify(error));
                 update(taskId, "failed", normalizeString(error.getMessage(), "Raven download failed."), 90);
                 logger.error("DOWNLOAD", "Raven download failed.", error);
             }
@@ -1384,6 +1414,58 @@ public class DownloaderService {
         }
         LibraryTitle refreshed = libraryService.findTitle(title.id());
         return refreshed == null ? title : refreshed;
+    }
+
+    private synchronized boolean waitForNetwork(String taskId, Exception error) {
+        Map<String, Object> task = tasks.get(taskId);
+        String runId = normalizeString(task.get("bulkRunId"));
+        if (runId.isBlank() || connectivity == null || (vpnService != null && !vpnService.networkRecoveryAllowed()) || !SourceFailure.network(error) || !connectivity.confirmOutage()) return false;
+        closeBulkWindow(runId);
+        if (isCancellationRequested(taskId) || bulkQueueCoordinator.isRunCancelled(runId)) return false;
+        Map<String, Object> waiting = new ConcurrentHashMap<>(task);
+        waiting.put("networkWait", Map.of("id", UUID.randomUUID().toString(), "since", Instant.now().toString(), "code", SourceFailure.classify(error)));
+        waiting.put("networkInterruptions", toInt(task.get("networkInterruptions")) + 1);
+        waiting.put("status", "queued"); waiting.put("stage", "network_wait");
+        waiting.put("message", "Waiting for protected network recovery; the current execution will resume automatically.");
+        waiting.put("updatedAt", Instant.now().toString());
+        try { persistTaskSnapshot(taskId, waiting); }
+        catch (RuntimeException unavailable) {
+            try {
+                Map<String, Object> accepted = loadDurableBulkRetryTask(taskId);
+                if (runId.equals(accepted.get("bulkRunId")) && "queued".equals(accepted.get("status"))
+                    && normalizeMap(waiting.get("networkWait")).equals(normalizeMap(accepted.get("networkWait")))) waiting = accepted;
+            } catch (RuntimeException unreadable) { /* Retain dirty wait evidence for an explicit recovery pause. */ }
+        }
+        tasks.put(taskId, waiting);
+        connectivity.requestRecovery();
+        return true;
+    }
+
+    /** Reattach only nonterminal network waiters without allocating another attempt.
+     * @param runId durable parent @return false while any execution is still winding down */
+    synchronized boolean resumeNetworkTasks(String runId) {
+        if (bulkQueueCoordinator.isRunCancelled(runId)) return false;
+        List<Map<String, Object>> waiting = tasks.values().stream()
+            .filter(t -> runId.equals(t.get("bulkRunId")) && t.containsKey("networkWait")).toList();
+        if (waiting.stream().anyMatch(t -> runningTaskThreads.containsKey(normalizeString(t.get("taskId"))))) return false;
+        for (Map<String, Object> local : waiting) {
+            String taskId = normalizeString(local.get("taskId"));
+            Map<String, Object> durable = loadDurableBulkRetryTask(taskId);
+            if (!"queued".equals(durable.get("status")) || !runId.equals(durable.get("bulkRunId"))
+                || !normalizeMap(local.get("networkWait")).equals(normalizeMap(durable.get("networkWait")))) {
+                throw new IllegalStateException("Network recovery identity changed for " + taskId);
+            }
+            Map<String, Object> resumed = new ConcurrentHashMap<>(durable);
+            resumed.remove("networkWait"); resumed.put("stage", "queued");
+            resumed.put("message", "Protected network recovered. Resuming the existing execution.");
+            persistTaskSnapshot(taskId, resumed); tasks.put(taskId, resumed);
+        }
+        // Also repair a crash after clearing a marker but before executor attachment.
+        for (Map<String, Object> task : tasks.values()) {
+            if (runId.equals(task.get("bulkRunId")) && "queued".equals(task.get("status")))
+                reattachAcceptedBulkRetry(normalizeString(task.get("taskId")), runId, task);
+        }
+        return true;
     }
 
     private void ensureVpnProtectedIfEnabled() {
@@ -1954,7 +2036,7 @@ public class DownloaderService {
         details.put("sortOrder", taskSortOrder(task));
         details.put("startedAt", String.valueOf(task.getOrDefault("startedAt", "")));
         details.put("downloadSpeedBytesPerSecond", toLong(task.get("downloadSpeedBytesPerSecond")));
-        for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+        for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
             if (task.containsKey(key)) details.put(key, task.get(key));
         }
         return details;
@@ -2644,7 +2726,7 @@ public class DownloaderService {
                     Map<String, Object> restored = brokerClientPayloadToMap(node);
                     Map<String, Object> details = normalizeMap(restored.get("details"));
                     if (normalizeString(details.get("bulkRunId")).isBlank() && !details.containsKey("chapterRepair")) break;
-                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "actualProgressAt", "stage")) {
+                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "actualProgressAt", "stage")) {
                         if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                     }
                     Map<String, Object> stable = new ConcurrentHashMap<>();

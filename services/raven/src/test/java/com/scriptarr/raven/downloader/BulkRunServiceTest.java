@@ -912,6 +912,67 @@ class BulkRunServiceTest {
         }
     }
 
+    /** Automatic recovery keeps its approval generation, requires stable transport, and ignores GET polling.
+     * @throws Exception on worker synchronization failure */
+    @Test void networkPauseResumesOnlyItsCurrentApprovedWindow() throws Exception {
+        Fixture f = fixture(); f.gateway.statusFactory = i -> "queued";
+        String runId = f.create(Map.of("type", "Manhwa", "titlegroup", "a", "groupsize", 1));
+        await(() -> !f.gateway.ids().isEmpty());
+        String taskId = f.gateway.ids().iterator().next();
+        f.gateway.update(taskId, Map.of("status", "queued", "details", Map.of("networkWait", Map.of("id", "outage"))));
+        Map<String, Object> paused = awaitStatus(f.service, runId, "paused");
+        String token = String.valueOf(paused.get("approvalId"));
+        assertEquals(false, paused.get("requiresApproval"));
+        await(() -> !(Boolean) f.service.status(runId).get("active"));
+        int writes = f.broker.jobWrites + f.broker.taskWrites;
+        for (int i = 0; i < 5; i++) f.service.status(runId);
+        assertEquals(writes, f.broker.jobWrites + f.broker.taskWrites);
+        f.service.reconcileInterruptedRuns(); assertEquals("paused", f.service.status(runId).get("status"));
+        f.service.shutdown();
+        Fixture restarted = fixture(f.broker, f.gateway);
+        doAnswer(call -> true).when(restarted.downloader).networkRecovered();
+        doAnswer(call -> { f.gateway.update(taskId, Map.of("status", "completed", "details", Map.of())); return true; })
+            .when(restarted.downloader).resumeNetworkTasks(runId);
+        restarted.service.reconcileInterruptedRuns();
+        awaitStatus(restarted.service, runId, "completed");
+        assertEquals(0, number(map(f.broker.job(runId).get("payload")).get("approvalGeneration")));
+        assertNotEquals(token, restarted.service.status(runId).get("approvalId"));
+        assertThrows(BulkRunConflictException.class, () -> restarted.service.resumeRun(runId, token, "stale-outage-approval"));
+        assertEquals(0, restarted.requestedRetryIds.size());
+    }
+
+    /** Cancellation consumes network resume intent and cannot be reversed by healthy probes.
+     * @throws Exception on worker synchronization failure */
+    @Test void cancelledNetworkWaitNeverAutomaticallyResumes() throws Exception {
+        Fixture f = fixture(); f.gateway.statusFactory = i -> "queued";
+        String runId = f.create(Map.of("type", "Manhwa", "titlegroup", "a", "groupsize", 1));
+        await(() -> !f.gateway.ids().isEmpty());
+        f.gateway.update(f.gateway.ids().iterator().next(), Map.of("status", "queued", "networkWait", Map.of("id", "outage")));
+        Map<String, Object> paused = awaitStatus(f.service, runId, "paused");
+        f.service.cancelRun(runId, String.valueOf(paused.get("approvalId")), "cancel-outage");
+        doAnswer(call -> true).when(f.downloader).networkRecovered();
+        f.service.reconcileInterruptedRuns();
+        assertEquals("cancelled", f.service.status(runId).get("status"));
+        verify(f.downloader, never()).resumeNetworkTasks(anyString());
+    }
+
+    /** Non-network failures rotate the prompt token when automatic recovery becomes manual.
+     * @throws Exception on worker synchronization failure */
+    @Test void networkPauseWithAnotherFailureCreatesAFreshManualApproval() throws Exception {
+        Fixture f = fixture(); f.gateway.statusFactory = i -> "queued";
+        String runId = f.create(Map.of("type", "Manhwa", "titlegroup", "a", "groupsize", 1));
+        await(() -> !f.gateway.ids().isEmpty()); String id = f.gateway.ids().iterator().next();
+        f.gateway.update(id, Map.of("status", "queued", "networkWait", Map.of("id", "outage")));
+        Map<String, Object> paused = awaitStatus(f.service, runId, "paused");
+        await(() -> !(Boolean) f.service.status(runId).get("active"));
+        String token = String.valueOf(paused.get("approvalId"));
+        f.gateway.update(id, Map.of("status", "failed"));
+        doAnswer(call -> true).when(f.downloader).networkRecovered(); f.service.reconcileInterruptedRuns();
+        Map<String, Object> manual = f.service.status(runId);
+        assertEquals("paused", manual.get("status")); assertEquals(true, manual.get("requiresApproval"));
+        assertNotEquals(token, manual.get("approvalId")); verify(f.downloader, never()).resumeNetworkTasks(anyString());
+    }
+
     private void decide(Fixture fixture, String runId, String token, boolean yes, AtomicInteger accepted, AtomicInteger conflicts) {
         try {
             if (yes) {

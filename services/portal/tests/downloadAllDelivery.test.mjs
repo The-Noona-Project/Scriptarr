@@ -217,3 +217,15 @@ test("slash status cannot exceed Discord's content limit with long messages and 
   const output = formatBulkRunSummary({status: "paused", runId: "bulkrun_" + "a".repeat(64), message: "source details ".repeat(1000), summary: {completionProblems: Array.from({length: 50}, () => ({titleName: "T".repeat(100), message: "missing ".repeat(100)}))}});
   assert.ok(output.length <= 2000); assert.match(output, /bulkrun_/); assert.match(output, /admin queue/);
 });
+
+
+test("network waits acknowledge once without reactions or a continue prompt", async () => {
+  const f = fixture(); f.notification.requiresApproval = false; f.notification.networkWaiting = true;
+  f.notification.message = "Waiting for protected internet; this run resumes automatically.";
+  const dm = buildDownloadAllDirectMessagePayload(f.notification);
+  assert.match(dm.content, /automatically/); assert.doesNotMatch(JSON.stringify(dm), /Continue next|continue slash|React ✅/);
+  const summary = formatBulkRunSummary(f.notification);
+  assert.match(summary, /automatically/); assert.doesNotMatch(summary, /react ✅/);
+  await f.create().poll(payload); await f.create().poll(payload);
+  assert.equal(f.counts.send, 1); assert.equal(f.counts.prompt, 0); assert.equal(f.counts.reaction, 0); assert.equal(f.counts.ack, 1);
+});

@@ -158,3 +158,7 @@ cache when editing it. A cold DM fetch with `cache: false` cannot safely support
 Chapter-specific downloadall problems are bounded, mention-stripped display data. Keep the original pause message,
 notification ID and approval ID while summary revisions update its content; diagnostic changes cannot register another
 prompt, reset a handled decision or send another notification.
+
+### Network recovery notifications
+
+Automatic downloadall network waits and recovery events use the existing durable message/nonce/ack phases with `requiresApproval: false`. Do not register prompts, expose Continue copy, or add decision reactions for those notices. Cancellation remains available through the existing slash command.

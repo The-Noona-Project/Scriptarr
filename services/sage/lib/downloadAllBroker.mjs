@@ -31,7 +31,7 @@ const notificationFromJob = (job, tasks, publicBaseUrl) => {
   const plans = tasks.filter((task) => task.payload?.kind === "bulk-title-plan");
   tasks = tasks.filter((task) => task.taskKey === "bulk-batch");
   const status = text(job.status).toLowerCase();
-  if (!["paused", "completed", "failed", "cancelled"].includes(status) || !text(job.requestedBy)) return null;
+  if ((! ["paused", "completed", "failed", "cancelled"].includes(status) && !(status === "running" && job.payload?.networkEvent?.kind === "resumed")) || !text(job.requestedBy)) return null;
   const completed = tasks.filter((task) => task.status === "completed").sort((a, b) => Number(b.sortOrder || 0) - Number(a.sortOrder || 0));
   const interrupted = status === "paused" && tasks.find((task) => ["paused", "running"].includes(task.status));
   const batch = interrupted || completed[0] || tasks.find((task) => !["completed", "failed", "cancelled"].includes(task.status)) || {};
@@ -42,7 +42,9 @@ const notificationFromJob = (job, tasks, publicBaseUrl) => {
   const result = job.result || {};
   const approvalId = text(runPayload.approvalId);
   const batchId = text(batch.taskId) || status;
-  const id = `downloadall:${job.jobId}:${status === "paused" && approvalId ? approvalId : batchId}:${status}`;
+  const networkWaiting = status === "paused" && Boolean(runPayload.networkRecovery?.token);
+  const requiresApproval = status === "paused" && !networkWaiting;
+  const id = status === "running" ? `downloadall:${job.jobId}:${runPayload.networkEvent.id}:network-resumed` : `downloadall:${job.jobId}:${status === "paused" && approvalId ? approvalId : batchId}:${status}`;
   const batchesPerApproval = Number(filters.batchesPerApproval) || 1;
   const currentBatchLabel = text(batch.label) || [batch.payload?.titlePrefix, batch.payload?.type].filter(Boolean).join(" ");
   const counts = {completedBatches: completed.length, remainingBatches: Math.max(0, tasks.length - completed.length)};
@@ -68,13 +70,15 @@ const notificationFromJob = (job, tasks, publicBaseUrl) => {
   return {
     id, type: "downloadall", decisionType: status, discordUserId: text(job.requestedBy),
     titleName: "Scriptarr downloadall", status, runId: job.jobId, jobId: job.jobId,
-    batchId, approvalId, batchesPerApproval, filters, counts, pauseReason,
+    batchId, approvalId, requiresApproval, networkWaiting, batchesPerApproval, filters, counts, pauseReason,
     problems: array(result.completionProblems).slice(0, 10).map(problem => ({titleName: text(problem.titleName),
       chapterNumber: text(problem.chapterNumber), code: text(problem.code), message: text(problem.message).slice(0, 240),
       missingPageCount: Number(problem.missingPageCount) || 0})),
     summaryRevision: Number(runPayload.summaryRevision) || 0, summaryUpdatedAt: text(runPayload.summaryUpdatedAt),
     linkUrl: publicBaseUrl ? `${publicBaseUrl.replace(/\/+$/, "")}/admin/activity/queue` : "",
-    message: status === "paused"
+    message: networkWaiting ? "Waiting for protected internet connectivity. Downloads will resume automatically after two stable checks. Existing files and attempt allowances are preserved."
+      : status === "running" ? "Protected connectivity recovered. Downloads resumed automatically with the same approval and attempt allowances."
+      : status === "paused"
       ? pauseReason ? `Downloadall paused: ${pauseReason}.` : completed.length ? `Downloadall paused after ${completed.length} batch(es).` : "Downloadall paused before any batch completed."
       : `Downloadall ${status}. ${counts.completedTitleTaskCount} title task(s) completed.`,
     summary: {batchesPerApproval, completedBatches: completed.length, remainingBatches: counts.remainingBatches,
@@ -126,7 +130,7 @@ export const createDownloadAllBroker = ({vaultClient, config, serviceJson, clock
     const jobs = await vaultClient.listJobs({ownerService: "scriptarr-raven", kind: "raven-bulk-downloadall"});
     const notifications = [];
     for (const job of array(jobs)) {
-      if (!["paused", "completed", "failed", "cancelled"].includes(job.status)) continue;
+      if (!["paused", "completed", "failed", "cancelled"].includes(job.status) && !(job.status === "running" && job.payload?.networkEvent?.kind === "resumed")) continue;
       const notification = notificationFromJob(job, array(await vaultClient.listJobTasks(job.jobId)), text(config.publicBaseUrl));
       if (notification) notifications.push(notification);
     }
@@ -183,7 +187,7 @@ export const createDownloadAllBroker = ({vaultClient, config, serviceJson, clock
           if (!["appa", "noona"].includes(botIdentity)) throw fail(400, "A delivery bot identity is required.");
           job = await save(deliveryId(id), DELIVERY_KIND, {
             notificationId: id, runId: notification.runId, batchId: notification.batchId,
-            approvalId: notification.approvalId, status: notification.status,
+            approvalId: notification.approvalId, requiresApproval: notification.requiresApproval, status: notification.status,
             ownerDiscordUserId: notification.discordUserId, botIdentity, notification
           }, {phase: "sending", nonce: hash(id).slice(0, 24), sendStartedAt: new Date(clock()).toISOString()});
         }
@@ -215,6 +219,7 @@ export const createDownloadAllBroker = ({vaultClient, config, serviceJson, clock
       return serial(deliveryId(id), async () => {
         const delivery = await requireDelivery(id);
         if (!delivery.result.messageId || delivery.result.messageId !== text(body.messageId)) throw fail(409, "Record the accepted Discord message before its approval prompt.");
+        if (delivery.payload.requiresApproval === false) throw fail(409, "This notification resumes automatically and has no approval prompt.");
         if (!delivery.payload.approvalId) throw fail(409, "This paused notification has no approval window; use the slash command.");
         const payload = {...delivery.payload, messageId: delivery.result.messageId, channelId: delivery.result.channelId};
         const promptJobId = promptId(payload.messageId);
@@ -243,7 +248,7 @@ export const createDownloadAllBroker = ({vaultClient, config, serviceJson, clock
     async acknowledge(id) {
       return serial(deliveryId(id), async () => {
         const job = await requireDelivery(id);
-        if (!job.result.messageId || (job.payload.status === "paused" && job.payload.approvalId && !job.result.promptReady)) throw fail(409, "The Discord delivery and approval prompt must be recorded before acknowledgement.");
+        if (!job.result.messageId || (job.payload.status === "paused" && job.payload.requiresApproval !== false && job.payload.approvalId && !job.result.promptReady)) throw fail(409, "The Discord delivery and approval prompt must be recorded before acknowledgement.");
         await save(job.jobId, DELIVERY_KIND, job.payload, {...job.result, phase: "acknowledged",
           deliveredSummaryRevision: Math.max(Number(job.result.deliveredSummaryRevision) || 0,
             Number(job.result.sentSummaryRevision) || 0)}, job);
