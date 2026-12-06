@@ -266,3 +266,9 @@ Bulk-run creation forwards optional Boolean `autoAdvance` while preserving legac
 ### Bulk download connectivity notices
 
 The Discord broker retains one network-wait notice and one recovery notice per outage in the existing durable delivery ledger. Automatic recovery notices need no approval prompt. Application health remains separate from protected source connectivity.
+
+## Discord reader workflows
+
+Admin → Discord controls automatic Reader access, welcome messages, trivia modes, game administrators and opt-in alerts. Automatic access starts at a server-recorded activation time and does not change existing members. Reader follows and notification roles are independent. Explicit DM retries requeue only definitively blocked notifications for current follows; uncertain sends remain available for reconciliation.
+
+Trivia preserves score history while using atomic state revisions to award a single winner. Games use readable, non-adult catalog titles across every catalog page. Scheduled leaderboard windows use America/Los_Angeles.

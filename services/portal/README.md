@@ -217,3 +217,11 @@ The owner-only DM command accepts optional `autoadvance:True` for `type:All nsfw
 ### Bulk download internet interruptions
 
 Noona reports when a started bulk run is waiting for protected internet connectivity and when it resumes. These notices do not ask for Continue approval or add approval reactions. Existing files and retry allowances are preserved. Use `/downloadall cancel runid:<id>` to stop the run. Ordinary recovery pauses still use the existing approval flow.
+
+## Reader access and games
+
+Configure Discord in **Admin → Discord**. Automatic Reader access applies only to human members who join after activation, waits for membership screening, and welcomes them with reading, notification-role and help controls. Existing members are unchanged. Keep Noona above the Reader role and enable Server Members Intent.
+
+Use `/help` for requests, saved titles, follows and DM help. Notification roles select server alerts; following individual titles sends grouped DMs for newly readable chapters. **My selections** is private. **Clear alerts** keeps Reader access and follows. **Test DMs** and **Retry blocked notifications** are explicit reader actions.
+
+Trivia supports summary guesses, progressively clearer cover clues, and four-choice rounds. Defaults are three minutes, hints after one and two minutes, and a random 30–60 minute break. Only the owner or configured trivia administrator can start/stop games. Players may view status and private leaderboards without the optional Trivia alert role. Scheduled leaderboards use Pacific time.

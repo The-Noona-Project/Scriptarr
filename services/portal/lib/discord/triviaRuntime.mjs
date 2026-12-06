@@ -1,3 +1,5 @@
+import {createTriviaCards} from "./triviaCards.mjs";
+import {createHash} from "node:crypto";
 import {normalizeString, truncate} from "./utils.mjs";
 
 const CHECK_REACTION = "\u2705";
@@ -9,6 +11,8 @@ const TRIVIA_STATE_TIMEOUT_MS = 2500;
 const TRIVIA_GUESS_TIMEOUT_MS = 9000;
 const MAX_TIMER_DELAY_MS = 2_147_000_000;
 const DEFAULT_TRIVIA_COOLDOWN_MINUTES = 30;
+
+const checkedDelivery = result => {if (!result?.ok) throw new Error("Trivia delivery state unavailable."); return result.payload;};
 
 const normalizeArray = (value) => Array.isArray(value) ? value : [];
 
@@ -63,22 +67,14 @@ const withAbortDeadline = (invoke, timeoutMs, label) => {
 };
 
 const nextScheduledAt = (kind, hour = 20) => {
-  const now = new Date();
-  const next = new Date(now);
-  next.setHours(Math.max(0, Math.min(23, Number.parseInt(String(hour), 10) || 20)), 0, 0, 0);
-  if (kind === "weekly") {
-    const daysUntilSunday = (7 - next.getDay()) % 7;
-    next.setDate(next.getDate() + daysUntilSunday);
-  } else if (kind === "monthly") {
-    next.setDate(1);
-    if (next <= now) {
-      next.setMonth(next.getMonth() + 1);
-    }
+  const targetHour = Math.max(0, Math.min(23, Number(hour) || 20));
+  const next = new Date(Math.ceil((Date.now() + 1000) / 3600000) * 3600000);
+  const formatter = new Intl.DateTimeFormat("en-US", {timeZone: "America/Los_Angeles", hour: "2-digit", hourCycle: "h23", weekday: "short", day: "2-digit"});
+  for (let i = 0; i < 800; i++, next.setTime(next.getTime() + 3600000)) {
+    const parts = Object.fromEntries(formatter.formatToParts(next).map(p => [p.type, p.value]));
+    if (Number(parts.hour) === targetHour && (kind !== "weekly" || parts.weekday === "Sun") && (kind !== "monthly" || parts.day === "01")) return next;
   }
-  if (next <= now) {
-    next.setDate(next.getDate() + (kind === "weekly" ? 7 : 1));
-  }
-  return next;
+  throw new Error("Unable to resolve leaderboard schedule.");
 };
 
 const resolveUserName = (message) =>
@@ -142,6 +138,10 @@ export const createTriviaRuntime = ({
   logger,
   onRuntimeEvent
 }) => {
+  const syncCard = createTriviaCards({sage, discord, logger});
+  let reconciliationTimer;
+  let reconcileFlight;
+  let nextIdleAt = 0;
   let timers = [];
   let stopped = false;
   let scheduleGeneration = 0;
@@ -270,7 +270,7 @@ export const createTriviaRuntime = ({
           arm(Math.min(remaining, MAX_TIMER_DELAY_MS));
           return;
         }
-        void callback(generation);
+        void Promise.resolve().then(() => callback(generation)).catch(error => logger?.warn?.("Trivia scheduled operation deferred to recovery.", {error}));
       }, Math.min(Math.max(1000, ms), MAX_TIMER_DELAY_MS));
       timers.push(timer);
     };
@@ -293,15 +293,20 @@ export const createTriviaRuntime = ({
     if (!leaderboard.ok) {
       throw new Error(leaderboard.payload?.error || "Noona could not load trivia leaderboard data.");
     }
-    const message = await withTimeout(
-      discord.sendChannelMessage(targetChannelId, {content: renderLeaderboard(leaderboard.payload)}),
-      10000,
-      "Discord trivia leaderboard send"
-    );
-    const postId = `trivia-leaderboard:${windowName}:${message?.id || Date.now()}`;
-    await sage.acknowledgeTriviaLeaderboard(postId).catch((error) => {
-      logger?.warn?.("Trivia leaderboard acknowledgement failed.", {error, postId});
-    });
+    const postId = options.deliveryKey || `manual:${windowName}:${Date.now()}`;
+    let receipt = checkedDelivery(await sage.triviaDelivery(postId));
+    const payload = {content: renderLeaderboard(leaderboard.payload), embeds: [{footer: {text: postId}, description: "Noona trivia scores"}], allowedMentions: {parse: []}};
+    if (!receipt.messageId) {
+      const nonce = createHash("sha256").update(postId).digest("hex").slice(0, 25);
+      let message;
+      if (receipt.attemptedAt) {
+        message = await discord.reconcileChannelMessage(targetChannelId, {nonce, attemptedAt: receipt.attemptedAt, payload, marker: postId});
+        if (!message && Date.now() - Date.parse(receipt.attemptedAt) >= 120000) throw new Error("Leaderboard delivery needs reconciliation.");
+      } else receipt = checkedDelivery(await sage.triviaDelivery(postId, {attemptedAt: new Date().toISOString(), channelId: targetChannelId}));
+      message ||= await discord.sendChannelMessage(targetChannelId, {...payload, nonce, enforceNonce: true});
+      receipt = checkedDelivery(await sage.triviaDelivery(postId, {messageId: message.id, channelId: targetChannelId}));
+    }
+    await sage.acknowledgeTriviaLeaderboard(postId);
     logger?.info?.("Trivia leaderboard posted.", {
       windowName,
       channelId: targetChannelId,
@@ -335,9 +340,7 @@ export const createTriviaRuntime = ({
             return;
           }
           if (result.ok && result.payload?.hint?.postedAt) {
-            await discord.sendChannelMessage(settings.channelId, {
-              content: renderHint(result.payload.round, result.payload.hint)
-            });
+            await syncCard(result.payload.round, settings);
           }
         }, roundHintDelayMs(round, hintMinute), generation);
       }
@@ -356,9 +359,7 @@ export const createTriviaRuntime = ({
       }
       if (result.ok && result.payload?.ok !== false) {
         clearActiveRoundCache();
-        await discord.sendChannelMessage(settings.channelId, {
-          content: renderTimeout(result.payload)
-        });
+        if (result.payload?.timedOut && result.payload.round) await syncCard(result.payload.round, settings);
         if (settings.leaderboardAfterRound !== false) {
           await postLeaderboard("all").catch((error) => {
             logger?.warn?.("Trivia leaderboard post after timeout failed.", {error});
@@ -384,7 +385,7 @@ export const createTriviaRuntime = ({
         if (!isCurrentGeneration(scheduledGeneration)) {
           return;
         }
-        await postLeaderboard(windowName).catch((error) => {
+        await postLeaderboard(windowName, "", {deliveryKey: `scheduled:${windowName}:${at.toISOString()}`}).catch((error) => {
           logger?.warn?.("Scheduled trivia leaderboard post failed.", {windowName, error});
         });
         if (isCurrentGeneration(scheduledGeneration)) {
@@ -397,31 +398,28 @@ export const createTriviaRuntime = ({
     }
   };
 
-  const startRoundNow = async ({requestedBy = "scriptarr-portal", force = false, settings: settingsOverride = null} = {}) => {
+  const startRoundNow = async ({requestedBy = "scriptarr-portal", force = false, mode = "", settings: settingsOverride = null} = {}) => {
     const settings = actionSettings(settingsOverride);
     if (!settings.enabled || !settings.channelId) {
       throw new Error("Trivia is disabled or missing a trivia channel id.");
     }
     const result = await withAbortDeadline(
-      (signal) => sage.startTriviaRound({requestedBy, force}, {signal}),
-      10000,
+      (signal) => sage.startTriviaRound({requestedBy, force, mode}, {signal, timeoutMs: 40000}),
+      40000,
       "Trivia round start"
     );
     if (!result.ok || result.payload?.ok === false) {
       throw new Error(result.payload?.error || "Noona could not start a trivia round.");
     }
     if (result.payload?.reused) {
+      await syncCard(result.payload.round, settings);
       rememberActiveRound(result.payload.round);
       await reconcileTriviaClock(settings);
       return result.payload;
     }
     clearTimers();
     const generation = scheduleGeneration;
-    await withTimeout(
-      discord.sendChannelMessage(settings.channelId, {content: renderRoundPrompt(result.payload.round)}),
-      10000,
-      "Discord trivia round send"
-    );
+    await syncCard(result.payload.round, settings);
     rememberActiveRound(result.payload.round);
     scheduleLeaderboardPosts(settings, generation);
     scheduleRoundFollowups(result.payload.round, settings, generation);
@@ -445,10 +443,7 @@ export const createTriviaRuntime = ({
     clearTimers();
     clearActiveRoundCache();
     if (result.payload?.stopped && currentSettings().channelId) {
-      const answer = normalizeString(result.payload.answer || result.payload.round?.title, "unknown");
-      await discord.sendChannelMessage(currentSettings().channelId, {
-        content: `Trivia stopped. Answer was **${answer}**.`
-      }).catch((error) => logger?.warn?.("Trivia stop message failed.", {error}));
+      await syncCard(result.payload.round, currentSettings()).catch(error => logger?.warn?.("Trivia stop card edit deferred.", {error}));
     }
     return result.payload;
   };
@@ -469,7 +464,7 @@ export const createTriviaRuntime = ({
     }
     const delayMs = normalizeString(state.nextRoundAfter)
       ? delayUntil(state.nextRoundAfter, minutesToMs(settings.cooldownMinMinutes, DEFAULT_TRIVIA_COOLDOWN_MINUTES))
-      : minutesToMs(settings.cooldownMinMinutes, DEFAULT_TRIVIA_COOLDOWN_MINUTES);
+      : Math.max(1000, (nextIdleAt ||= Date.now() + minutesToMs(settings.cooldownMinMinutes, DEFAULT_TRIVIA_COOLDOWN_MINUTES)) - Date.now());
     schedule(async (scheduledGeneration) => {
       if (!isCurrentGeneration(scheduledGeneration) || !triviaEnabled(settings)) {
         return;
@@ -502,6 +497,12 @@ export const createTriviaRuntime = ({
     if (!isCurrentGeneration(generation)) {
       return;
     }
+    for (const round of normalizeArray(state.rounds)) {
+      if (round.status === "open" && Date.parse(round.expiresAt) <= Date.now()) {
+        const timedOut = await sage.timeoutTriviaRound(round.id);
+        if (timedOut.ok && timedOut.payload?.timedOut) await syncCard(timedOut.payload.round, settings);
+      } else if (round.channelId) await syncCard(round, settings);
+    }
     scheduleLeaderboardPosts(settings, generation);
     if (state.activeRound?.id) {
       rememberActiveRound(state.activeRound);
@@ -517,6 +518,7 @@ export const createTriviaRuntime = ({
     if (!settings.enabled || !settings.channelId) {
       return;
     }
+    if (getSettings()?.guildId && message.guildId !== getSettings().guildId) return;
     if (normalizeString(message?.channelId) !== normalizeString(settings.channelId)) {
       return;
     }
@@ -565,9 +567,7 @@ export const createTriviaRuntime = ({
       }
       if (guess.payload.correct) {
         await reactSafely(message, CHECK_REACTION, "correct");
-        await discord.sendChannelMessage(settings.channelId, {
-          content: renderWin(guess.payload)
-        });
+        if (!guess.payload.duplicate) await syncCard(guess.payload.round, settings);
         clearTimers();
         clearActiveRoundCache();
         if (settings.leaderboardAfterRound !== false) {
@@ -588,13 +588,35 @@ export const createTriviaRuntime = ({
     }
   };
 
+  const handleComponent = async interaction => {
+    if (!interaction.customId?.startsWith("trivia-choice:")) return false;
+    await interaction.deferReply?.({flags: 64});
+    const [, roundId, choice] = interaction.customId.split(":");
+    const settings = currentSettings();
+    if (interaction.user?.bot || interaction.guildId !== getSettings().guildId || interaction.channelId !== settings.channelId || interaction.message?.author?.id !== discord.client?.user?.id) throw new Error("This trivia control is unavailable.");
+    const state = await loadTriviaState(), round = state.activeRound;
+    if (round?.id !== roundId || round.delivery?.messageId !== interaction.message.id) {await interaction.editReply({content: "This round has ended."}); return true;}
+    const result = await sage.submitTriviaGuess(roundId, {discordUserId: interaction.user.id, username: interaction.user.globalName || interaction.user.username, content: "", choice, messageId: interaction.id});
+    if (!result.ok) throw new Error("Unable to record your choice.");
+    await interaction.editReply({content: result.payload.ignored ? result.payload.reason : result.payload.correct ? "Correct! You won this round." : "Choice recorded. Try the next round!"});
+    if (result.payload.correct && !result.payload.duplicate) {await syncCard(result.payload.round, settings); await reconcileTriviaClock();}
+    return true;
+  };
+
   const start = async () => {
     stopped = false;
     await reconcileTriviaClock();
+    clearInterval(reconciliationTimer);
+    reconciliationTimer = setInterval(() => {
+      if (reconcileFlight) return;
+      reconcileFlight = reconcileTriviaClock().catch(error => logger?.warn?.("Trivia recovery deferred.", {error})).finally(() => {reconcileFlight = null;});
+    }, 30000);
+    reconciliationTimer.unref?.();
   };
 
   const stop = () => {
     stopped = true;
+    clearInterval(reconciliationTimer);
     clearTimers();
     clearActiveRoundCache();
   };
@@ -614,6 +636,7 @@ export const createTriviaRuntime = ({
     stop,
     refreshSettings,
     handleGuildMessage,
+    handleComponent,
     startRoundNow,
     stopRound,
     postLeaderboard

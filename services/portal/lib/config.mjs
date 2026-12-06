@@ -40,6 +40,7 @@ const normalizeCommandEnvKey = (commandName) =>
     .replace(/[^A-Z0-9]/g, "_");
 
 export const PORTAL_COMMAND_NAMES = Object.freeze([
+  "help",
   "ding",
   "status",
   "chat",
@@ -110,17 +111,17 @@ export const resolvePortalConfig = (env = process.env) => ({
       enabled: false,
       channelId: normalizeOptionalString(env.SCRIPTARR_DISCORD_TRIVIA_CHANNEL_ID),
       leaderboardChannelId: normalizeOptionalString(env.SCRIPTARR_DISCORD_TRIVIA_LEADERBOARD_CHANNEL_ID),
-      roundDurationMinutes: 20,
+      roundDurationMinutes: 3,
       cooldownMinMinutes: 30,
-      cooldownMaxMinutes: 180,
+      cooldownMaxMinutes: 60,
       baseXp: 10,
       speedBonusMax: 5,
       streakBonusPerWin: 2,
       streakBonusMax: 10,
       hintsEnabled: true,
-      hintMinutes: [7, 14],
+      hintMinutes: [1, 2],
       aiMatchingEnabled: true,
-      leaderboardAfterRound: true,
+      leaderboardAfterRound: false,
       leaderboardSchedules: {
         daily: true,
         weekly: true,

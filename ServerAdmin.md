@@ -1214,3 +1214,15 @@ Noona sends deduplicated network-wait and recovery notices without Continue reac
 Broker-restored retries and network waits retain their queue order from the durable task details. Accepted retries are reattached before restored batch lanes admit later queued titles.
 
 VPN health snapshots remain available while a connection is being replaced.
+
+## Discord onboarding and trivia operations
+
+In **/admin/discord**, configure the existing Reader role and enable automatic access. The server records the activation timestamp; earlier members are never backfilled. Noona needs Server Members Intent and Manage Roles, with its highest role above Reader. Membership screening delays both the grant and welcome. Handled joins never re-grant a manually removed role. An uncertain role-add outcome is held for inspection rather than overriding moderation. Reconciliation checks joins missed while offline; no welcome DMs are sent.
+
+Reconcile notification roles to update the existing #get-roles panel and provision the permission-free `~Trivia~` opt-in. Keep trivia in a reader-visible channel with Send Messages enabled for readers. Set its alert role independently of library-type roles and its administrator role independently of player access. The owner and trivia administrator may start/stop; reader status, answers and private leaderboards require no alert role.
+
+Use three-minute rounds, one/two-minute hints and 30–60 minute cooldowns for the default rotation of summary, cover and choice games. Cover images use existing catalog art with first-page fallback. One round card is edited for hints and reveal. Scheduled daily, Sunday weekly and first-day monthly leaderboards use **America/Los_Angeles**, including daylight saving time; per-round leaderboard posts are optional.
+
+Deploy Vault's atomic state endpoint before Sage, Portal and Moon, keeping new features disabled until services pass health checks. Legacy rounds, guesses and XP migrate on mutation without clearing history. An expired legacy round closes silently. Accepted Discord message/channel IDs survive restarts. Unknown sends older than Discord’s nonce window require reconciliation, never a blind repost. A published cover that cannot be reconstructed cancels an active round without XP.
+
+Readers can use `/help`, **Test DMs**, and **Retry blocked notifications** after allowing server DMs. Retry only rearms definite blocked sends for the same live follow generation. It does not replay accepted/ambiguous deliveries, create follows, or replay older chapters. **Clear alerts** removes only notification roles, preserving Reader access and individual follows.

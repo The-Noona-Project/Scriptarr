@@ -385,6 +385,11 @@ export const createVaultApp = async ({
     res.json(setting || {key: req.params.key, value: null});
   });
 
+  app.post("/api/service/portal-state/:key", requireJson, async (req, res) => {
+    const result = await store.commitPortalState(req.params.key, req.body.expectedRevision, req.body.value);
+    res.status(result.committed ? 200 : 409).json(result);
+  });
+
   app.put("/api/service/settings/:key", requireJson, async (req, res) => {
     res.json(await store.setSetting(req.params.key, req.body.value));
   });

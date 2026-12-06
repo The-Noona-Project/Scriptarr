@@ -103,3 +103,7 @@ reader pages and conversion artifacts during full storage cleanup; the database 
 Database acquisition and operations have bounded deadlines. Uncertain timed-out writes retire their connection and return a recoverable availability error. Health returns 503 when the database cannot respond. Conversion rebuilds preserve previous publication receipts and require the exact owning epoch, generation and artifact identity.
 Recoverable database conflicts keep their transaction available for conflict resolution. User-list hydration is bounded to avoid exhausting the connection queue. Rebuilt conversions may retain a previously accepted immutable reader publication; completion stores its verified identity separately from the new execution.
 Accepted publication evidence also survives cancellation and retry for interrupted older jobs. Reconstruction of changed saved metadata requires the completed publication's fenced receipt; unknown artifacts remain rejected.
+
+## Discord state recovery
+
+Reader onboarding and trivia keep durable revisioned state. Concurrent game decisions use transactional revision checks, preserving one winner and score per round. Lifetime and current-period scores survive recent-history retention. Deploy Vault before enabling updated Discord workflows in Sage and Portal.

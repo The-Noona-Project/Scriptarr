@@ -282,3 +282,7 @@ Missing Content uses cached cover art with first-page fallback, keeps repair det
 
 `/health/downloads` exposes a small, uncached readiness summary for independent monitoring. It checks catalog, storage, WebP-worker and VPN readiness through Sage and returns 503 when required evidence is unavailable.
 Oversized upstream readiness responses are stopped during streaming, keeping monitoring requests bounded in memory.
+
+## Discord administration
+
+Use **/admin/discord** to select the welcome channel and automatic Reader role, inspect its activation cutoff, choose trivia modes and assign trivia alert/administrator roles. Enabling automatic access applies to future human joins after screening. Notification-role preferences, individual title follows, and saved titles remain separate reader controls.

@@ -31,7 +31,7 @@ const normalizeChannelMap = (value = {}) => {
   return Object.fromEntries(entries);
 };
 
-export const DEFAULT_COMMANDS = ["ding", "status", "chat", "search", "request", "subscribe", "trivia", "ingest", "downloadall"];
+export const DEFAULT_COMMANDS = ["help", "ding", "status", "chat", "search", "request", "subscribe", "trivia", "ingest", "downloadall"];
 export const DEFAULT_APPA_COMMANDS = ["ding", "status", "trivia", "discord", "ingest", "downloadall"];
 
 const normalizeBoolean = (value, fallback = false) => typeof value === "boolean" ? value : fallback;
@@ -90,12 +90,15 @@ export const normalizeTriviaSettings = (value = {}) => {
   const source = normalizeObject(value);
   const schedules = normalizeObject(source.leaderboardSchedules);
   const cooldownMin = normalizeInteger(source.cooldownMinMinutes, 30, 1, 1440);
-  const cooldownMax = Math.max(cooldownMin, normalizeInteger(source.cooldownMaxMinutes, 180, cooldownMin, 1440));
+  const cooldownMax = Math.max(cooldownMin, normalizeInteger(source.cooldownMaxMinutes, 60, cooldownMin, 1440));
   return {
     enabled: normalizeBoolean(source.enabled, false),
     channelId: normalizeString(source.channelId),
     leaderboardChannelId: normalizeString(source.leaderboardChannelId),
-    roundDurationMinutes: normalizeInteger(source.roundDurationMinutes, 20, 1, 240),
+    modes: [...new Set((Array.isArray(source.modes) ? source.modes : ["summary", "cover", "choice"]).filter(m => ["summary", "cover", "choice"].includes(m)))],
+    alertRoleId: normalizeString(source.alertRoleId),
+    adminRoleId: normalizeString(source.adminRoleId),
+    roundDurationMinutes: normalizeInteger(source.roundDurationMinutes, 3, 1, 240),
     cooldownMinMinutes: cooldownMin,
     cooldownMaxMinutes: cooldownMax,
     baseXp: normalizeInteger(source.baseXp, 10, 1, 10000),
@@ -103,12 +106,12 @@ export const normalizeTriviaSettings = (value = {}) => {
     streakBonusPerWin: normalizeInteger(source.streakBonusPerWin, 2, 0, 10000),
     streakBonusMax: normalizeInteger(source.streakBonusMax, 10, 0, 10000),
     hintsEnabled: normalizeBoolean(source.hintsEnabled, true),
-    hintMinutes: (normalizeArray(source.hintMinutes).length ? normalizeArray(source.hintMinutes) : [7, 14])
+    hintMinutes: (normalizeArray(source.hintMinutes).length ? normalizeArray(source.hintMinutes) : [1, 2])
       .map((entry) => normalizeInteger(entry, 0, 1, 240))
       .filter(Boolean)
       .slice(0, 4),
     aiMatchingEnabled: normalizeBoolean(source.aiMatchingEnabled, true),
-    leaderboardAfterRound: normalizeBoolean(source.leaderboardAfterRound, true),
+    leaderboardAfterRound: normalizeBoolean(source.leaderboardAfterRound, false),
     leaderboardSchedules: {
       daily: normalizeBoolean(schedules.daily, true),
       weekly: normalizeBoolean(schedules.weekly, true),
@@ -135,6 +138,9 @@ export const normalizeDiscordSettings = (value = {}) => {
     guildId: normalizeString(source.guildId),
     superuserId: normalizeString(source.superuserId),
     onboarding: {
+      autoReaderRoleEnabled: normalizeBoolean(onboarding.autoReaderRoleEnabled, false),
+      readerRoleId: normalizeString(onboarding.readerRoleId),
+      readerRoleEnabledAt: normalizeString(onboarding.readerRoleEnabledAt),
       channelId: normalizeString(onboarding.channelId),
       template: normalizeString(onboarding.template, "Welcome to {guild_name}, {user_mention}! Start reading at {moon_url}")
     },

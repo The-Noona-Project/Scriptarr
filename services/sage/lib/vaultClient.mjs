@@ -403,6 +403,12 @@ export const createVaultClient = (config) => {
         context
       })).payload;
     },
+    async commitPortalState(key, expectedRevision, value) {
+      const {payload} = await requestJson(config.vaultBaseUrl, headers, `/api/service/portal-state/${encodeURIComponent(key)}`, {
+        method: "POST", body: {expectedRevision, value}, context: "Discord state commit failed"
+      });
+      return payload;
+    },
     async setSetting(key, value) {
       const response = await fetch(`${baseUrl}/api/service/settings/${encodeURIComponent(key)}`, {
         method: "PUT",
@@ -599,7 +605,7 @@ export const createVaultClient = (config) => {
       });
       return status === 404 ? null : payload;
     },
-    async getRavenTitleSummary(titleId, filters = {}) {
+    async getRavenTitleSummary(titleId, filters = {}, options = {}) {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(filters || {})) {
         if (value != null && String(value).trim()) {
@@ -608,7 +614,8 @@ export const createVaultClient = (config) => {
       }
       const {status, payload} = await requestJson(baseUrl, headers, `/api/service/raven/titles/${encodeURIComponent(titleId)}/summary${params.size ? `?${params.toString()}` : ""}`, {
         allowStatuses: [404],
-        context: "Failed to load a Raven title summary from Vault"
+        context: "Failed to load a Raven title summary from Vault",
+        timeoutMs: options.timeoutMs
       });
       return status === 404 ? null : payload;
     },

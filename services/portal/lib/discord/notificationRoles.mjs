@@ -8,9 +8,13 @@ const reconciliations = new WeakMap();
 /** Render stateless role controls; membership is private and never encoded in the shared panel.
  * @returns {object} Discord panel message.
  */
-export const notificationRolePanel = () => ({content: "🔔 **Choose your notification roles**\nSelect the types you want alerts for. You’ll be mentioned for new titles and grouped chapter updates. Click again to remove a role. Follow individual titles for private chapter DMs.",
-  allowedMentions: {parse: []}, components: [{type: 1, components: [...Object.entries(NOTIFICATION_TYPES).map(([type, label]) =>
-    ({type: 2, style: 2, label, custom_id: `reader-role:${type}`})), {type: 2, style: 2, label: "Clear all", custom_id: "reader-role:clear"}]}]});
+export const notificationRolePanel = () => ({content: "🔔 **Choose your notification roles**\nChoose library types for new-title and chapter alerts, or Trivia for round-start pings. Click a role again to remove it. Follow individual titles for private chapter DMs. Clear alerts keeps your Reader role and title follows.",
+  allowedMentions: {parse: []}, components: [
+    {type: 1, components: Object.entries({...NOTIFICATION_TYPES, trivia: "Trivia"}).map(([type, label]) => ({type: 2, style: 2, label, custom_id: `reader-role:${type}`}))},
+    {type: 1, components: [
+      {type: 2, style: 2, label: "My selections", custom_id: "reader-role:status"},
+      {type: 2, style: 2, label: "Clear alerts", custom_id: "reader-role:clear"},
+      {type: 2, style: 2, label: "Help", custom_id: "reader-help:panel"}]}]});
 
 /** Reconcile only explicitly managed, permission-free roles and a reader-visible panel.
  * @param {object} options Connected Discord client, settings and Sage journal.
@@ -41,6 +45,14 @@ const reconcile = async ({client, settings, sage}) => {
     ids[type] = role.id;
     record = checked(await sage.notificationRoleSetup({notificationRoleIdsByLibraryType: ids}));
   }
+  let triviaRole = record.settings.triviaRoleId ? roles.get(record.settings.triviaRoleId) : null;
+  if (!triviaRole) {
+    const matches = [...roles.values()].filter(r => r.name === "~Trivia~");
+    if (matches.length > 1) throw new Error("Multiple Trivia roles need reconciliation.");
+    triviaRole = matches[0] || await guild.roles.create({name: "~Trivia~", permissions: 0n, mentionable: false, reason: "Trivia notification opt-in"});
+  }
+  if (triviaRole.managed || triviaRole.permissions.bitfield !== 0n || triviaRole.position >= me.roles.highest.position || triviaRole.name !== "~Trivia~") throw new Error("Trivia role is not safely manageable.");
+  record = checked(await sage.notificationRoleSetup({triviaRoleId: triviaRole.id}));
   const channels = await guild.channels.fetch();
   const feed = channels.get(settings.notifications.releaseChannelIdsByLibraryType?.manga || settings.notifications.releaseChannelId);
   if (!feed) throw new Error("A reader release channel is required to establish visibility.");

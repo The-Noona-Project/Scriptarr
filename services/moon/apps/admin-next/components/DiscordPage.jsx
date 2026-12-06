@@ -559,7 +559,7 @@ export const DiscordPage = ({user}) => {
             <div>
               <div className="admin-kicker">Trivia</div>
               <h2>Noona title game</h2>
-              <p className="admin-muted">Noona posts a sanitized summary clue, accepts public guesses, and awards XP to the first correct answer.</p>
+              <p className="admin-muted">Noona rotates summary, cover and choice games. The first correct answer wins XP; Trivia alerts are opt-in.</p>
             </div>
             <AdminStatusBadge tone={draft.trivia.enabled ? "good" : "queued"}>
               {draft.trivia.enabled ? "enabled" : "disabled"}
@@ -581,6 +581,8 @@ export const DiscordPage = ({user}) => {
               <span>Leaderboard channel id</span>
               <input disabled={!canWrite} value={draft.trivia.leaderboardChannelId} onChange={(event) => setTrivia({leaderboardChannelId: event.target.value})} placeholder="Defaults to trivia channel" />
             </label>
+            <label><span>Trivia alert role id</span><input disabled={!canWrite} value={draft.trivia.alertRoleId} onChange={event => setTrivia({alertRoleId: event.target.value})} /></label>
+            <label><span>Trivia administrator role id</span><input disabled={!canWrite} value={draft.trivia.adminRoleId} onChange={event => setTrivia({adminRoleId: event.target.value})} /></label>
             <label>
               <span>Round minutes</span>
               <input disabled={!canWrite} type="number" min="1" max="240" value={draft.trivia.roundDurationMinutes} onChange={(event) => setTrivia({roundDurationMinutes: event.target.value})} />
@@ -611,6 +613,7 @@ export const DiscordPage = ({user}) => {
             </label>
           </div>
           <div className="admin-checkbox-grid">
+            {["summary", "cover", "choice"].map(mode => <label key={mode}><input disabled={!canWrite} type="checkbox" checked={draft.trivia.modes.includes(mode)} onChange={event => setTrivia({modes: event.target.checked ? [...draft.trivia.modes, mode] : draft.trivia.modes.filter(value => value !== mode)})} /> {mode} rounds</label>)}
             <label><input disabled={!canWrite} type="checkbox" checked={draft.trivia.hintsEnabled} onChange={(event) => setTrivia({hintsEnabled: event.target.checked})} /> Timed hints</label>
             <label><input disabled={!canWrite} type="checkbox" checked={draft.trivia.aiMatchingEnabled} onChange={(event) => setTrivia({aiMatchingEnabled: event.target.checked})} /> AI borderline matching</label>
             <label><input disabled={!canWrite} type="checkbox" checked={draft.trivia.leaderboardAfterRound} onChange={(event) => setTrivia({leaderboardAfterRound: event.target.checked})} /> Post leaderboard after rounds</label>
@@ -660,17 +663,20 @@ export const DiscordPage = ({user}) => {
             <button className="admin-button ghost" type="button" disabled={!canWrite || busy !== ""} onClick={stopTrivia}>Stop round</button>
             <button className="admin-button ghost" type="button" disabled={!canWrite || busy !== "" || (!draft.trivia.channelId && !draft.trivia.leaderboardChannelId)} onClick={testLeaderboard}>Post leaderboard</button>
           </div>
-          <p className="admin-muted">Schedules post at server time: daily 8 PM, weekly Sunday 8 PM, monthly first day 8 PM.</p>
+          <p className="admin-muted">Schedules use America/Los_Angeles: daily 8 PM, weekly Sunday 8 PM, monthly first day 8 PM.</p>
         </article>
 
         <article className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Onboarding</div>
-              <h2>Welcome message</h2>
+              <h2>Reader access and welcome</h2>
             </div>
           </div>
           <div className="admin-task-form">
+            <label><span>Automatic Reader access</span><input disabled={!canWrite} type="checkbox" checked={draft.onboarding.autoReaderRoleEnabled} onChange={event => setOnboarding({autoReaderRoleEnabled: event.target.checked})} />New human members only; existing members are unchanged.</label>
+            <label><span>Reader role id</span><input disabled={!canWrite} value={draft.onboarding.readerRoleId} onChange={event => setOnboarding({readerRoleId: event.target.value})} /></label>
+            <p className="admin-muted">Activation: {draft.onboarding.readerRoleEnabledAt || "Set by the server when enabled"}. Screening must finish before access and welcome.</p>
             <label>
               <span>Channel id</span>
               <input disabled={!canWrite} value={draft.onboarding.channelId} onChange={(event) => setOnboarding({channelId: event.target.value})} />

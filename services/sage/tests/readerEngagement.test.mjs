@@ -154,3 +154,17 @@ test("blocked delivery rearm serializes behind an in-flight claim without deadlo
   await r.record(event.id, {messageId: "10", channelId: "11"}); await r.acknowledge(event.id);
   assert.deepEqual(await r.list(), []);
 });
+
+
+test("explicit retry rearms only definite blocked current follows without touching ambiguous or accepted sends", async () => {
+  const f = fixture(), reader = f.make(); await reader.action("1", "title", "follow");
+  f.book.chapters.push(chapter("2")); await reader.prepare();
+  const event = (await reader.list())[0]; await reader.begin(event.id); await reader.block(event.id);
+  assert.equal((await reader.retryDms("2")).retried, 0);
+  assert.equal((await reader.retryDms("1")).retried, 1);
+  await reader.begin(event.id); f.advance(120001); await reader.begin(event.id);
+  assert.equal((await reader.retryDms("1")).retried, 0);
+  await reader.record(event.id, {messageId: "100", channelId: "10"});
+  assert.equal((await reader.retryDms("1")).retried, 0);
+  await reader.acknowledge(event.id); assert.equal((await reader.retryDms("1")).retried, 0);
+});

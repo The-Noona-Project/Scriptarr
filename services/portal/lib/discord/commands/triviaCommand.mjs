@@ -44,7 +44,7 @@ export const createTriviaCommand = ({
         ])
       ]),
       ...(subcommandScope === "reader" ? [] : [
-        subcommand("start", "Start a trivia round now."),
+        subcommand("start", "Start a trivia round now.", [stringOption("mode", "Game mode.", false, ["summary", "cover", "choice"].map(value => ({name: value, value})))]),
         subcommand("stop", "Stop the current trivia round.")
       ])
     ]
@@ -72,9 +72,7 @@ export const createTriviaCommand = ({
 
     if (subcommandName === "leaderboard") {
       const windowName = interaction.options?.getString?.("window") || "all";
-      const result = onTriviaLeaderboard
-        ? await onTriviaLeaderboard(windowName)
-        : await sage.getTriviaLeaderboard(windowName, 10);
+      const result = await sage.getTriviaLeaderboard(windowName, 10);
       const payload = result?.leaderboard || result?.payload || result;
       await sendInteractionReply(interaction, {
         content: renderLeaderboard(payload),
@@ -87,6 +85,7 @@ export const createTriviaCommand = ({
       try {
         const result = await onTriviaStart?.({
           requestedBy: interaction.user?.id || "discord-command",
+          mode: interaction.options?.getString?.("mode") || "",
           force: true
         });
         await sendInteractionReply(interaction, {

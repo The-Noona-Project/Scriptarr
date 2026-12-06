@@ -291,6 +291,24 @@ export const createSageClient = (config) => {
     recordReleaseDelivery(id, receipt) {
       return requestJson(config.sageBaseUrl, jsonHeaders, `/api/internal/portal/notifications/releases/${encodeURIComponent(id)}/delivery`, {method: "POST", body: receipt});
     },
+    retryReaderDms(body) {return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/engagement/retry-dms", {method: "POST", body});},
+    onboarding(body) {return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/onboarding", {method: "POST", body});},
+    updateTriviaRound(id, body) {return requestJson(config.sageBaseUrl, jsonHeaders, `/api/internal/portal/trivia/rounds/${encodeURIComponent(id)}/update`, {method: "POST", body});},
+    triviaDelivery(key, body = {}) {return requestJson(config.sageBaseUrl, jsonHeaders, `/api/internal/portal/trivia/delivery/${encodeURIComponent(key)}`, {method: "POST", body});},
+    async getTriviaArtwork(id) {
+      const response = await fetch(`${config.sageBaseUrl}/api/internal/portal/trivia/rounds/${encodeURIComponent(id)}/art`,
+        {headers: authHeader, redirect: "error", signal: AbortSignal.timeout(30000)});
+      if (!response.ok) {await response.body?.cancel(); throw new Error("Release artwork is unavailable.");}
+      const contentType = response.headers.get("content-type")?.split(";")[0];
+      if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) {await response.body?.cancel(); throw new Error("Invalid release artwork type.");}
+      const chunks = []; let bytes = 0;
+      for await (const chunk of response.body) {
+        bytes += chunk.length;
+        if (bytes > 2 * 1024 * 1024) throw new Error("Release artwork exceeds its bound.");
+        chunks.push(Buffer.from(chunk));
+      }
+      return {buffer: Buffer.concat(chunks), contentType};
+    },
     async getReleaseArtwork(id) {
       const response = await fetch(`${config.sageBaseUrl}/api/internal/portal/notifications/releases/${encodeURIComponent(id)}/art`,
         {headers: authHeader, redirect: "error", signal: AbortSignal.timeout(30000)});
