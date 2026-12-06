@@ -124,7 +124,12 @@ export const createRoleManager = ({getSettings, getCommandSettings}) => ({
       };
     }
 
-    const requiredRoleId = normalizeString(commandSettings.roleId);
+    const triviaAction = commandName === "trivia" ? interaction.options?.getSubcommand?.(false) : "";
+    if (["start", "stop"].includes(triviaAction) && resolveUserId(interaction) !== settings.superuserId
+      && (!settings.trivia?.adminRoleId || !memberHasRole(interaction.member, settings.trivia.adminRoleId))) {
+      return {allowed: false, reason: "role", message: "Only the owner or trivia administrators can start or stop rounds."};
+    }
+    const requiredRoleId = ["help", "trivia"].includes(commandName) ? "" : normalizeString(commandSettings.roleId);
     if (requiredRoleId && !memberHasRole(interaction?.member, requiredRoleId)) {
       return {
         allowed: false,

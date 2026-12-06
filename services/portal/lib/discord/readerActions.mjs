@@ -1,3 +1,4 @@
+import {readerHelp} from "./readerHelp.mjs";
 /** @file Persistent reader controls shared by release cards, reactions and follower DMs. */
 import {ensureDiscordIdentity} from "./commandHelpers.mjs";
 import {sendInteractionReply} from "./utils.mjs";
@@ -10,7 +11,7 @@ const checked = response => {if (!response?.ok) throw new Error(response?.payloa
  * @param {object} options Sage client, live settings, Discord connection and role manager.
  * @returns {object} Interaction and reaction handlers.
  */
-export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}) => {
+export const createReaderActions = ({sage, getSettings, getDiscord, roleManager, publicBaseUrl}) => {
   const gates = new Map();
   const serial = (user, work) => {
     const next = (gates.get(user) || Promise.resolve()).catch(() => {}).then(work); gates.set(user, next);
@@ -26,22 +27,40 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
   return {
     async component(interaction) {
       const id = interaction.customId || "";
-      if (!id.startsWith("reader:") && !id.startsWith("reader-role:") && !id.startsWith("reader-dm:")) return false;
+      if (!id.startsWith("reader:") && !id.startsWith("reader-role:") && !id.startsWith("reader-dm:") && !id.startsWith("reader-help:")) return false;
       await interaction.deferReply?.({flags: 64});
       const user = interaction.user, settings = getSettings(), discord = getDiscord();
       if (interaction.message?.author?.id !== discord?.client?.user?.id || user?.bot) throw new Error("This control is not an original reader message.");
+      if (id.startsWith("reader-help:")) {
+        if (interaction.guildId && interaction.guildId !== settings.guildId) throw new Error("This control is restricted to the reader server.");
+        if (id === "reader-help:test-dm") {
+          try {await discord.sendDirectMessage(user.id, {content: "Your Noona DMs are working. Follow a title to get grouped updates when new chapters are ready to read.", allowedMentions: {parse: []}, nonce: String(interaction.id).slice(0, 25), enforceNonce: true});
+            await sendInteractionReply(interaction, {content: "DM test sent. Retry blocked notifications when you’re ready.", ephemeral: true});}
+          catch {await sendInteractionReply(interaction, {content: "I couldn’t send your DM. Allow direct messages from this server, then try again.", ephemeral: true});}
+        } else if (id === "reader-help:retry-dm") {
+          await identity(user);
+          const result = checked(await sage.retryReaderDms({discordUserId: user.id}));
+          await sendInteractionReply(interaction, {content: `Queued ${result.retried} blocked chapter notifications for retry. Uncertain deliveries are kept for reconciliation.`, ephemeral: true});
+        } else await sendInteractionReply(interaction, {...readerHelp({publicBaseUrl, settings}), ephemeral: true});
+        return true;
+      }
       if (id.startsWith("reader-role:")) {
         if (interaction.guildId !== settings.guildId || interaction.channelId !== settings.notifications.notificationRoleChannelId
           || interaction.message.id !== settings.notifications.notificationRoleMessageId) throw new Error("This role panel is no longer current.");
         const type = id.slice("reader-role:".length);
-        if (type !== "clear" && !Object.hasOwn(NOTIFICATION_TYPES, type)) throw new Error("Unknown notification type.");
+        if (!["clear", "status", "trivia"].includes(type) && !Object.hasOwn(NOTIFICATION_TYPES, type)) throw new Error("Unknown notification type.");
+        const notificationTypes = {...NOTIFICATION_TYPES, trivia: "Trivia"};
+        const roleIds = {...settings.notifications.notificationRoleIdsByLibraryType, trivia: settings.trivia?.alertRoleId};
+        let selections = [];
         await serial(user.id, async () => {
           const guild = await discord.client.guilds.fetch(settings.guildId), member = await guild.members.fetch({user: user.id, force: true}), me = await guild.members.fetchMe();
           const channel = await guild.channels.fetch(interaction.channelId);
           if (!channel.permissionsFor(member).has("ViewChannel")) throw new Error("This role panel is unavailable to you.");
-          for (const key of type === "clear" ? Object.keys(NOTIFICATION_TYPES) : [type]) {
-            const roleId = settings.notifications.notificationRoleIdsByLibraryType[key], role = await guild.roles.fetch(roleId);
-            if (!role || role.managed || role.permissions.bitfield !== 0n || role.position >= me.roles.highest.position || role.name !== `~${NOTIFICATION_TYPES[key]}~`) throw new Error("The configured notification role is not safely manageable.");
+          for (const key of type === "status" ? [] : type === "clear" ? Object.keys(notificationTypes) : [type]) {
+            const roleId = roleIds[key];
+            if (!roleId && type === "clear") continue;
+            const role = await guild.roles.fetch(roleId);
+            if (!role || role.managed || role.permissions.bitfield !== 0n || role.position >= me.roles.highest.position || role.name !== `~${notificationTypes[key]}~`) throw new Error("The configured notification role is not safely manageable.");
             const body = {discordUserId: user.id, type: key, requestId: `${interaction.id}:${key}`, desired: type === "clear" ? false : !member.roles.cache.has(roleId)};
             const intent = checked(await sage.notificationRoleIntent(body));
             if (intent.roleId !== roleId) throw new Error("Notification role settings changed; reload the panel before retrying.");
@@ -50,8 +69,10 @@ export const createReaderActions = ({sage, getSettings, getDiscord, roleManager}
               checked(await sage.notificationRoleIntent({...body, applied: true}));
             }
           }
+          const refreshed = await guild.members.fetch({user: user.id, force: true});
+          selections = Object.entries(roleIds).filter(([, role]) => role && refreshed.roles.cache.has(role)).map(([key]) => notificationTypes[key]);
         });
-        await sendInteractionReply(interaction, {content: "Your notification roles are updated. Individual title follows are unchanged.", ephemeral: true});
+        await sendInteractionReply(interaction, {content: `Your alerts: ${selections.join(", ") || "none"}. Your Reader role and individual title follows are unchanged.`, ephemeral: true});
         return true;
       }
       if (!settings.notifications.readerActionsEnabled) throw new Error("Reader controls are temporarily disabled.");

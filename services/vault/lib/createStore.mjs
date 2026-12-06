@@ -1,3 +1,4 @@
+import {preparePortalStateCommit, commitMysqlPortalState} from "./portalStateCommit.mjs";
 import {createHash, randomUUID} from "node:crypto";
 
 import mysql from "mysql2/promise";
@@ -1789,6 +1790,11 @@ const createMemoryStore = (options = {}) => {
         return null;
       }
       return this.getUserByDiscordId(session.discordUserId);
+    },
+    async commitPortalState(key, expectedRevision, value) {
+      const result = preparePortalStateCommit(key, expectedRevision, value, state.settings.get(key));
+      if (result.committed) state.settings.set(key, result.setting);
+      return structuredClone(result);
     },
     async setSetting(key, value) {
       state.settings.set(key, {key, value, updatedAt: nowIso()});
@@ -3759,6 +3765,9 @@ const createMysqlStore = (config) => {
         return null;
       }
       return this.getUserByDiscordId(session.discordUserId);
+    },
+    async commitPortalState(key, expectedRevision, value) {
+      return commitMysqlPortalState(pool, key, expectedRevision, value);
     },
     async setSetting(key, value) {
       await pool.query(`

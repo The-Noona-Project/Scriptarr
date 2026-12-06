@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {readPortalDiscordSettings, normalizePortalDiscordSettings, PORTAL_DISCORD_KEY} from "./portalDiscordSettings.mjs";
 
 const instances = new WeakMap();
-const types = ["manga", "manhwa", "manhua", "oel"];
+const types = ["manga", "manhwa", "manhua", "oel", "trivia"];
 const setupKeys = ["notificationRoleChannelId", "notificationRoleMessageId", "notificationRoleIdsByLibraryType", "notificationRolesEnabledAt"];
 
 /** Mount the Portal-only setup journal or the authenticated admin reconcile action.
@@ -21,7 +21,7 @@ export const registerNotificationRoleRoutes = (app, {vaultClient: vault, config,
   const fail = message => {throw Object.assign(new Error(message), {status: 409});};
   if (requireService) {
     const prefix = "/api/internal/portal/notification-roles", auth = requireService(["scriptarr-portal"]);
-    app.get(prefix + "/setup", auth, wrap(async () => ({settings: (await readPortalDiscordSettings(vault)).notifications,
+    app.get(prefix + "/setup", auth, wrap(async () => ({settings: await (async () => {const s = await readPortalDiscordSettings(vault); return {...s.notifications, triviaRoleId: s.trivia.alertRoleId};})(),
       setup: (await vault.getJob("portal_notification_roles"))?.result || {}})));
     app.post(prefix + "/setup", auth, wrap(req => serial(async () => {
       const settings = await readPortalDiscordSettings(vault), old = await vault.getJob("portal_notification_roles");
@@ -30,21 +30,22 @@ export const registerNotificationRoleRoutes = (app, {vaultClient: vault, config,
         if (Object.hasOwn(old?.result.notifications || {}, key)) notifications[key] = old.result.notifications[key];
         if (Object.hasOwn(patch, key)) notifications[key] = patch[key];
       }
-      const normalized = normalizePortalDiscordSettings({...settings, notifications});
+      const trivia = {...settings.trivia, alertRoleId: patch.triviaRoleId ?? old?.result.triviaRoleId ?? settings.trivia.alertRoleId};
+      const normalized = normalizePortalDiscordSettings({...settings, notifications, trivia});
       // Journal the full intent before updating its settings projection.
-      const result = {...old?.result, notifications: normalized.notifications,
+      const result = {...old?.result, notifications: normalized.notifications, triviaRoleId: normalized.trivia.alertRoleId,
         ...(Object.hasOwn(patch, "panelAttemptedAt") ? {panelAttemptedAt: String(patch.panelAttemptedAt || "")} : {})};
       await vault.upsertJob("portal_notification_roles", {jobId: "portal_notification_roles", ownerService: "scriptarr-sage",
         kind: "portal-role-setup", requestedBy: "scriptarr-portal", status: "running", payload: {guildId: settings.guildId}, result});
       await vault.setSetting(PORTAL_DISCORD_KEY, normalized);
-      return {settings: normalized.notifications, setup: result};
+      return {settings: {...normalized.notifications, triviaRoleId: normalized.trivia.alertRoleId}, setup: result};
     })));
     app.post(prefix + "/intent", auth, wrap(req => serial(async () => {
       const {discordUserId: user, type, requestId, desired, applied} = req.body || {};
       const settings = await readPortalDiscordSettings(vault);
-      const interaction = /^(\d{1,25}):(manga|manhwa|manhua|oel)$/.exec(requestId || "");
+      const interaction = /^(\d{1,25}):(manga|manhwa|manhua|oel|trivia)$/.exec(requestId || "");
       if (!/^\d{1,25}$/.test(user || "") || !types.includes(type) || !interaction || interaction[2] !== type) fail("Invalid notification-role action.");
-      const roleId = settings.notifications.notificationRoleIdsByLibraryType[type];
+      const roleId = type === "trivia" ? settings.trivia.alertRoleId : settings.notifications.notificationRoleIdsByLibraryType[type];
       if (!roleId) fail("This notification role is not configured.");
       const id = "notification_role_action_" + createHash("sha256").update(requestId).digest("hex"), old = await vault.getJob(id);
       if (old && (old.payload.discordUserId !== user || old.payload.type !== type || old.payload.roleId !== roleId)) fail("This role action has different ownership or settings.");

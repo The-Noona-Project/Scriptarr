@@ -891,6 +891,7 @@ test("portal runtime queues forced trivia leaderboards without waiting on Discor
   });
   const acknowledged = [];
   const sage = {
+    async triviaDelivery(_key, patch = {}) {return {ok: true, payload: patch};},
     async getDiscordSettings() {
       return {
         ok: true,
@@ -937,7 +938,8 @@ test("portal runtime queues forced trivia leaderboards without waiting on Discor
     await new Promise((resolve) => setTimeout(resolve, 80));
     assert.equal(fakeClient.sentChannelMessages.length, 1);
     assert.match(fakeClient.sentChannelMessages[0].payload.content, /CaptainPax/);
-    assert.deepEqual(acknowledged, ["trivia-leaderboard:all:leaderboard-message-1"]);
+    assert.equal(acknowledged.length, 1);
+    assert.match(acknowledged[0], /^manual:all:/);
   } finally {
     await runtime.stop();
   }
@@ -1003,7 +1005,7 @@ test("trivia runtime reacts with eyes before final guess verdict", async () => {
     assert.deepEqual(reactions, ["👀", "✅"]);
     assert.equal(calls.state, 2);
     assert.equal(calls.guess, 1);
-    assert.match(sentMessages[0].payload.content, /Correct/);
+    assert.equal(sentMessages.length, 0, "Legacy rounds without a journal never create a second result message");
   } finally {
     runtime.stop();
   }
@@ -1075,8 +1077,10 @@ test("trivia runtime caches active round state and ignores duplicate messages", 
 
 test("trivia runtime does not repost reused active rounds", async () => {
   const sentMessages = [];
+  const rounds = new Map();
   let startCalls = 0;
   const activeRound = {
+    channelId: "trivia-channel",
     id: "round-1",
     prompt: "clue",
     status: "open",
@@ -1084,6 +1088,7 @@ test("trivia runtime does not repost reused active rounds", async () => {
     expiresAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
     hintsPosted: []
   };
+  rounds.set(activeRound.id, activeRound);
   const runtime = createTriviaRuntime({
     getSettings: () => ({
       trivia: {
@@ -1097,10 +1102,14 @@ test("trivia runtime does not repost reused active rounds", async () => {
     discord: {
       async sendChannelMessage(channelId, payload) {
         sentMessages.push({channelId, payload});
-        return {id: `message-${sentMessages.length}`};
+        return {id: `message-${sentMessages.length}`, async edit() {}};
       }
     },
     sage: {
+      async updateTriviaRound(id, patch) {
+        const round = rounds.get(id); round.delivery = {...round.delivery, ...patch.delivery};
+        return {ok: true, payload: {round: structuredClone(round)}};
+      },
       async getTriviaState() {
         return {
           ok: true,
@@ -1130,7 +1139,7 @@ test("trivia runtime does not repost reused active rounds", async () => {
     assert.notEqual(first.reused, true);
     assert.equal(second.reused, true);
     assert.equal(sentMessages.length, 1);
-    assert.match(sentMessages[0].payload.content, /Noona Trivia/);
+    assert.match(sentMessages[0].payload.embeds[0].title, /Noona Trivia/);
   } finally {
     runtime.stop();
   }
@@ -1138,6 +1147,7 @@ test("trivia runtime does not repost reused active rounds", async () => {
 
 test("trivia runtime keeps one scheduled next-round clock across refreshes", async () => {
   const sentMessages = [];
+  const rounds = new Map();
   let startCalls = 0;
   const runtime = createTriviaRuntime({
     getSettings: () => ({
@@ -1153,10 +1163,14 @@ test("trivia runtime keeps one scheduled next-round clock across refreshes", asy
     discord: {
       async sendChannelMessage(channelId, payload) {
         sentMessages.push({channelId, payload});
-        return {id: `message-${sentMessages.length}`};
+        return {id: `message-${sentMessages.length}`, async edit() {}};
       }
     },
     sage: {
+      async updateTriviaRound(id, patch) {
+        const round = rounds.get(id); round.delivery = {...round.delivery, ...patch.delivery};
+        return {ok: true, payload: {round: structuredClone(round)}};
+      },
       async getTriviaState() {
         return {
           ok: true,
@@ -1168,11 +1182,13 @@ test("trivia runtime keeps one scheduled next-round clock across refreshes", asy
       },
       async startTriviaRound() {
         startCalls += 1;
+        const round = {channelId: "trivia-channel", id: `round-${startCalls}`, status: "open", startedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 1200000).toISOString()};
+        rounds.set(round.id, round);
         return {
           ok: true,
           payload: {
             ok: true,
-            round: {
+            round: {...round,
               id: `round-${startCalls}`,
               prompt: "clue",
               status: "open",
@@ -2234,4 +2250,18 @@ test("downloadall slash command is DM-only and owner-only", async () => {
     action: "status",
     runId: "bulk-run-1"
   });
+});
+
+
+test("old ambiguous trivia sends reconcile by round marker after the card phase changes", async () => {
+  const client = new FakeDiscordClient(), attemptedAt = new Date(Date.now() - 300000).toISOString();
+  const createdTimestamp = Date.parse(attemptedAt) + 1000;
+  const expected = {id: "original-round-card", author: {id: "bot-1"}, createdTimestamp, embeds: [{title: "Cover mystery", description: "Original clue", footer: {text: "Noona · round-1"}}]};
+  client.channels.fetch = async () => ({messages: {fetch: async () => new Map([[expected.id, expected], ["other", {...expected, id: "other", embeds: [{footer: {text: "Noona · round-2"}}]}]])}});
+  const adapter = await createDiscordClient({token: "fixture", clientId: "bot-1", commandMap: new Map(), getSettings: () => ({}), clientFactory: async () => client, logger: createLogger()});
+  try {
+    await adapter.login();
+    const found = await adapter.reconcileChannelMessage("channel", {nonce: "stable", attemptedAt, marker: "Noona · round-1", payload: {embeds: [{title: "Answer revealed", description: "Updated result"}]}});
+    assert.equal(found.id, expected.id); assert.equal(client.sentChannelMessages.length, 0);
+  } finally {adapter.destroy();}
 });

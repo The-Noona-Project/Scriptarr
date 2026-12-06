@@ -134,3 +134,14 @@ test("discord settings helper preserves Appa command gates and split ownership",
   assert.equal(status.appaEnabled, false);
   assert.equal(status.appaRoleId, "role-appa-status");
 });
+
+
+test("Discord drafts retain Reader activation and separate trivia roles/modes", () => {
+  const settings = normalizeDiscordSettings({onboarding: {autoReaderRoleEnabled: true, readerRoleId: "reader", readerRoleEnabledAt: "2026-12-01T00:00:00Z"}, trivia: {modes: ["cover", "choice"], alertRoleId: "alerts", adminRoleId: "admins"}});
+  assert.equal(settings.onboarding.autoReaderRoleEnabled, true);
+  assert.equal(settings.onboarding.readerRoleEnabledAt, "2026-12-01T00:00:00Z");
+  assert.deepEqual(settings.trivia.modes, ["cover", "choice"]);
+  assert.equal(settings.trivia.adminRoleId, "admins"); assert.equal(settings.trivia.alertRoleId, "alerts");
+  assert.equal(settings.trivia.roundDurationMinutes, 3); assert.deepEqual(settings.trivia.hintMinutes, [1, 2]);
+  assert.equal(settings.trivia.leaderboardAfterRound, false);
+});

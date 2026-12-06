@@ -3484,7 +3484,15 @@ export const registerMoonV3Routes = (app, {
   };
 
   const persistDiscordSettings = async (req, body, message) => {
-    const nextSettings = normalizePortalDiscordSettings(body || {});
+    const existing = normalizePortalDiscordSettings(await readPortalDiscordSettings());
+    const patch = body || {};
+    const nextSettings = normalizePortalDiscordSettings({...existing, ...patch,
+      onboarding: {...existing.onboarding, ...patch.onboarding, readerRoleEnabledAt: existing.onboarding.readerRoleEnabledAt},
+      trivia: {...existing.trivia, ...patch.trivia},
+      notifications: {...existing.notifications, ...patch.notifications}});
+    if (nextSettings.onboarding.autoReaderRoleEnabled && (!existing.onboarding.autoReaderRoleEnabled || existing.onboarding.readerRoleId !== nextSettings.onboarding.readerRoleId || !existing.onboarding.readerRoleEnabledAt)) {
+      nextSettings.onboarding.readerRoleEnabledAt = new Date().toISOString();
+    }
     await vaultClient.setSetting(PORTAL_DISCORD_KEY, nextSettings);
     const reload = await safeJson(serviceJson(config.portalBaseUrl, "/api/runtime/discord/reload", {
       method: "POST",

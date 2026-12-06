@@ -1,3 +1,4 @@
+import {createOnboardingRuntime} from "./discord/onboardingRuntime.mjs";
 import {randomUUID} from "node:crypto";
 import {createDiscordClient} from "./discord/client.mjs";
 import {createReaderActions} from "./discord/readerActions.mjs";
@@ -38,7 +39,7 @@ const describeError = (error) => error instanceof Error ? error.message : String
 const DOWNLOADALL_APPROVE_REACTION = "✅";
 const DOWNLOADALL_DENY_REACTION = "❌";
 
-const NOONA_SPLIT_COMMANDS = Object.freeze(["search", "request", "subscribe", "trivia"]);
+const NOONA_SPLIT_COMMANDS = Object.freeze(["help", "search", "request", "subscribe", "trivia"]);
 const APPA_SPLIT_COMMANDS = Object.freeze(["ding", "status", "trivia", "discord", "ingest", "downloadall"]);
 const NOONA_SMOKE_CHANNEL_ID = "1352387716259778570";
 const NOONA_SMOKE_TTL_MS = 90000;
@@ -327,6 +328,7 @@ export const createPortalRuntime = ({
   let discord = null;
   let appaDiscord = null;
   let followNotifier = null;
+  let onboardingRuntime;
   let triviaRuntime = null;
   const noonaAiQueue = createAiResponseQueue();
   const appaAiQueue = createAiResponseQueue();
@@ -450,6 +452,7 @@ export const createPortalRuntime = ({
     }
     await followNotifier?.stop?.();
     followNotifier = null;
+    onboardingRuntime?.stop();
     triviaRuntime?.stop?.();
     triviaRuntime = null;
     for (const client of trackedDiscordClients) {
@@ -1191,7 +1194,7 @@ export const createPortalRuntime = ({
 
   const startDiscordClient = async ({enableGuildMemberEvents, splitOverride = null, generation}) => {
     let nextDiscord;
-    const readerActions = createReaderActions({sage, getSettings: () => settings, getDiscord: () => nextDiscord, roleManager});
+    const readerActions = createReaderActions({sage, getSettings: () => settings, getDiscord: () => nextDiscord, roleManager, publicBaseUrl: config.publicBaseUrl});
     const splitEnabled = splitOverride == null ? isAppaSplitEnabled() : Boolean(splitOverride);
     const noonaMentionHandler = createNoonaMentionHandler({
       getSettings: () => settings,
@@ -1212,7 +1215,7 @@ export const createPortalRuntime = ({
       token: config.discordToken,
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
-      componentHandler: readerActions.component,
+      componentHandler: async interaction => await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
       reactionRemoveHandler: (reaction, user) => readerActions.reaction(reaction, user, true),
       roleManager,
       getSettings: () => settings,
@@ -1261,22 +1264,8 @@ export const createPortalRuntime = ({
           message: payload.message || payload.error || ""
         });
       },
-      guildMemberAddHandler: enableGuildMemberEvents ? async (member) => {
-        const channelId = settings.onboarding.channelId;
-        if (!channelId) {
-          return;
-        }
-        const content = renderTemplate(settings.onboarding.template, {
-          username: member?.user?.username || "reader",
-          user_mention: member?.user?.id ? `<@${member.user.id}>` : "",
-          guild_name: member?.guild?.name || "",
-          guild_id: member?.guild?.id || "",
-          moon_url: config.publicBaseUrl
-        });
-        if (content) {
-          await nextDiscord.sendChannelMessage(channelId, {content});
-        }
-      } : null,
+      guildMemberAddHandler: enableGuildMemberEvents ? member => onboardingRuntime?.member(member) : null,
+      guildMemberUpdateHandler: enableGuildMemberEvents ? member => onboardingRuntime?.member(member, true) : null,
       enableGuildMemberEvents,
       botIdentity: splitEnabled ? noonaBotIdentity : legacyBotIdentity,
       avatarMode: config.discordAvatarMode,
@@ -1292,6 +1281,9 @@ export const createPortalRuntime = ({
     }
 
     const sync = await nextDiscord.login();
+    onboardingRuntime?.stop();
+    onboardingRuntime = createOnboardingRuntime({discord: nextDiscord, sage, getSettings: () => settings, publicBaseUrl: config.publicBaseUrl, getBrandName: () => brandName, logger});
+    if (enableGuildMemberEvents) await onboardingRuntime.start();
     return {nextDiscord, sync};
   };
 
@@ -1403,7 +1395,7 @@ export const createPortalRuntime = ({
       return state;
     }
 
-    const wantsGuildMemberEvents = Boolean(settings.onboarding.channelId);
+    const wantsGuildMemberEvents = Boolean(settings.onboarding.channelId || settings.onboarding.autoReaderRoleEnabled);
     const attempts = wantsGuildMemberEvents
       ? [
         {enableGuildMemberEvents: true, warning: null},

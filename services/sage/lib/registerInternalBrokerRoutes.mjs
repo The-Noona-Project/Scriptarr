@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerInternalBrokerRoutes.mjs.
  */
+import {registerDiscordWorkflowRoutes} from "./registerDiscordWorkflowRoutes.mjs";
 import {createDownloadAllBroker, downloadAllRequestIdError, registerDownloadAllNotificationRoutes} from "./downloadAllBroker.mjs";
 import {registerRavenIngestBroker} from "./registerRavenIngestBroker.mjs";
 import {registerReleaseFeedRoutes} from "./registerReleaseFeedRoutes.mjs";
@@ -1877,6 +1878,8 @@ export const registerInternalBrokerRoutes = (app, {
     }
   }));
 
+  registerDiscordWorkflowRoutes(app, {config, vaultClient, requireService, triviaService, readPortalDiscordSettings: () => readPortalDiscordSettings(vaultClient)});
+
   app.get("/api/internal/portal/trivia/state", withService(requireService, ["scriptarr-portal"], async (_req, res) => {
     res.json(await triviaService.getState());
   }));
@@ -1884,7 +1887,8 @@ export const registerInternalBrokerRoutes = (app, {
   app.post("/api/internal/portal/trivia/rounds/start", withService(requireService, ["scriptarr-portal"], async (req, res) => {
     const result = await triviaService.startRound({
       requestedBy: normalizeString(req.body?.requestedBy, "scriptarr-portal"),
-      force: req.body?.force === true
+      force: req.body?.force === true,
+      mode: req.body?.mode || ""
     });
     res.status(result.ok === false ? (result.status || 409) : 200).json(result);
   }));
@@ -1902,7 +1906,8 @@ export const registerInternalBrokerRoutes = (app, {
       discordUserId: req.body?.discordUserId,
       username: req.body?.username,
       content: req.body?.content,
-      messageId: req.body?.messageId
+      messageId: req.body?.messageId,
+      choice: req.body?.choice || ""
     });
     res.status(result.ok === false ? (result.status || 409) : 200).json(result);
   }));

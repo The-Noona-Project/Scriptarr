@@ -307,6 +307,11 @@ export const createCachedStore = (
       const user = await cachedStore.getUserByDiscordId(session.discordUserId);
       return writeEntry(key, user, {expiresAt: getSessionExpiresAt(session)});
     },
+    async commitPortalState(key, expectedRevision, value) {
+      const result = await baseStore.commitPortalState(key, expectedRevision, value);
+      writeEntry(`setting:${key}`, result.setting);
+      return result;
+    },
     async setSetting(key, value) {
       const setting = await baseStore.setSetting(key, value);
       writeEntry(`setting:${key}`, setting);

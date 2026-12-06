@@ -11,6 +11,7 @@
   "dependencies": {
     "@scriptarr/logging": "file:../../packages/scriptarr-logging",
     "discord.js": "^14.19.3",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "sharp": "^0.35.5"
   }
 }

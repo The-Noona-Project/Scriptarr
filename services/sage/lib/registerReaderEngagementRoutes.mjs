@@ -20,6 +20,7 @@ export const registerReaderEngagementRoutes = (app, {vaultClient, config, requir
       if (typeof id !== "string" || !/^\d{1,25}$/.test(id) || !await vaultClient.getUserByDiscordId(id)) throw Object.assign(new Error("A registered reader is required."), {status: 403});
       return id;
     };
+    route("post", `${prefix}/engagement/retry-dms`, auth, async req => reader.retryDms(await user(req)));
     route("post", `${prefix}/engagement/action`, auth, async req => reader.action(await user(req), req.body.titleId, req.body.action, req.body.requestId));
     route("post", `${prefix}/engagement/notification-action`, auth, async req => reader.notificationAction(await user(req), req.body.notificationId, req.body.requestId));
     route("post", `${prefix}/engagement/reaction`, auth, async req => reader.reaction(await user(req), req.body));

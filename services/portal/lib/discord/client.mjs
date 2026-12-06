@@ -126,6 +126,7 @@ export const createDiscordClient = async ({
   componentHandler,
   reactionRemoveHandler,
   guildMemberAddHandler,
+  guildMemberUpdateHandler,
   enableGuildMemberEvents = false,
   botIdentity,
   avatarMode = "missing",
@@ -323,6 +324,10 @@ export const createDiscordClient = async ({
     });
   }
 
+  if (typeof guildMemberUpdateHandler === "function") client.on("guildMemberUpdate", (_old, member) => {
+    Promise.resolve(guildMemberUpdateHandler(member)).catch(error => logger?.warn?.("Onboarding member update failed.", {error}));
+  });
+
   const registerCommands = async () => {
     const settings = getSettings();
     const guildId = settings?.guildId;
@@ -422,7 +427,7 @@ export const createDiscordClient = async ({
       const channel = await fetchChannel(channelId);
       return channel.messages.fetch(messageId);
     },
-    async reconcileChannelMessage(channelId, {nonce, attemptedAt, payload}) {
+    async reconcileChannelMessage(channelId, {nonce, attemptedAt, payload, marker}) {
       const channel = await fetchChannel(channelId);
       const start = Date.parse(attemptedAt);
       if (!Number.isFinite(start)) return null;
@@ -434,7 +439,8 @@ export const createDiscordClient = async ({
         const rows = [...messages.values()];
         for (const message of rows) {
           if (message.author?.id !== client.user?.id || message.createdTimestamp < start - 1000 || message.createdTimestamp > start + 120000) continue;
-          if (String(message.nonce || "") === nonce || signature(message.embeds?.[0]?.toJSON?.() || message.embeds?.[0]) === expected) matches.push(message);
+          const embed = message.embeds?.[0]?.toJSON?.() || message.embeds?.[0];
+          if (String(message.nonce || "") === nonce || (marker ? embed?.footer?.text === marker : signature(embed) === expected)) matches.push(message);
         }
         if (!rows.length || rows.some(m => m.createdTimestamp < start - 1000) || rows.length < 100) return matches.length === 1 ? matches[0] : null;
         before = rows.reduce((oldest, message) => BigInt(message.id) < BigInt(oldest) ? message.id : oldest, rows[0].id);

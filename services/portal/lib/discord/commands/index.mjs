@@ -1,3 +1,4 @@
+import {createHelpCommand} from "./helpCommand.mjs";
 import {createDingCommand} from "./dingCommand.mjs";
 import {createStatusCommand} from "./statusCommand.mjs";
 import {createChatCommand} from "./chatCommand.mjs";
@@ -23,6 +24,7 @@ export const createPortalCommands = ({
   aiQueue
 }) => {
   const commands = new Map();
+  commands.set("help", createHelpCommand({publicBaseUrl, getSettings}));
   commands.set("ding", createDingCommand({getBrandName}));
   commands.set("status", createStatusCommand({sage, getBrandName}));
   commands.set("chat", createChatCommand({sage, aiQueue}));

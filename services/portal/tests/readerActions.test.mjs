@@ -61,7 +61,7 @@ test("cards expose linked metadata and exactly one allowlisted role ping with re
   assert.equal(card.embeds[0].fields.some(f => f.name === "Source"), false);
   assert.equal(card.components[0].components.length, 3); assert.equal(card.components[0].components[2].custom_id, "reader:follow:title");
   const panel = notificationRolePanel(); assert.equal(panel.components[0].components.length, 5);
-  assert.deepEqual(panel.components[0].components.map(b => b.custom_id), ["reader-role:manga", "reader-role:manhwa", "reader-role:manhua", "reader-role:oel", "reader-role:clear"]);
+  assert.deepEqual(panel.components[0].components.map(b => b.custom_id), ["reader-role:manga", "reader-role:manhwa", "reader-role:manhua", "reader-role:oel", "reader-role:trivia"]);
 });
 
 test("DM receipts survive broker failure and process restart; old unknown sends reconcile without reposting", async () => {
@@ -117,7 +117,7 @@ test("concurrent panel provisioning and interrupted receipt reuse permission-fre
   const options = {client, sage, settings}; await assert.rejects(reconcileNotificationRoles(options), /could not be saved/);
   const [a, b] = await Promise.all([reconcileNotificationRoles(options), reconcileNotificationRoles(options)]);
   assert.equal(a.notificationRoleMessageId, "99"); assert.equal(b.notificationRoleMessageId, "99");
-  assert.equal(roleCreates, 4); assert.equal(channelCreates, 1); assert.equal(sends, 1);
+  assert.equal(roleCreates, 5); assert.equal(channelCreates, 1); assert.equal(sends, 1);
   channels.get("30").permissionOverwrites = {cache: new Map()};
   await assert.rejects(reconcileNotificationRoles(options), /visibility must match/); assert.equal(sends, 1);
   channels.get("30").permissionOverwrites = permissions;

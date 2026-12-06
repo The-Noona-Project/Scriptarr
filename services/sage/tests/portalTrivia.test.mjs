@@ -8,6 +8,11 @@ const createMemoryVault = () => {
     async getSetting(key) {
       return settings.has(key) ? {key, value: settings.get(key)} : null;
     },
+    async commitPortalState(key, expectedRevision, value) {
+      if ((settings.get(key)?.revision || 0) !== expectedRevision) throw Object.assign(new Error("Conflict"), {status: 409});
+      settings.set(key, structuredClone({...value, revision: expectedRevision + 1}));
+      return {committed: true};
+    },
     async setSetting(key, value) {
       settings.set(key, value);
       return {key, value};
@@ -17,6 +22,7 @@ const createMemoryVault = () => {
 
 const triviaReadyTitle = () => ({
   id: "title-1",
+  ingestedChapterCount: 1,
   title: "Ancient Bakery",
   aliases: ["Flour Mage"],
   libraryTypeSlug: "manga",
@@ -65,7 +71,7 @@ test("portal trivia starts sanitized rounds and awards XP for aliases", async ()
 
   const wrong = await service.recordGuess({
     roundId: started.round.id,
-    discordUserId: "user-1",
+    discordUserId: "another-user",
     username: "Reader",
     content: "totally different"
   });

@@ -272,3 +272,5 @@ When the next task is "make Moon faster," start with observation instead of edit
 - [Portal](portal/README.md)
 - [Oracle](oracle/README.md)
 - [Raven](raven/README.md)
+
+Discord reader access and games: [durable onboarding, trivia and DM invariants](discord-reader-trivia.md).

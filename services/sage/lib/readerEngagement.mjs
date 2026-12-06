@@ -92,6 +92,14 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
     return account && account.createdAt === sub.payload.principalCreatedAt ? sub : null;
   };
   const api = {
+    retryDms: user => serial(`user:${user}`, async () => {
+      let retried = 0;
+      for (const job of array(await vault.listJobs({ownerService: "scriptarr-sage", kind: "reader-follow-delivery"}))) {
+        if (job.payload.discordUserId !== user || job.result.phase !== "blocked" || job.result.messageId || !await liveMembership(job)) continue;
+        await save(job.jobId, job.kind, job.payload, {phase: "pending", retryApprovedAt: now()}, job); retried++;
+      }
+      return {ok: true, retried};
+    }),
     owns: async (user, id) => Boolean(await vault.getJob(subscriptionId(user, id))),
     hasStarted: async () => Boolean(await vault.getJob(CONTROL)),
     action: (user, id, action, requestId = "", expectedGeneration = "") => serial(`user:${user}`, async () => {

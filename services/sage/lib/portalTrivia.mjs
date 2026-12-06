@@ -1,6 +1,7 @@
 /**
  * @file Durable Discord trivia helpers owned by Sage.
  */
+import {addTriviaScore, triviaPeriods, triviaTotals} from "./portalTriviaProgress.mjs";
 
 const TRIVIA_STATE_KEY = "portal.trivia.state";
 const MAX_ROUNDS = 120;
@@ -33,7 +34,7 @@ const slug = (value) => normalizeString(value)
   .normalize("NFKD")
   .replace(/[\u0300-\u036f]/g, "")
   .replace(/https?:\/\/\S+/g, " ")
-  .replace(/[^a-z0-9]+/g, " ")
+  .replace(/[^\p{L}\p{N}]+/gu, " ")
   .trim()
   .replace(/\s+/g, " ");
 
@@ -92,6 +93,14 @@ const normalizeRound = (round = {}) => ({
   winnerUsername: normalizeString(round.winnerUsername),
   acceptedAnswer: normalizeString(round.acceptedAnswer),
   hintsPosted: normalizeArray(round.hintsPosted).map((entry) => normalizeInteger(entry, 0)).filter((entry) => entry > 0),
+  mode: ["summary", "cover", "choice"].includes(round.mode) ? round.mode : "summary",
+  choices: normalizeArray(round.choices),
+  participants: round.status === "open" ? normalizeObject(round.participants, {}) : {},
+  correctChoice: normalizeString(round.correctChoice),
+  artwork: normalizeObject(round.artwork, null),
+  delivery: normalizeObject(round.delivery, {}),
+  channelId: normalizeString(round.channelId),
+  score: normalizeObject(round.score, null),
   createdBy: normalizeString(round.createdBy, "scriptarr")
 });
 
@@ -125,6 +134,11 @@ const normalizeScoreEvent = (event = {}) => ({
 const normalizeState = (value = {}) => {
   const state = normalizeObject(value, {}) || {};
   return {
+    version: 2,
+    revision: normalizeInteger(state.revision),
+    totals: triviaTotals(state),
+    roundSequence: normalizeInteger(state.roundSequence, normalizeArray(state.rounds).length),
+    deliveries: normalizeObject(state.deliveries, {}),
     activeRoundId: normalizeString(state.activeRoundId),
     nextRoundAfter: normalizeString(state.nextRoundAfter),
     rounds: normalizeArray(state.rounds).map(normalizeRound).filter((round) => round.id).slice(-MAX_ROUNDS),
@@ -137,8 +151,11 @@ const normalizeState = (value = {}) => {
 const readState = async (vaultClient) =>
   normalizeState((await vaultClient.getSetting(TRIVIA_STATE_KEY))?.value || defaultState());
 
-const writeState = async (vaultClient, state) =>
-  vaultClient.setSetting(TRIVIA_STATE_KEY, normalizeState(state));
+const writeState = async (vaultClient, state) => {
+  const result = await vaultClient.commitPortalState(TRIVIA_STATE_KEY, state.revision || 0, normalizeState(state));
+  if (!result?.committed) throw Object.assign(new Error("Trivia state changed; recompute."), {status: 409});
+  return result;
+};
 
 const activeRoundFromState = (state) => {
   const active = normalizeString(state.activeRoundId)
@@ -156,24 +173,25 @@ const activeRoundFromState = (state) => {
 const titleTerms = (title = {}) => [
   normalizeString(title.title),
   ...normalizeArray(title.aliases).map((entry) => normalizeString(entry))
-].filter((entry) => entry.length >= 3);
+].filter((entry) => entry.length >= 2);
 
 const sanitizeSummary = (title = {}) => {
-  let summary = normalizeString(title.summary).replace(/\s+/g, " ");
+  let summary = normalizeString(title.summary).replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ");
   for (const term of titleTerms(title).sort((left, right) => right.length - left.length)) {
-    summary = summary.replace(new RegExp(`\\b${escapeRegExp(term)}\\b`, "gi"), "____");
+    summary = summary.replace(new RegExp(escapeRegExp(term), "giu"), "____");
   }
   return summary.trim();
 };
 
 const isLikelyAdultTitle = (title = {}) => {
+  if ([title.nsfw, title.adultContent, title.mature].some(value => value === true || value === "true")) return true;
   const text = [
     normalizeString(title.nsfw),
     normalizeString(title.adultContent),
     normalizeString(title.mature),
     ...normalizeArray(title.tags)
   ].join(" ").toLowerCase();
-  return /\b(nsfw|adult|hentai|smut|erotica|18\+)\b/.test(text);
+  return /(?:\b(?:nsfw|adult|mature|hentai|smut|erotica|ecchi)\b|18\s*\+)/.test(text);
 };
 
 const toTriviaTitle = (config, title = {}) => {
@@ -196,6 +214,7 @@ const toTriviaTitle = (config, title = {}) => {
 const eligibleTriviaTitles = (config, titles = []) => normalizeArray(titles)
   .filter((title) => normalizeString(title.id) && normalizeString(title.title))
   .filter((title) => !isLikelyAdultTitle(title))
+  .filter(title => Number(title.ingestedChapterCount) > 0 || normalizeArray(title.chapters).some(c => c.ingestStatus === "ready" && c.available !== false))
   .map((title) => toTriviaTitle(config, title))
   .filter((title) => title.prompt.length >= 80 && slug(title.prompt).split(" ").length >= 12);
 
@@ -214,7 +233,13 @@ const roundPublicPayload = (round = {}) => {
   return {
     id: normalizeString(source.id),
     status: normalizeString(source.status),
-    titleId: normalizeString(source.titleId),
+    titleId: source.status === "open" ? "" : normalizeString(source.titleId),
+    mode: source.mode || "summary",
+    choices: normalizeArray(source.choices).map(({key, label}) => ({key, label})),
+    artwork: source.artwork ? {hash: source.artwork.hash, recipe: source.artwork.recipe} : null,
+    delivery: source.delivery || {},
+    channelId: source.channelId || "",
+    score: source.status === "open" ? null : source.score,
     title: source.status === "open" ? "" : normalizeString(source.title),
     prompt: normalizeString(source.prompt),
     libraryTypeSlug: normalizeString(source.libraryTypeSlug),
@@ -224,6 +249,8 @@ const roundPublicPayload = (round = {}) => {
     endedAt: normalizeString(source.endedAt),
     winnerDiscordUserId: normalizeString(source.winnerDiscordUserId),
     winnerUsername: normalizeString(source.winnerUsername),
+    hintText: source.status === "open" && normalizeArray(source.hintsPosted).length
+      ? `${source.libraryTypeSlug} · ${normalizeString(source.title).split(/\s+/).length} words · ${source.title.length} characters${normalizeArray(source.hintsPosted).length > 1 ? ` · begins with “${[...source.title][0]}”` : ""}` : "",
     hintsPosted: normalizeArray(source.hintsPosted)
   };
 };
@@ -297,6 +324,8 @@ const levenshtein = (left, right) => {
   return previous[right.length];
 };
 
+const editionSignature = value => (slug(value).match(/\b(?:novel|webtoon|remake|remaster|edition|\d+)\b/g) || []).sort().join("|");
+
 const matchGuess = (round, content) => {
   const raw = normalizeString(content);
   const guessText = normalizeGuessText(raw);
@@ -309,11 +338,13 @@ const matchGuess = (round, content) => {
     return {correct: false, close: false, matchedBy: "", normalizedGuess};
   }
 
-  const answers = titleTerms(round).map((entry) => slug(entry)).filter(Boolean);
+  const edition = editionSignature(round.title);
+  const answers = titleTerms(round).map((entry) => slug(entry)).filter(Boolean).filter(answer => editionSignature(answer) === edition);
+  if (editionSignature(normalizedGuess) !== edition) return {correct: false, close: false, matchedBy: "", normalizedGuess};
   if (answers.includes(normalizedGuess)) {
     return {correct: true, close: false, matchedBy: "exact", normalizedGuess};
   }
-  if (answers.some((answer) => answer.length >= 5 && normalizedGuess.includes(answer))) {
+  if (answers.some((answer) => answer.length >= 5 && normalizedGuess === `the ${answer}`)) {
     return {correct: true, close: false, matchedBy: "contains", normalizedGuess};
   }
 
@@ -330,7 +361,7 @@ const matchGuess = (round, content) => {
     }
   }
   const ratio = bestLength ? bestDistance / bestLength : 1;
-  const correct = bestLength >= 6 && (bestDistance <= 2 || ratio <= 0.22);
+  const correct = bestLength >= 6 && bestDistance <= 2 && ratio <= 0.18;
   const close = !correct && bestLength >= 6 && ratio <= 0.34;
   return {correct, close, matchedBy: correct ? "fuzzy" : close ? "close" : "", normalizedGuess};
 };
@@ -411,28 +442,9 @@ const windowStartFor = (windowName, at = new Date()) => {
 
 const buildLeaderboard = (state, windowName = "daily", limit = 10) => {
   const normalizedWindow = ["daily", "weekly", "monthly", "all"].includes(windowName) ? windowName : "daily";
-  const since = windowStartFor(normalizedWindow).getTime();
-  const rowsByUser = new Map();
-  for (const event of state.scoreEvents) {
-    if (parseDateMs(event.createdAt) < since) {
-      continue;
-    }
-    const key = event.discordUserId;
-    const current = rowsByUser.get(key) || {
-      discordUserId: key,
-      username: event.username,
-      xp: 0,
-      wins: 0,
-      bestStreak: 0,
-      lastWinAt: ""
-    };
-    current.username = event.username || current.username;
-    current.xp += event.xp;
-    current.wins += 1;
-    current.bestStreak = Math.max(current.bestStreak, event.streak);
-    current.lastWinAt = event.createdAt;
-    rowsByUser.set(key, current);
-  }
+  const key = triviaPeriods()[normalizedWindow];
+  const bucket = triviaTotals(state)[normalizedWindow];
+  const rowsByUser = new Map(bucket?.key === key ? Object.entries(bucket.users || {}) : []);
   return {
     window: normalizedWindow,
     generatedAt: nowIso(),
@@ -462,12 +474,41 @@ const nextRoundAfter = (settings = {}) => {
  * @returns {Record<string, Function>}
  */
 export const createPortalTriviaService = ({config, vaultClient, serviceJson, readPortalDiscordSettings}) => {
-  const loadLibrary = async () => {
-    const result = await serviceJson(config.ravenBaseUrl, "/v1/library?view=card&pageSize=100", {timeoutMs: 5000});
-    if (!result.ok) {
-      throw new Error(result.payload?.error || "Raven library is unavailable.");
+  let libraryCache = null, libraryExpiresAt = 0;
+  const fetchLibrary = async () => {
+    const titles = new Map(), seen = new Set(); let cursor = "";
+    for (let page = 0; page < 10000; page++) {
+      const result = await serviceJson(config.ravenBaseUrl, `/v1/library?view=card&pageSize=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, {timeoutMs: 10000});
+      if (!result.ok) throw new Error(result.payload?.error || "Library unavailable.");
+      for (const title of normalizeArray(result.payload?.titles)) titles.set(title.id, title);
+      const pagination = result.payload?.pageInfo || result.payload?.pagination || result.payload || {};
+      const next = normalizeString(pagination.nextCursor);
+      if (!next && !pagination.hasMore) {
+        const cards = [...titles.values()];
+        if (!vaultClient.getRavenTitleSummary) return cards;
+        const complete = [];
+        for (let offset = 0; offset < cards.length; offset += 4) {
+          const rows = await Promise.all(cards.slice(offset, offset + 4).map(async card => {
+            if (Number(card.ingestedChapterCount) <= 0) return null;
+            const full = await vaultClient.getRavenTitleSummary(card.id, {}, {timeoutMs: 5000});
+            return full?.title ? {...card, ...full.title, ingestedChapterCount: full.primaryChapter?.id ? Math.max(1, Number(card.ingestedChapterCount) || 0) : 0} : null;
+          }));
+          complete.push(...rows.filter(Boolean));
+        }
+        return complete;
+      }
+      if (!next || seen.has(next)) throw new Error("Incomplete trivia catalogue pagination.");
+      seen.add(next); cursor = next;
     }
-    return normalizeArray(result.payload?.titles);
+    throw new Error("Trivia catalogue exceeded its pagination bound.");
+  };
+
+  const loadLibrary = () => {
+    if (!libraryCache || Date.now() >= libraryExpiresAt) {
+      libraryExpiresAt = Date.now() + 300000;
+      libraryCache = fetchLibrary().catch(error => {libraryCache = null; throw error;});
+    }
+    return libraryCache;
   };
 
   const maybeAiMatchGuess = async ({settings, round, content, match}) => {
@@ -546,7 +587,7 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       };
     },
 
-    async startRound({requestedBy = "scriptarr-portal", force = false} = {}) {
+    async startRound({requestedBy = "scriptarr-portal", force = false, mode = ""} = {}) {
       const settings = (await readPortalDiscordSettings()).trivia || {};
       if (!settings.channelId) {
         return {ok: false, status: 409, error: "Trivia channel id is required."};
@@ -570,11 +611,29 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       if (!titles.length) {
         return {ok: false, status: 409, error: "No trivia-ready titles with usable summaries were found."};
       }
+      if (!force && parseDateMs(state.nextRoundAfter) > Date.now()) return {ok: false, status: 409, error: "The next round is still cooling down."};
       const selected = pickTitle(titles, state);
+      const modes = normalizeArray(settings.modes).filter(m => ["summary", "cover", "choice"].includes(m));
+      const selectedMode = mode || (modes.length ? modes[state.roundSequence % modes.length] : "summary");
+      if (!["summary", "cover", "choice"].includes(selectedMode)) return {ok: false, status: 400, error: "Invalid trivia mode."};
+      const excluded = new Set(titleTerms(selected).map(slug));
+      const distractors = titles.filter(t => t.titleId !== selected.titleId && !titleTerms(t).some(term => excluded.has(slug(term))));
+      const unique = [];
+      for (const candidate of distractors.sort(() => Math.random() - .5)) {
+        const terms = titleTerms(candidate).map(slug);
+        if (terms.some(term => excluded.has(term))) continue;
+        unique.push(candidate); terms.forEach(term => excluded.add(term));
+        if (unique.length === 3) break;
+      }
+      const choices = [selected, ...unique].sort(() => Math.random() - .5).map((t, index) => ({key: String(index), label: t.title, titleId: t.titleId}));
       const startedAt = new Date();
       const expiresAt = new Date(startedAt.getTime() + normalizeInteger(settings.roundDurationMinutes, 20) * 60 * 1000);
       const round = normalizeRound({
         ...selected,
+        mode: selectedMode === "choice" && choices.length !== 4 ? "summary" : selectedMode,
+        channelId: settings.channelId,
+        choices: selectedMode === "choice" && choices.length === 4 ? choices : [],
+        correctChoice: choices.find(c => c.titleId === selected.titleId)?.key,
         id: `trivia_${startedAt.getTime().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
         status: "open",
         startedAt: startedAt.toISOString(),
@@ -584,7 +643,8 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       const nextState = normalizeState({
         ...state,
         activeRoundId: round.id,
-        rounds: [...state.rounds, round]
+        roundSequence: state.roundSequence + 1,
+        rounds: [...state.rounds.map(r => r.status === "open" ? {...r, status: "cancelled", endedAt: startedAt.toISOString()} : r), round]
       });
       await writeState(vaultClient, nextState);
       return {
@@ -615,7 +675,7 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       return {ok: true, stopped: true, round: roundPublicPayload(ended), answer: ended.title};
     },
 
-    async recordGuess({roundId, discordUserId, username, content, messageId = ""} = {}) {
+    async recordGuess({roundId, discordUserId, username, content, messageId = "", choice = ""} = {}) {
       const state = await readState(vaultClient);
       const active = activeRoundFromState(state);
       if (!active || active.id !== roundId) {
@@ -636,13 +696,20 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
           };
         }
       }
+      const previous = (Object.hasOwn(active.participants, discordUserId) ? active.participants[discordUserId] : null)
+        || [...state.guesses].reverse().find(g => g.roundId === active.id && g.discordUserId === discordUserId);
+      if (previous?.id && previous.id === messageId) return {ok: true, duplicate: true, correct: false};
+      if (active.mode === "choice" && previous) return {ok: true, ignored: true, reason: "You already chose an answer for this round."};
+      if (previous && Date.now() - parseDateMs(previous.createdAt) < 5000) return {ok: true, ignored: true, reason: "Wait five seconds between guesses."};
+      if (active.mode === "choice" && !active.choices.some(c => c.key === choice)) return {ok: true, ignored: true, reason: "Use the answer buttons."};
       const settings = (await readPortalDiscordSettings()).trivia || {};
-      const match = await maybeAiMatchGuess({
+      const match = active.mode === "choice" ? {correct: choice === active.correctChoice, close: false, matchedBy: "choice", normalizedGuess: choice} : await maybeAiMatchGuess({
         settings,
         round: active,
         content,
         match: matchGuess(active, content)
       });
+      if (Date.now() >= parseDateMs(active.expiresAt)) return {ok: true, ignored: true, correct: false, reason: "This round has ended."};
       const createdAt = new Date();
       const guess = normalizeGuess({
         id: messageId || `guess_${createdAt.getTime().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
@@ -661,7 +728,8 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       if (!match.correct) {
         await writeState(vaultClient, {
           ...state,
-          guesses: [...state.guesses, guess]
+          guesses: [...state.guesses, guess],
+          rounds: state.rounds.map(r => r.id === active.id ? {...r, participants: {...active.participants, [discordUserId]: {id: guess.id, createdAt: guess.createdAt}}} : r)
         });
         return {ok: true, correct: false, close: match.close};
       }
@@ -673,6 +741,7 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
         endedAt: createdAt.toISOString(),
         winnerDiscordUserId: discordUserId,
         winnerUsername: username,
+        score: score,
         acceptedAnswer: content
       });
       const scoreEvent = normalizeScoreEvent({
@@ -688,6 +757,7 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
         activeRoundId: "",
         rounds: state.rounds.map((round) => round.id === ended.id ? ended : round),
         guesses: [...state.guesses, guess],
+        totals: addTriviaScore(state.totals, scoreEvent),
         scoreEvents: [...state.scoreEvents, scoreEvent],
         nextRoundAfter: nextRoundAfter(settings)
       });
@@ -706,8 +776,8 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
 
     async timeoutRound(roundId) {
       const state = await readState(vaultClient);
-      const active = activeRoundFromState(state);
-      if (!active || active.id !== roundId) {
+      const active = state.rounds.find(r => r.id === state.activeRoundId && r.status === "open");
+      if (!active || active.id !== roundId || parseDateMs(active.expiresAt) > Date.now()) {
         return {ok: true, timedOut: false};
       }
       const ended = normalizeRound({
@@ -729,7 +799,9 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       const state = await readState(vaultClient);
       const active = activeRoundFromState(state);
       const minute = normalizeInteger(hintMinute, 0);
-      if (!active || active.id !== roundId || !minute || active.hintsPosted.includes(minute)) {
+      const settings = (await readPortalDiscordSettings()).trivia || {};
+      if (settings.hintsEnabled === false || !normalizeArray(settings.hintMinutes || [1, 2]).includes(minute)) return {ok: true, posted: false};
+      if (!active || active.id !== roundId || !minute || active.hintsPosted.includes(minute) || Date.now() < parseDateMs(active.startedAt) + minute * 60000) {
         return {ok: true, posted: false};
       }
       const hint = {
@@ -746,6 +818,31 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
         rounds: state.rounds.map((round) => round.id === nextRound.id ? nextRound : round)
       });
       return {ok: true, posted: true, hint, round: roundPublicPayload(nextRound)};
+    },
+
+    async artworkTitle(roundId) {
+      const state = await readState(vaultClient);
+      return state.rounds.find(r => r.id === roundId)?.titleId || "";
+    },
+    async updateRound(roundId, patch = {}) {
+      const state = await readState(vaultClient), round = state.rounds.find(r => r.id === roundId);
+      if (!round) return {ok: false, status: 404};
+      if (patch.artwork && round.artwork && patch.artwork.hash !== round.artwork.hash) throw new Error("Published trivia artwork changed.");
+      if (round.delivery?.messageId && patch.delivery?.messageId && round.delivery.messageId !== patch.delivery.messageId) throw new Error("Conflicting round message receipt.");
+      const next = normalizeRound({...round,
+        ...(patch.cancel && round.status === "open" ? {status: "cancelled", endedAt: nowIso()} : {}),
+        ...(patch.mode === "summary" && !round.delivery?.messageId ? {mode: "summary"} : {}),
+        ...(patch.artwork ? {artwork: patch.artwork} : {}),
+        delivery: {...round.delivery, ...patch.delivery}});
+      await writeState(vaultClient, {...state, activeRoundId: patch.cancel && state.activeRoundId === roundId ? "" : state.activeRoundId, rounds: state.rounds.map(r => r.id === roundId ? next : r)});
+      return {ok: true, round: roundPublicPayload(next)};
+    },
+    async delivery(key, patch = {}) {
+      const state = await readState(vaultClient), current = state.deliveries[key] || {};
+      const next = {...current, ...patch};
+      if (current.messageId && patch.messageId && current.messageId !== patch.messageId) throw new Error("Delivery receipt conflict.");
+      await writeState(vaultClient, {...state, deliveries: {...state.deliveries, [key]: next}});
+      return next;
     },
 
     async leaderboard(windowName = "daily", limit = 10) {
@@ -765,6 +862,16 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
     }
   };
 
+  for (const name of ["startRound", "stopRound", "recordGuess", "timeoutRound", "postHint", "acknowledgeLeaderboard", "updateRound", "delivery"]) {
+    const action = service[name];
+    if (!action) continue;
+    service[name] = async (...args) => {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        try { return await action(...args); }
+        catch (error) { if (error.status !== 409 || attempt === 7) throw error; }
+      }
+    };
+  }
   return service;
 };
 

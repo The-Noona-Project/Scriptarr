@@ -5,6 +5,7 @@
 export const PORTAL_DISCORD_KEY = "portal.discord";
 
 export const knownPortalDiscordCommands = Object.freeze([
+  {id: "help", name: "help", description: "Reader help and notification controls.", mode: "slash", splitOwner: "noona", roleManaged: false},
   {id: "ding", name: "ding", description: "Simple bot health reply.", mode: "slash", splitOwner: "appa"},
   {id: "status", name: "status", description: "Read-only Scriptarr status summary.", mode: "slash", splitOwner: "appa"},
   {id: "chat", name: "chat", description: "Legacy single-bot Noona chat slash command.", mode: "slash", splitOwner: "legacy"},
@@ -94,17 +95,20 @@ export const defaultPortalTriviaSettings = () => ({
   enabled: false,
   channelId: "",
   leaderboardChannelId: "",
-  roundDurationMinutes: 20,
+  modes: ["summary", "cover", "choice"],
+  alertRoleId: "",
+  adminRoleId: "",
+  roundDurationMinutes: 3,
   cooldownMinMinutes: 30,
-  cooldownMaxMinutes: 180,
+  cooldownMaxMinutes: 60,
   baseXp: 10,
   speedBonusMax: 5,
   streakBonusPerWin: 2,
   streakBonusMax: 10,
   hintsEnabled: true,
-  hintMinutes: [7, 14],
+  hintMinutes: [1, 2],
   aiMatchingEnabled: true,
-  leaderboardAfterRound: true,
+  leaderboardAfterRound: false,
   leaderboardSchedules: {
     daily: true,
     weekly: true,
@@ -170,6 +174,9 @@ export const normalizePortalTriviaSettings = (value = {}) => {
     enabled: normalizeBoolean(source.enabled, defaults.enabled),
     channelId: normalizeString(source.channelId),
     leaderboardChannelId: normalizeString(source.leaderboardChannelId),
+    modes: [...new Set((Array.isArray(source.modes) ? source.modes : ["summary", "cover", "choice"]).filter(m => ["summary", "cover", "choice"].includes(m)))],
+    alertRoleId: normalizeString(source.alertRoleId),
+    adminRoleId: normalizeString(source.adminRoleId),
     roundDurationMinutes: normalizeInteger(source.roundDurationMinutes, defaults.roundDurationMinutes, {min: 1, max: 240}),
     cooldownMinMinutes: cooldownMin,
     cooldownMaxMinutes: cooldownMax,
@@ -273,6 +280,9 @@ export const defaultPortalDiscordSettings = () => ({
   guildId: "",
   superuserId: "",
   onboarding: {
+    autoReaderRoleEnabled: false,
+    readerRoleId: "",
+    readerRoleEnabledAt: "",
     channelId: "",
     template: "Welcome to {guild_name}, {user_mention}! Start reading at {moon_url}"
   },
@@ -317,6 +327,9 @@ export const normalizePortalDiscordSettings = (value) => {
     guildId: normalizeString(source.guildId),
     superuserId: normalizeString(source.superuserId),
     onboarding: {
+      autoReaderRoleEnabled: normalizeBoolean(onboarding.autoReaderRoleEnabled, false),
+      readerRoleId: normalizeString(onboarding.readerRoleId),
+      readerRoleEnabledAt: normalizeString(onboarding.readerRoleEnabledAt),
       channelId: normalizeString(onboarding.channelId),
       template: normalizeString(onboarding.template, defaults.onboarding.template).slice(0, 1200)
     },
