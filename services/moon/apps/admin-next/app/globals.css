@@ -724,6 +724,29 @@ select {
   text-transform: uppercase;
 }
 
+.admin-discord-ai .admin-task-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+
+.admin-discord-ai label,
+.admin-discord-ai :is(input:not([type="checkbox"]), select, textarea) {
+  min-width: 0;
+}
+
+.admin-discord-ai :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+}
+
+.admin-discord-ai textarea {
+  border: 1px solid var(--admin-border-strong);
+  border-radius: 10px;
+  background: #0d1318;
+  color: var(--admin-text);
+  font: inherit;
+  padding: 9px 10px;
+  resize: vertical;
+}
+
 .admin-action-row {
   display: flex;
   flex-wrap: wrap;
