@@ -250,6 +250,7 @@ test("portal runtime syncs enabled commands and exposes Discord runtime state", 
     ]);
     assert.equal(fakeClient.commandSets[1].guildId, "guild-1");
     assert.deepEqual(fakeClient.commandSets[1].definitions.map((definition) => definition.name), [
+      "help",
       "ding",
       "status",
       "chat",
@@ -317,6 +318,7 @@ test("portal runtime splits reader and admin commands when Appa is enabled", asy
       "ding",
       "discord",
       "downloadall",
+      "help",
       "ingest",
       "request",
       "search",

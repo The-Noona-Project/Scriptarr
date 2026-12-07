@@ -1226,3 +1226,5 @@ Use three-minute rounds, one/two-minute hints and 30–60 minute cooldowns for t
 Deploy Vault's atomic state endpoint before Sage, Portal and Moon, keeping new features disabled until services pass health checks. Legacy rounds, guesses and XP migrate on mutation without clearing history. An expired legacy round closes silently. Accepted Discord message/channel IDs survive restarts. Unknown sends older than Discord’s nonce window require reconciliation, never a blind repost. A published cover that cannot be reconstructed cancels an active round without XP.
 
 Readers can use `/help`, **Test DMs**, and **Retry blocked notifications** after allowing server DMs. Retry only rearms definite blocked sends for the same live follow generation. It does not replay accepted/ambiguous deliveries, create follows, or replay older chapters. **Clear alerts** removes only notification roles, preserving Reader access and individual follows.
+
+Reader `/help` is a guild slash command without a per-command role requirement. Command definitions must be listed in Portal’s registration catalog as well as the runtime command map.

@@ -13,3 +13,5 @@ Artwork bytes stay in a bounded three-round Portal memory cache. Persist the Web
 DM retries preserve subscription account identity, generation, pending chapter snapshot and accepted delivery evidence. Trivia role IDs live under trivia.alertRoleId, never the library-type role map. Public panels carry no per-reader membership. Validate current message and actor ownership before mutations.
 
 Active-round participant receipts enforce choice limits and guess cooldowns independently of capped recent guesses; terminal rounds clear those transient receipts.
+
+When adding reader commands, update both the command map and registration catalog allowlist; test the actual extracted guild definitions.
