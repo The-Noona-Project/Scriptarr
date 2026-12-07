@@ -1230,3 +1230,5 @@ Readers can use `/help`, **Test DMs**, and **Retry blocked notifications** after
 Reader `/help` is a guild slash command without a per-command role requirement. Command definitions must be listed in Portal’s registration catalog as well as the runtime command map.
 
 Trivia leaderboard delivery keeps its period snapshot and accepted message receipt; startup and background reconciliation finish acknowledgement after a restart.
+
+After delayed settings recovery, Portal reconnects once to enable required member events. Explicit Server Members intent denials retain the degraded fallback until the Discord application permissions are corrected.
