@@ -556,26 +556,25 @@ export const buildReleaseChannelPayload = (notification = {}, publicBaseUrl = ""
 export const buildUpdateChannelPayload = (notification = {}, publicBaseUrl = "", brandName = "Scriptarr") => {
   const summary = normalizeString(notification.summary, `Noona found a ${brandName} update.`);
   const compareUrl = normalizeString(notification.compareUrl);
-  const commitCount = toCount(notification.commitCount, normalizeArray(notification.commits).length);
   const components = compareUrl
     ? [{
       type: 1,
       components: [{
         type: 2,
         style: 5,
-        label: "View changes",
+        label: "Technical details",
         url: compareUrl
       }]
     }]
     : [];
   return {
-    content: truncate(`New ${brandName} update is ready.`, 1900),
+    content: "",
     embeds: [{
-      title: `${brandName} update`,
+      title: `What’s new on ${brandName}`,
       description: truncate(summary, 1600),
       color: 0x8b5cf6,
       fields: [],
-      footer: {text: `${commitCount || 1} change${commitCount === 1 ? "" : "s"} included`}
+      footer: {text: "Site news • Noona"}
     }],
     components
   };

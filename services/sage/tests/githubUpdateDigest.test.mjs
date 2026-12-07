@@ -361,7 +361,7 @@ test("GitHub update digest uses the skipped baseline before last posted sha", as
     }),
     serviceJson: async (_baseUrl, path, options) => {
       assert.equal(path, "/api/chat");
-      assert.match(options.body.message, /Base SHA: skipped-sha/);
+      assert.doesNotMatch(options.body.message, /Base SHA:/);
       return {
         ok: true,
         status: 200,
@@ -383,4 +383,11 @@ test("GitHub update digest uses the skipped baseline before last posted sha", as
 
   assert.equal(result.status, "ready");
   assert.equal(vault.read(GITHUB_UPDATE_DIGEST_SETTING_KEY).pending.baseFullSha, "skipped-sha");
+});
+
+test("update summaries recover formatting without inventing reader maintenance tasks",async()=>{
+ const vault=await createVault({[GITHUB_UPDATE_DIGEST_SETTING_KEY]:{lastPostedSha:"base-sha"}});let calls=0;
+ const service=createGithubUpdateDigestService({config:{},vaultClient:vault,fetchImpl:createGithubFetch({commits:[commit("abc123def4567890","Welcome new readers")] }),serviceJson:async(_b,_p,o)=>{calls++;assert.match(o.body.message,/not tasks for readers/);return {ok:true,payload:{reply:calls===1?"Reader access is easier.":"Joining is easier.\nWhat changed:\n- New members receive Reader access after screening."}};}});
+ assert.equal((await service.checkForNewCommits()).status,"ready");assert.equal(calls,2);assert.match(vault.read(GITHUB_UPDATE_DIGEST_SETTING_KEY).pending.summary,/\*\*What changed\*\*/);
+ assert.equal(validateGithubUpdateSummary("Joining is easier.\n**What changed**\n- Reader access follows screening.").ok,true);
 });

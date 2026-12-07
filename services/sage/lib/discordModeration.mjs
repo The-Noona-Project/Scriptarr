@@ -40,7 +40,9 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     }
     const cacheKey = hash(JSON.stringify([p.guildId, p.channelId, p.messageId, p.direction, p.message, (p.images || []).map(i => hash(i.data || "")), p.unsupportedMedia]));
     for (const [key, row] of cache) if (clock() - row.at > 30000) cache.delete(key);
-    if (cache.has(cacheKey)) return cache.get(cacheKey).result;
+    // Edits must recheck durable ownership: an older content version may be cached.
+    const cached = cache.get(cacheKey)?.result;
+    if (cached?.caseId && !(await vault.getJob(cached.caseId))?.result?.supersededBy) return cached;
     if (inFlight >= 12) return {ok: true, decision: {verdict: "review", category: "busy", confidence: 0, reason: "Local checks are busy."}, degraded: true};
     let result; inFlight++;
     try {result = repeatedFlood ? {payload: {decision: {verdict: "block", category: "repeated-flood", confidence: 1, reason: "Six identical messages within ten seconds."}}} : await serviceJson(config.oracleBaseUrl, "/api/moderate", {method: "POST", body: {message: text(p.message).slice(0, 4000),
@@ -49,20 +51,29 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     const decision = d && ["allow", "review", "block"].includes(d.verdict) ? {verdict: d.verdict, category: text(d.category).slice(0, 60),
       confidence: Number.isFinite(Number(d.confidence)) ? Math.max(0, Math.min(1, Number(d.confidence))) : 0, reason: excerpt(d.reason)} : {verdict: "review", category: "unavailable", confidence: 0, reason: "Local checks unavailable."};
     if (decision.verdict === "block" && decision.confidence < 0.98) decision.verdict = "review";
-    if (decision.verdict === "allow") {const result = {ok: true, decision}; cache.set(cacheKey, {at: clock(), result}); while (cache.size > 500) cache.delete(cache.keys().next().value); return result;}
     if (!/^\d{5,25}$/.test(text(p.messageId)) || !/^\d{5,25}$/.test(text(p.user?.discordUserId))) return {ok: true, decision};
     const id = `appa_case_${hash([p.guildId, p.messageId, p.direction || "input"].join(":")).slice(0, 40)}`;
     const job = await serial(id, async () => {
-      const old = await vault.getJob(id); if (old) return old;
-      return vault.upsertJob(id, {jobId: id, kind: "discord-moderation", ownerService: "scriptarr-sage", requestedBy: "scriptarr-portal",
+      const root = await vault.getJob(id), old = (root?.result?.latestCaseId ? await vault.getJob(root.result.latestCaseId) : root) || root;
+      if (old?.payload?.assessmentHash === cacheKey && !old.result.supersededBy) return old;
+      if (!old && decision.verdict === "allow") return null;
+      const revisionId = old ? `appa_case_${hash(old.jobId + ":" + cacheKey).slice(0, 40)}` : id;
+      if (old) {
+        // Fence old approvals before publishing the new assessment; retain delivery evidence.
+        await save(old, {...old.result, supersededBy: revisionId});
+      }
+      const row = await vault.upsertJob(revisionId, {jobId: revisionId, kind: "discord-moderation", ownerService: "scriptarr-sage", requestedBy: "scriptarr-portal",
         status: "running", label: "Appa moderation case", createdAt: now(), updatedAt: now(), payload: {guildId: p.guildId, channelId: p.channelId,
-          messageId: p.messageId, parentChannelId: text(p.parentChannelId), discordUserId: p.user.discordUserId, direction: p.direction === "output" ? "output" : "input", excerpt: excerpt(p.message), expiresAt: new Date(clock() + 30 * 86400000).toISOString()},
-        result: {decision, confirmed: false, actions: {}, reportChannelId: m.reportChannelId, mode: m.mode}});
+          messageId: p.messageId, assessmentHash: cacheKey, parentChannelId: text(p.parentChannelId), discordUserId: p.user.discordUserId, direction: p.direction === "output" ? "output" : "input", excerpt: excerpt(p.message), expiresAt: new Date(clock() + 30 * 86400000).toISOString()},
+        result: {decision, confirmed: false, dismissed: decision.verdict === "allow", actions: decision.verdict === "allow" ? {report: {phase: "skipped", at: now()}} : {}, reportChannelId: m.reportChannelId, mode: m.mode}});
+      if (root) {const anchor = await vault.getJob(id); await save(anchor, {...anchor.result, latestCaseId: revisionId});}
+      return row;
     });
-    const outcome = {ok: true, caseId: id, decision: job.result.decision, mode: m.mode}; cache.set(cacheKey, {at: clock(), result: outcome}); return outcome;
+    const outcome = {ok: true, ...(job ? {caseId: job.jobId} : {}), decision: job?.result.decision || decision, mode: m.mode}; cache.set(cacheKey, {at: clock(), result: outcome}); while (cache.size > 500) cache.delete(cache.keys().next().value); return outcome;
   };
   const confirm = (id, actor, action = "confirm") => serial(id, async () => {
     const settings = await staff(actor); const job = await get(id);
+    if (job.result.supersededBy) throw fail(409, "Message changed; review the current case.");
     if (!["confirm", "dismiss", "undo-strike", "timeout", "untimeout"].includes(action)) throw fail(400, "Unsupported case action.");
     if (Date.parse(job.payload.expiresAt) <= clock()) throw fail(410, "Case expired.");
     const result = {...job.result, actions: {...job.result.actions}, staffActor: actor.discordUserId, reviewedAt: now()};
@@ -79,9 +90,10 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     }
     await save(job, result); return {ok: true};
   });
-  const strikesFor = (rows, job) => rows.filter(r => r.payload?.guildId === job.payload.guildId && r.payload?.discordUserId === job.payload.discordUserId && r.payload?.direction === "input" && r.result?.confirmed && !r.result?.dismissed && Date.parse(r.createdAt) > clock() - 86400000 && (r.createdAt < job.createdAt || r.createdAt === job.createdAt && BigInt(r.payload.messageId) <= BigInt(job.payload.messageId))).length;
+  const strikesFor = (rows, job) => rows.filter(r => r.payload?.guildId === job.payload.guildId && r.payload?.discordUserId === job.payload.discordUserId && r.payload?.direction === "input" && r.result?.confirmed && !r.result?.dismissed && !r.result?.supersededBy && Date.parse(r.createdAt) > clock() - 86400000 && (r.createdAt < job.createdAt || r.createdAt === job.createdAt && BigInt(r.payload.messageId) <= BigInt(job.payload.messageId))).length;
   const plan = id => serial(id, async () => {
     const job = await get(id), settings = await readSettings(), m = settings.appa?.moderation;
+    if (job.result.supersededBy) return {ok: true, actions: []};
     if (m?.enabled && m.mode === "enforce" && job.result.manualTimeout === "untimeout") return {ok: true, job, timeoutMinutes: m.timeoutMinutes, actions: job.result.actions?.untimeout ? [] : ["untimeout"]};
     if (!m?.enabled || m.mode !== "enforce" || job.result.mode !== "enforce" || job.result.dismissed || Date.parse(job.payload.expiresAt) <= clock()) return {ok: true, actions: []};
     let confirmed = job.result.confirmed;
@@ -100,6 +112,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
   });
   const claim = (id, action) => serial(id, async () => {
     const job = await get(id); if (!text(action) || !["remove", "warning-dm", "warning-public", "timeout", "untimeout", "report"].includes(action)) throw fail(400, "Invalid delivery action.");
+    if (job.result.supersededBy) throw fail(409, "Message changed; delivery requires the current case.");
     if (action !== "report") {
       const settings = await readSettings();
       if (settings.appa?.moderation?.mode !== "enforce" || job.payload.direction !== "input" || action !== "untimeout" && (job.result.dismissed || !job.result.confirmed || job.result.mode !== "enforce") || action === "untimeout" && job.result.manualTimeout !== "untimeout") throw fail(409, "Case is not approved for enforcement.");
@@ -122,6 +135,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
         continue;
       }
       const actions = job.result.actions || {};
+      if (job.result.supersededBy) continue;
       const enforce = settings.appa?.moderation?.mode === "enforce" && job.result.mode === "enforce";
       const timeoutPending = enforce && ((job.result.manualTimeout === "untimeout" && !actions.untimeout) || !job.result.dismissed && !actions.timeout && (job.result.manualTimeout === "timeout" || job.result.confirmed && strikesFor(rows, job) >= settings.appa.moderation.strikesBeforeTimeout));
       if (timeoutPending || !actions.report || Object.values(actions).some(r => ["sending", "ambiguous"].includes(r.phase)) || !job.result.dismissed && job.result.mode === "enforce" && job.payload.direction === "input" && (job.result.confirmed || job.result.decision.verdict === "block") && ["remove", "warning-dm", "warning-public"].some(a => !actions[a])) pending.push(job);

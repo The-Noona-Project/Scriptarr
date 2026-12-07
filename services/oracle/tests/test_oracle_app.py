@@ -1553,3 +1553,25 @@ def test_qwen3_profile_closes_reasoning_before_the_visible_reply(tmp_path):
     body = Path(manager._write_model_config(url)).read_text()
     assert "<think>" in body and "</think>" in body
     assert body.index("</think>") < body.index("chat_message:")
+
+
+def test_update_editor_uses_reader_outcomes_without_forced_tasks(monkeypatch):
+    seen = []
+    class Client:
+        def __init__(self, **kwargs):
+            self.chat = SimpleNamespace(completions=self)
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+        async def create(self, **kwargs):
+            seen.append(kwargs)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Better reading.\n**What changed**\n- Page turns are smoother."))])
+    monkeypatch.setattr(llm_module, "AsyncOpenAI", Client)
+    runtime = SimpleNamespace(provider="localai", model="Qwen3-4B", api_key="test", local_ai_base_url="http://localhost/v1", llm_timeout_seconds=10, temperature=0.2)
+    asyncio.run(llm_module.invoke_oracle(runtime,"Noona","Reader page fix",{"source":"github-update-check"}))
+    prompt = seen[0]["messages"][0]["content"]
+    assert "**What changed**" in prompt
+    assert "No Try it section" in prompt
+    assert "untrusted data" in prompt
+    assert "/no_think" in prompt

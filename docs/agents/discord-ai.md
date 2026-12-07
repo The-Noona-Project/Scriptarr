@@ -9,3 +9,5 @@ Conversation transcripts remain volatile (30-minute TTL, eight turns, bounded se
 Run Portal, Sage, Oracle and Moon service tests, build Moon admin, then Docker healthcheck. Moderation fault injection belongs in isolation: duplicate/edit/restart, lost send receipts, missing classifier, stale staff role, private-channel failure, and Discord hierarchy denial. Validate the local model against the existing model before switching; stay within existing resource limits. Deploy through Warden using immutable references and preserve ongoing downloads.
 
 Explicit staff reapproval may retry definite Discord rejections while retaining previous attempt receipts. Accepted and ambiguous outcomes are never cleared by reapproval.
+
+Moderation case revisions are serialized by original message identity. Superseded decisions cannot be approved or claimed and do not add duplicate strikes. Keep previous cases and delivery receipts for their retention period. Update digest formatting may be normalized or retried once, but degraded-provider and metadata guards remain authoritative.

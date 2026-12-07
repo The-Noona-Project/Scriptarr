@@ -86,3 +86,17 @@ test("reader workflow answers never invent following or notification behavior", 
   assert.match(noonaReadingGuideReply("How do I request a title?", "https://pax-kun.com"), /myrequests/);
   assert.equal(noonaReadingGuideReply("hello big sister"), "");
 });
+
+test("edited moderation cases supersede old decisions and fence stale approvals", async () => {
+ const jobs=new Map(),vault={async getJob(id){return jobs.get(id);},async upsertJob(id,row){jobs.set(id,structuredClone(row));return structuredClone(row);},async listJobs(){return [...jobs.values()];}};
+ const settings={guildId:"10000",superuserId:"20000",appa:{moderation:{enabled:true,mode:"enforce",channelIds:["40000"],strikesBeforeTimeout:3,timeoutMinutes:10}}};
+ let verdict="review";const m=createDiscordModeration({vault,config:{},readSettings:async()=>settings,serviceJson:async()=>({payload:{decision:{verdict,confidence:1}}})});
+ const p={guildId:"10000",channelId:"40000",messageId:"70000",message:"initial",user:{discordUserId:"60000"}},actor={guildId:"10000",discordUserId:"20000"};
+ const first=await m.assess(p);await m.confirm(first.caseId,actor,"dismiss");verdict="block";const edited=await m.assess({...p,message:"edited"});
+ assert.notEqual(first.caseId,edited.caseId);assert.equal((await m.plan(edited.caseId)).strikes,1);assert.ok((await m.plan(edited.caseId)).actions.includes("remove"));
+ assert.deepEqual((await m.plan(first.caseId)).actions,[]);await assert.rejects(m.confirm(first.caseId,actor),{status:409});
+ assert.equal((await m.assess({...p,message:"edited"})).caseId,edited.caseId);
+ verdict="allow";const safe=await m.assess({...p,message:"now safe"});assert.deepEqual((await m.plan(edited.caseId)).actions,[]);assert.equal(safe.decision.verdict,"allow");
+ const restarted=createDiscordModeration({vault:{...vault},config:{},readSettings:async()=>settings,serviceJson:async()=>({payload:{decision:{verdict:"block",confidence:1}}})});
+ const again=await restarted.assess({...p,message:"edited again"});assert.equal((await restarted.plan(again.caseId)).strikes,1);assert.ok(jobs.get(first.caseId).result.dismissed);
+});

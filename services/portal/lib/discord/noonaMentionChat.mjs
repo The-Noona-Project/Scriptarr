@@ -105,7 +105,7 @@ export const createNoonaMentionHandler = ({
   if (message.reference?.messageId && !message.author?.bot) {
     try {const referenced = await message.fetchReference?.(); repliesToBot = referenced?.author?.id === botUserId;} catch { /* Missing references do not broaden access. */ }
   }
-  const activeChannel = (noonaChat.activeChannelIds || []).includes(message.channelId);
+  const activeChannel = (noonaChat.activeChannelIds || []).includes(message.channelId) || (noonaChat.activeChannelIds || []).includes(message.channel?.parentId);
   if (!guildId || (message?.author?.bot && !botAuthoredAllowed) || noonaChat.enabled !== true || !hasMention(message, botUserId) && !repliesToBot && !activeChannel) {
     return false;
   }
@@ -117,7 +117,7 @@ export const createNoonaMentionHandler = ({
 
   const allowedChannelIds = normalizeArray(noonaChat.allowedChannelIds).map((entry) => normalizeString(entry)).filter(Boolean);
   const channelId = normalizeString(message?.channelId || message?.channel?.id);
-  const noonaChannelAllowed = !allowedChannelIds.length || allowedChannelIds.includes(channelId);
+  const noonaChannelAllowed = !allowedChannelIds.length || allowedChannelIds.includes(channelId) || allowedChannelIds.includes(message.channel?.parentId);
   const peerChannelAllowed = peerBotMentioned && isPeerMentionAllowed?.({message, guildId, channelId, peerBotUserIds}) === true;
   if (!noonaChannelAllowed && !peerChannelAllowed) {
     return false;
@@ -196,6 +196,7 @@ export const createNoonaMentionHandler = ({
         rawMessage: normalizeString(message?.content),
         guildId,
         channelId,
+        parentChannelId: normalizeString(message.channel?.parentId),
         messageId: normalizeString(message?.id),
         user: buildUserPayload(message?.author, member),
         memoryEnabled: noonaChat.memoryEnabled !== false,

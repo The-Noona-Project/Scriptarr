@@ -385,3 +385,9 @@ test("Noona mention handler queues concurrent requests per bot", async () => {
   assert.equal(second.__calls.edit[0].content, "<@user-1> Thinking...");
   assert.equal(second.__calls.edit[1].content, "<@user-1> second done");
 });
+
+ test("Noona carries thread scope into Sage output screening", async () => {
+ let sent; const message=createMessage({channelId:"thread"});message.channel.parentId="general";
+ const handler=createHandler({settings:{guildId:"guild-1",noonaChat:{enabled:true,allowedChannelIds:["general"]}},sage:{async noonaChat(body){sent=body;return {ok:true,payload:{reply:"Hello"}};}}});
+ assert.equal(await handler(message),true);assert.equal(sent.parentChannelId,"general");assert.equal(sent.channelId,"thread");
+});
