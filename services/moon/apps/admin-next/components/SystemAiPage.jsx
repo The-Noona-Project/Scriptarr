@@ -10,6 +10,7 @@ import {requestJson, useAdminEventStaleness, useAdminJson} from "../lib/api.js";
 import {formatDate, formatDisplayValue, normalizeString} from "../lib/format.js";
 import {AdminActionBanner, AdminDenseTable, AdminStatusBadge} from "./AdminUi.jsx";
 import {useAdminToast} from "./AdminToasts.jsx";
+import {hasOracleSettings, resolveAiSettingsPageState} from "../lib/adminAiState.js";
 
 const normalizeArray = (value) => Array.isArray(value) ? value : [];
 const clampPercent = (value) => Math.min(100, Math.max(0, Number.parseInt(String(value), 10) || 0));
@@ -394,7 +395,7 @@ export const SystemAiPage = ({user}) => {
   });
 
   useEffect(() => {
-    if (!draft && typeof data?.oracle?.enabled === "boolean" && normalizeString(data.oracle.provider)) {
+    if (!draft && hasOracleSettings(data?.oracle)) {
       setDraft({
         enabled: Boolean(data.oracle.enabled),
         provider: normalizeString(data.oracle.provider, "openai"),
@@ -686,7 +687,15 @@ export const SystemAiPage = ({user}) => {
     void refreshAiPage();
   };
 
-  if (loading || !draft) {
+  const settingsPageState = resolveAiSettingsPageState({loading, draft, settings: data?.oracle});
+  if (settingsPageState === "error") {
+    return <section className="admin-panel admin-state-panel">
+      <div className="admin-kicker">System</div><h2>AI settings unavailable</h2>
+      <AdminActionBanner tone="bad">{error || "Moon did not receive saved AI settings. Try loading them again."}</AdminActionBanner>
+      <button className="admin-button solid" type="button" onClick={() => void refresh()}>Retry settings</button>
+    </section>;
+  }
+  if (settingsPageState === "loading") {
     return (
       <section className="admin-panel admin-state-panel">
         <div className="admin-kicker">System</div>
