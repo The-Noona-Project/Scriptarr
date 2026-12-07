@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {EventEmitter} from "node:events";
 import {createPortalRuntime} from "../lib/portalRuntime.mjs";
 
-test("settings recovery enables member events without an operator reconnect or repeated logins", async () => {
+for (const warning of [false, true]) test(`settings recovery enables member events with transient warning=${warning}`, async () => {
   let available = false; const clients = [];
   const runtime = createPortalRuntime({
     config: {publicBaseUrl: "https://reader.example", discordToken: "fixture", discordClientId: "bot", discordDefaults: {onboarding: {}},
@@ -24,6 +24,7 @@ test("settings recovery enables member events without an operator reconnect or r
   });
   try {
     await runtime.start(); assert.equal(runtime.getState().guildMemberEventsEnabled, false);
+    if (warning) {clients[0].emit("shardError", new Error("Transient socket interruption"), 0); assert.match(runtime.getState().warning, /Transient/);}
     available = true;
     const deadline = Date.now() + 3000;
     while (!runtime.getState().guildMemberEventsEnabled && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));

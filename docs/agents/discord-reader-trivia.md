@@ -19,3 +19,5 @@ When adding reader commands, update both the command map and registration catalo
 Sage freezes leaderboard rows in the delivery journal. Portal reconciles pending leaderboard phases alongside round cards and acknowledges accepted messages without resending.
 
 Settings recovery must upgrade a connected gateway that never requested GuildMembers. Preserve explicit privileged-intent denial fallback without a reconnect loop.
+
+Track privileged-intent denial separately from generic gateway warnings. Welcome-only member updates require a verified pending → accepted transition, so ordinary existing-member updates cannot backfill welcomes.

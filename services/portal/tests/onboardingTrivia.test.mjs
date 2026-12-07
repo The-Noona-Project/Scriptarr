@@ -15,7 +15,7 @@ const joinFixture = () => {
     roles: {fetch: async () => ({id: "readers", position: 4, managed: false})}, channels: {fetch: async () => channel}};
   const member = {guild, joinedAt: new Date("2026-12-02T00:00:00Z"), pending: false, user: {id: "10001", username: "Reader"}, roles: {cache: roles, add: async id => {adds++; if (failRole) throw Object.assign(new Error("permission"), {code: 50013}); roles.add(id);}}};
   const channel = {id: "welcome", messages: {fetch: async () => messages}, send: async payload => {sends++; assert.equal(payload.enforceNonce, true); assert.ok(payload.nonce.length <= 25); const m = {id: "50001", nonce: payload.nonce, author: {id: "bot"}}; messages.set(m.id, m); return m;}};
-  const sage = {onboarding: async body => {const key = body.discordUserId + body.joinedAt; const previous = receipts.get(key) || {key, roleId: "readers"};
+  const sage = {onboarding: async body => {const key = body.discordUserId + body.joinedAt; const previous = receipts.get(key) || (settings.onboarding.autoReaderRoleEnabled ? {key, roleId: "readers"} : {key, roleId: "", roleRequired: false, roleHandled: true});
     if (body.patch?.messageId && failAck) {failAck = false; return {ok: false};}
     const next = {...previous, ...body.patch}; receipts.set(key, next); return ok(next);}};
   const runtime = createOnboardingRuntime({sage, discord: {client: {user: {id: "bot"}}}, getSettings: () => settings, publicBaseUrl: "https://reader.example"});
@@ -86,4 +86,13 @@ test("trivia transforms preserve proportions, bound dimensions and remove identi
   assert.equal(full.width, 400); assert.equal(full.height, 600); assert.equal(full.exif, undefined);
   for (const clue of art.clues) {const metadata = await sharp(clue).metadata(); assert.equal(metadata.width, 240); assert.equal(metadata.height, 360); assert.equal(metadata.exif, undefined);}
   await assert.rejects(createTriviaArtwork({getTriviaArtwork: async () => ({buffer})})({id: "changed", artwork: {hash: "wrong", recipe: art.recipe}}), /cannot be restored/);
+});
+
+
+test("welcome-only screening completion greets once without granting roles or welcoming ordinary updates", async () => {
+  const f = joinFixture(); f.settings.onboarding.autoReaderRoleEnabled = false;
+  await f.runtime.member({...f.member, pending: true});
+  await f.runtime.member(f.member, true); assert.deepEqual(f.counts(), {adds: 0, sends: 0});
+  await f.runtime.member(f.member, true, true); await f.runtime.member(f.member, true, true);
+  assert.deepEqual(f.counts(), {adds: 0, sends: 1});
 });

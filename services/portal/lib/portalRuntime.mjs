@@ -329,6 +329,7 @@ export const createPortalRuntime = ({
   let appaDiscord = null;
   let followNotifier = null;
   let onboardingRuntime;
+  let guildMemberIntentDenied = false;
   let triviaRuntime = null;
   const noonaAiQueue = createAiResponseQueue();
   const appaAiQueue = createAiResponseQueue();
@@ -1136,7 +1137,7 @@ export const createPortalRuntime = ({
       const hasSplit = Boolean(state.splitEnabled && appaDiscord && state.appa?.connected);
       const needsMemberEvents = !settingsError
         && Boolean(settings.onboarding.channelId || settings.onboarding.autoReaderRoleEnabled)
-        && !state.guildMemberEventsEnabled && !state.warning;
+        && !state.guildMemberEventsEnabled && !guildMemberIntentDenied;
       if (wantsSplit !== hasSplit || needsMemberEvents) {
         logger?.info?.("Portal Discord capabilities changed; restarting clients.", {
           wantsSplit,
@@ -1269,7 +1270,7 @@ export const createPortalRuntime = ({
         });
       },
       guildMemberAddHandler: enableGuildMemberEvents ? member => onboardingRuntime?.member(member) : null,
-      guildMemberUpdateHandler: enableGuildMemberEvents ? member => onboardingRuntime?.member(member, true) : null,
+      guildMemberUpdateHandler: enableGuildMemberEvents ? (member, screeningCompleted) => onboardingRuntime?.member(member, true, screeningCompleted) : null,
       enableGuildMemberEvents,
       botIdentity: splitEnabled ? noonaBotIdentity : legacyBotIdentity,
       avatarMode: config.discordAvatarMode,
@@ -1363,6 +1364,7 @@ export const createPortalRuntime = ({
   };
 
   const startInternal = async (generation) => {
+    guildMemberIntentDenied = false;
     if (state.connected && discord) {
       return state;
     }
@@ -1527,6 +1529,7 @@ export const createPortalRuntime = ({
         await cleanupRuntimePieces();
 
         if (attempt.enableGuildMemberEvents && isGuildMemberIntentFailure(error)) {
+          guildMemberIntentDenied = true;
           logger?.warn?.("Portal Discord runtime could not enable guild member events. Retrying in minimal Discord mode.", {
             error
           });

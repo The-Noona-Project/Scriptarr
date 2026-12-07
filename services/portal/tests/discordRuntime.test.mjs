@@ -1595,6 +1595,9 @@ test("portal runtime falls back to minimal intents when guild member intent is d
     assert.equal(state.capabilities.commandSync.status, "available");
     assert.equal(state.capabilities.onboarding.status, "degraded");
     assert.match(state.capabilities.onboarding.detail, /Server Members intent/i);
+    createdClients[1].emit("shardError", new Error("Unrelated socket warning"), 0);
+    await runtime.refreshSettings();
+    assert.equal(createdClients.length, 2, "Explicit intent denial must not trigger repeated reconnects");
   } finally {
     await runtime.stop();
   }
