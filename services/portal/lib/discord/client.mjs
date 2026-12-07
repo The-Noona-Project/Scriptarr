@@ -324,8 +324,8 @@ export const createDiscordClient = async ({
     });
   }
 
-  if (typeof guildMemberUpdateHandler === "function") client.on("guildMemberUpdate", (_old, member) => {
-    Promise.resolve(guildMemberUpdateHandler(member)).catch(error => logger?.warn?.("Onboarding member update failed.", {error}));
+  if (typeof guildMemberUpdateHandler === "function") client.on("guildMemberUpdate", (old, member) => {
+    Promise.resolve(guildMemberUpdateHandler(member, old?.pending === true && member?.pending === false)).catch(error => logger?.warn?.("Onboarding member update failed.", {error}));
   });
 
   const registerCommands = async () => {

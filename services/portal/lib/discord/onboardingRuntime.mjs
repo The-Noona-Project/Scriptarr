@@ -9,13 +9,13 @@ const checked = result => {if (!result?.ok) throw new Error("Onboarding receipt 
  */
 export const createOnboardingRuntime = ({discord, sage, getSettings, publicBaseUrl, getBrandName, logger}) => {
   const gates = new Map(); let timer, stopped = false, scanning;
-  const processMember = async (member, isUpdate = false) => {
+  const processMember = async (member, isUpdate = false, screeningCompleted = false) => {
     const settings = getSettings(), onboarding = settings.onboarding || {};
     const joinedAt = member?.joinedAt?.toISOString?.() || (member?.joinedTimestamp ? new Date(member.joinedTimestamp).toISOString() : "");
     if (member?.user?.bot || member?.guild?.id !== settings.guildId || !joinedAt || member.pending || stopped) return;
     if (onboarding.autoReaderRoleEnabled) {
       if (!onboarding.readerRoleEnabledAt || Date.parse(joinedAt) < Date.parse(onboarding.readerRoleEnabledAt)) return;
-    } else if (isUpdate || !onboarding.channelId) return;
+    } else if (isUpdate && !screeningCompleted || !onboarding.channelId) return;
     const body = {guildId: settings.guildId, discordUserId: member.user.id, joinedAt, bot: false};
     const save = async patch => checked(await sage.onboarding({...body, patch}));
     let receipt = await save({});
@@ -54,9 +54,9 @@ export const createOnboardingRuntime = ({discord, sage, getSettings, publicBaseU
     }
     await save({messageId: message.id, channelId: channel.id});
   };
-  const member = (value, isUpdate = false) => {
+  const member = (value, isUpdate = false, screeningCompleted = false) => {
     const key = value?.user?.id || "unknown";
-    const next = (gates.get(key) || Promise.resolve()).catch(() => {}).then(() => processMember(value, isUpdate));
+    const next = (gates.get(key) || Promise.resolve()).catch(() => {}).then(() => processMember(value, isUpdate, screeningCompleted));
     gates.set(key, next); void next.finally(() => {if (gates.get(key) === next) gates.delete(key);}).catch(() => {}); return next;
   };
   const reconcile = () => {

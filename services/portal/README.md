@@ -231,3 +231,5 @@ Reader `/help` is registered in the configured guild and requires no notificatio
 Pending leaderboard delivery resumes after restart without reposting an accepted message.
 
 If Discord settings arrive after startup, Noona reconnects to enable required member events automatically. A rejected privileged intent remains visible as an onboarding diagnostic.
+
+Welcome-only onboarding also waits for membership screening; it does not grant Reader access when automatic roles are disabled. Transient gateway warnings do not block recovery of member events.
