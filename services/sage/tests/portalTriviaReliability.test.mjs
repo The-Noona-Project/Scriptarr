@@ -75,3 +75,20 @@ test("public trivia excludes mature tags, adult boolean flags and 18+ labels", a
   const started = await service.startRound({force: true}); assert.equal(started.ok, true);
   assert.equal((await service.getAdminState({includeActiveAnswer: true})).activeRound.answer, "Safe Story");
 });
+
+
+test("leaderboard outbox preserves period rows and receipts independently of capped acknowledgement history", async () => {
+  const {vault, service} = await fixture();
+  await vault.setSetting("portal.trivia.state", {scoreEvents: [1, 2, 3].map(id => ({id: String(id), discordUserId: "legacy", xp: 16, streak: 1, createdAt: "2026-05-07T00:00:00Z"})),
+    deliveries: Object.fromEntries(Array.from({length: 600}, (_, id) => ["old" + id, {kind: "leaderboard", acknowledged: true, messageId: String(id)}]))});
+  const key = "scheduled:all:fixture", claimed = await service.delivery(key, {kind: "leaderboard", windowName: "all", channelId: "12345"});
+  assert.equal(claimed.leaderboard.rows[0].xp, 48);
+  await assert.rejects(service.delivery(key, {acknowledged: true}), /accepted leaderboard/);
+  const started = await service.startRound({force: true});
+  const answer = (await service.getAdminState({includeActiveAnswer: true})).activeRound.answer;
+  await service.recordGuess({roundId: started.round.id, discordUserId: "new", content: answer, messageId: "win"});
+  const pending = (await service.getState()).leaderboardDeliveries; assert.equal(pending.length, 1); assert.equal(pending[0].leaderboard.rows[0].xp, 48);
+  await service.delivery(key, {messageId: "45678"}); await service.acknowledgeLeaderboard(key); await service.delivery(key, {acknowledged: true});
+  assert.equal((await service.getState()).leaderboardDeliveries.length, 0);
+  assert.equal(Object.keys((await vault.getSetting("portal.trivia.state")).value.deliveries).length, 601);
+});

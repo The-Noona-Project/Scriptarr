@@ -560,6 +560,8 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
         activeRound: roundPublicPayload(activeRoundFromState(state)),
         nextRoundAfter: state.nextRoundAfter,
         leaderboard: buildLeaderboard(state, "daily"),
+        leaderboardDeliveries: Object.entries(state.deliveries).filter(([, value]) => value.kind === "leaderboard" && !value.acknowledged)
+          .slice(0, 50).map(([key, value]) => ({...value, key})),
         rounds: state.rounds.map(roundPublicPayload).reverse().slice(0, 20)
       };
     },
@@ -839,7 +841,12 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
     },
     async delivery(key, patch = {}) {
       const state = await readState(vaultClient), current = state.deliveries[key] || {};
-      const next = {...current, ...patch};
+      const next = {...current, ...patch,
+        attemptedAt: current.attemptedAt || patch.attemptedAt || "",
+        acknowledged: current.acknowledged || patch.acknowledged === true};
+      if (next.kind === "leaderboard") next.leaderboard = current.leaderboard || buildLeaderboard(state, next.windowName);
+      if (current.payload) next.payload = current.payload;
+      if (patch.acknowledged && !next.messageId) throw Object.assign(new Error("Record the accepted leaderboard message first."), {status: 409});
       if (current.messageId && patch.messageId && current.messageId !== patch.messageId) throw new Error("Delivery receipt conflict.");
       await writeState(vaultClient, {...state, deliveries: {...state.deliveries, [key]: next}});
       return next;

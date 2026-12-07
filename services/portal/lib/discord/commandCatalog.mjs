@@ -3,6 +3,7 @@
  */
 
 export const portalCommandCatalog = Object.freeze([
+  {name: "help", label: "/help", description: "Reading, follows, notification roles and DM help.", scope: "Guild slash command", mode: "slash", roleManaged: false, registrationScope: "guild", splitOwner: "noona"},
   {name: "ding", label: "/ding", description: "Quick bot health reply.", scope: "Guild slash command", mode: "slash", roleManaged: true, registrationScope: "guild", splitOwner: "appa"},
   {name: "status", label: "/status", description: "Read-only Scriptarr runtime summary.", scope: "Guild slash command", mode: "slash", roleManaged: true, registrationScope: "guild", splitOwner: "appa"},
   {name: "chat", label: "/chat", description: "Legacy single-bot Noona chat. User access is managed in Scriptarr Users.", scope: "Guild slash command", mode: "slash", roleManaged: false, registrationScope: "guild", splitOwner: "legacy"},
