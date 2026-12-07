@@ -49,6 +49,7 @@ export const createInteractionHandler = ({
     return;
   }
 
+  if (interaction.guild?.members?.fetch && interaction.user?.id) interaction.member = await interaction.guild.members.fetch({user: interaction.user.id, force: true});
   const access = roleManager.checkAccess(interaction, commandName, command);
   if (!access.allowed) {
     await respondWithError(interaction, access.message);

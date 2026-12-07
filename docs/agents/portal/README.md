@@ -162,3 +162,6 @@ prompt, reset a handled decision or send another notification.
 ### Network recovery notifications
 
 Automatic downloadall network waits and recovery events use the existing durable message/nonce/ack phases with `requiresApproval: false`. Do not register prompts, expose Continue copy, or add decision reactions for those notices. Cancellation remains available through the existing slash command.
+
+
+See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, moderation and delivery invariants.

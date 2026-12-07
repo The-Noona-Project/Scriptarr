@@ -73,7 +73,7 @@ const resolveUserId = (interaction) =>
  * @param {{getSettings: () => {guildId?: string, superuserId?: string, commands?: Record<string, {enabled?: boolean, roleId?: string}>}}} options
  * @returns {{checkAccess: (interaction: any, commandName: string, command?: any) => {allowed: boolean, message?: string, reason?: string}}}
  */
-export const createRoleManager = ({getSettings, getCommandSettings}) => ({
+export const createRoleManager = ({getSettings, getCommandSettings, staffOnly = false}) => ({
   checkAccess(interaction, commandName, command = {}) {
     const settings = typeof getSettings === "function" ? (getSettings() || {}) : {};
     const commandSettings = typeof getCommandSettings === "function"
@@ -124,8 +124,15 @@ export const createRoleManager = ({getSettings, getCommandSettings}) => ({
       };
     }
 
+    if (staffOnly && resolveUserId(interaction) !== settings.superuserId && !(settings.appa?.adminRoleIds || []).some(id => memberHasRole(interaction.member, id))) return {allowed: false, reason: "role", message: "Appa is restricted to Pax-Kun staff."};
+    const staffCommands = ["ding", "status", "discord", "ingest"];
+    const staffRoleIds = settings.appa?.adminRoleIds || [];
+    if (staffRoleIds.length && staffCommands.includes(commandName)) {
+      const allowed = resolveUserId(interaction) === settings.superuserId || staffRoleIds.some(id => memberHasRole(interaction.member, id));
+      return allowed ? {allowed: true} : {allowed: false, reason: "role", message: "Appa is restricted to Pax-Kun staff."};
+    }
     const triviaAction = commandName === "trivia" ? interaction.options?.getSubcommand?.(false) : "";
-    if (["start", "stop"].includes(triviaAction) && resolveUserId(interaction) !== settings.superuserId
+    if (["start", "stop"].includes(triviaAction) && !staffRoleIds.some(id => memberHasRole(interaction.member, id)) && resolveUserId(interaction) !== settings.superuserId
       && (!settings.trivia?.adminRoleId || !memberHasRole(interaction.member, settings.trivia.adminRoleId))) {
       return {allowed: false, reason: "role", message: "Only the owner or trivia administrators can start or stop rounds."};
     }

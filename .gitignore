@@ -40,3 +40,6 @@ services/raven/.gradle/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Private operator credentials
+/creds.json

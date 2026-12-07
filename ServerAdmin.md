@@ -1234,3 +1234,22 @@ Trivia leaderboard delivery keeps its period snapshot and accepted message recei
 After delayed settings recovery, Portal reconnects once to enable required member events. Explicit Server Members intent denials retain the degraded fallback until the Discord application permissions are corrected.
 
 Screening-completion events can finish welcome-only onboarding while automatic Reader roles are off. Unrelated gateway warnings do not suppress the required member-event upgrade; explicit intent denials remain separately fenced.
+
+
+## Noona and Appa AI operations
+
+Configure `portal.discord.noonaChat.activeChannelIds` and `readerRoleIds` under `/admin/discord`. Other allowed channels require a mention or direct reply. Temporary conversation context expires after 30 minutes, is isolated by guild/channel/participant, and is never written to the database. Explicit personal notes remain inspectable and forgettable. Reading preferences are derived through Sage from the requesting account only, with an opt-out; public recommendations hide private history.
+
+Appa needs `SCRIPTARR_APPA_DISCORD_TOKEN` and `SCRIPTARR_APPA_DISCORD_CLIENT_ID` in the private deployment configuration. Never put these in Git or chat. Enable Message Content intent for both applications. Give Appa access to configured channels plus Manage Messages and Moderate Members, with a suitable role position. Use exact staff role IDs; owner-only commands remain owner-only. Staff membership is rechecked for commands and case controls. Discord can prevent timeouts because of member hierarchy or administrator status; these failures remain visible to staff.
+
+Moderation settings live under `portal.discord.appa`: `adminRoleIds`, and `moderation` with `enabled`, `mode` (`observe` or `enforce`), `channelIds`, `reportChannelId`, `strikesBeforeTimeout` (default 3), and `timeoutMinutes` (default 10). Channel selection includes threads. Keep the report channel private from Everyone and Reader roles. Start in observe mode, validate harmless banter, explicit-content detection and false positives, then enable enforcement. Observe-mode cases never become automatic punishments later. Review unknown media manually; failed checks never create strikes.
+
+Oracle handles local text assessment and a CPU image classifier alongside its existing GPU chat runtime. Install image weights separately in `/models/moderation/image` from `Falconsai/nsfw_image_detection`, pin the model revision, and use safetensors with offline loading. `/api/moderation/status` reports readiness; requests never download models. Images and sampled GIF frames are bounded; videos and unscannable media require review. Public image attachments may briefly appear before message-event moderation removes a confirmed violation.
+
+Sage owns durable moderation cases, decisions, strikes, and delivery receipts. Evidence is redacted and scrubbed after 30 days during reconciliation; strike eligibility lasts 24 hours. Unknown Discord send outcomes remain blocked for reconciliation instead of being blindly resent. Warnings cannot be used to hold an administrative conversation with Appa. Keep existing download, ingest, resource and TLS settings when publishing affected images through Warden.
+
+Repeated-message protection flags six identical messages of at least eight characters within ten seconds. Distinct message IDs are required; edits and duplicate gateway events do not add strikes. Recent moderation context stays in memory for at most one minute.
+
+Sage runs evidence-retention cleanup every five minutes independently of Appa gateway connectivity. Noona posts factual corrections in the original reader thread; Appa reports those corrections privately to staff.
+
+Announcement updates describe reader benefits without maintenance instructions or a forced “Try it” section. Technical commit links are labeled separately. Malformed AI formatting gets one bounded retry; unavailable or degraded summaries remain pending for the next update check. Edited moderation messages receive a new case revision, preserving old evidence and rejecting stale staff controls.

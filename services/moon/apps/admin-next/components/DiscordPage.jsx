@@ -4,6 +4,7 @@
  * @file Dedicated Discord settings page for Moon admin.
  */
 
+import DiscordAiControls from "./DiscordAiControls.jsx";
 import {useEffect, useMemo, useState} from "react";
 import {hasAdminGrant} from "../lib/access.js";
 import {requestJson, useAdminEventStaleness, useAdminJson} from "../lib/api.js";
@@ -383,12 +384,14 @@ export const DiscordPage = ({user}) => {
           </div>
         </article>
 
+        <DiscordAiControls draft={draft} setNoonaChat={setNoonaChat} setAppa={setAppa} canWrite={canWrite}
+          cases={data?.moderationCases || []} decide={(caseId, action) => runAction("Update Appa case", "/api/moon/v3/admin/discord/ai/cases/action", {method: "POST", json: {caseId, action}})} />
         <article className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Noona Chat</div>
               <h2>Mention replies</h2>
-              <p className="admin-muted">Public replies use Sage-curated memory and conservative admin proposals. User access is managed in <a href="/admin/users">Users</a> with Member-AI or another Noona Chat group.</p>
+              <p className="admin-muted">Public replies use temporary conversation context and local AI. Configured Reader roles can chat; additional access is managed in <a href="/admin/users">Users</a> with Member-AI or another Noona Chat group.</p>
             </div>
             <AdminStatusBadge tone={draft.noonaChat.enabled ? "good" : "queued"}>
               {draft.noonaChat.enabled ? "enabled" : "disabled"}

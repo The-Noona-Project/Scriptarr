@@ -624,7 +624,7 @@ test("portal notifier delivers follow, approval, denial, and completion DMs once
   assert.ok(sent.some((entry) => entry.payload?.content.includes("moved it back into staff review")));
   assert.ok(sent.some((entry) => entry.payload?.content.includes("expired after 90 days")));
   assert.ok(sent.some((entry) => entry.payload?.content.includes("LocalAI startup completed")));
-  assert.ok(sent.some((entry) => entry.channelId === "updates-channel" && entry.payload?.content.includes("New Scriptarr update is ready.")));
+  assert.ok(sent.some((entry) => entry.channelId === "updates-channel" && entry.payload?.embeds?.[0]?.title === "What’s new on Scriptarr"));
   assert.ok(sent.some((entry) => entry.payload?.content.includes("https://pax-kun.com/myrequests")));
   assert.ok(sent.some((entry) => entry.payload?.embeds?.[0]?.image?.url === "https://images.example/solo.jpg"));
   assert.deepEqual(acknowledged.sort(), [
@@ -705,13 +705,13 @@ test("update channel payload keeps Noona summary clean and traceability behind b
     }]
   }, "https://pax-kun.com", "Scriptarr");
 
-  assert.match(payload.content, /New Scriptarr update is ready/);
+  assert.equal(payload.content, "");
   assert.doesNotMatch(payload.content, /pages are ready before you turn them/);
-  assert.equal(payload.embeds[0].title, "Scriptarr update");
+  assert.equal(payload.embeds[0].title, "What’s new on Scriptarr");
   assert.equal(payload.embeds[0].description, "Noona tuned the reader so pages are ready before you turn them.");
   assert.deepEqual(payload.embeds[0].fields, []);
-  assert.equal(payload.embeds[0].footer.text, "2 changes included");
-  assert.equal(payload.components[0].components[0].label, "View changes");
+  assert.equal(payload.embeds[0].footer.text, "Site news • Noona");
+  assert.equal(payload.components[0].components[0].label, "Technical details");
   assert.equal(payload.embeds[0].fields.some((field) => field.name === "Recent commits"), false);
   assert.equal(payload.embeds[0].fields.some((field) => field.name === "Included commits"), false);
   assert.doesNotMatch(JSON.stringify(payload), /abc123def456/);

@@ -45,3 +45,10 @@ services/raven/build
 
 docker-test-data
 test-stacks
+
+# Local Python runtimes, private configuration and user attachments never belong in images.
+**/.venv
+**/__pycache__
+**/creds.json
+.codex-attachments
+.codex-remote-attachments

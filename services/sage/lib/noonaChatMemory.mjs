@@ -4,6 +4,31 @@
 
 export const NOONA_CHAT_MEMORY_KEY = "portal.noonaChat.memory";
 
+/** Recognize privacy controls that must remain available without AI generation.
+ * @param {string} message Reader command.
+ * @returns {boolean} Whether the command is an exact, deterministic privacy operation.
+ */
+export const isNoonaPrivacyCommand = message => /^(?:forget me|forget that|forget (?:this|our) conversation|what do you remember about me|(?:turn off|disable|stop|turn on|enable) personali[sz](?:ation|ed recommendations))[.!?]?$/i.test(String(message || "").trim());
+
+const memoryLocks = new WeakMap();
+const serialMemory = (vault, work) => {
+  const next = (memoryLocks.get(vault) || Promise.resolve()).catch(() => {}).then(work);
+  memoryLocks.set(vault, next);
+  void next.finally(() => {if (memoryLocks.get(vault) === next) memoryLocks.delete(vault);}).catch(() => {});
+  return next;
+};
+
+/** Serialize saved-note updates so concurrent users cannot overwrite one another.
+ * @param {object} vault Vault client.
+ * @param {object} input Verified actor and note command.
+ * @returns {Promise<object>} Updated memory and command result.
+ */
+export const mutateNoonaChatMemory = (vault, input) => serialMemory(vault, async () => {
+  const result = applyNoonaMemoryCommand(await readNoonaChatMemory(vault), input);
+  if (result.changed) await writeNoonaChatMemory(vault, result.memory);
+  return result;
+});
+
 const MAX_USER_FACTS = 12;
 const MAX_SERVER_FACTS = 24;
 
@@ -310,7 +335,7 @@ export const buildNoonaMemoryAdminPayload = async (vaultClient) => {
  * @param {{scope?: string, discordUserId?: string}} options
  * @returns {Promise<ReturnType<typeof normalizeNoonaChatMemory>>}
  */
-export const clearNoonaMemory = async (vaultClient, {scope = "all", discordUserId = ""} = {}) => {
+export const clearNoonaMemory = async (vaultClient, {scope = "all", discordUserId = ""} = {}) => serialMemory(vaultClient, async () => {
   const memory = await readNoonaChatMemory(vaultClient);
   const normalizedScope = normalizeString(scope, "all").toLowerCase();
   let next = memory;
@@ -325,7 +350,7 @@ export const clearNoonaMemory = async (vaultClient, {scope = "all", discordUserI
   }
   await writeNoonaChatMemory(vaultClient, next);
   return readNoonaChatMemory(vaultClient);
-};
+});
 
 export default {
   NOONA_CHAT_MEMORY_KEY,

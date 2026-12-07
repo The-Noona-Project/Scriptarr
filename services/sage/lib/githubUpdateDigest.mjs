@@ -69,7 +69,7 @@ export const validateGithubUpdateSummary = (summary, payload = {}) => {
   if (!normalized || payload?.degraded === true || payload?.disabled === true) {
     return {ok: false, reason: payload?.degraded === true || payload?.disabled === true ? "degraded-provider" : "missing-sections"};
   }
-  if (!hasSummarySection(normalized, "What changed") || !hasSummarySection(normalized, "Try it")) {
+  if (!hasSummarySection(normalized, "What changed")) {
     return {ok: false, reason: "missing-sections"};
   }
   if (FALLBACK_SUMMARY_PATTERNS.some((pattern) => pattern.test(normalized))) {
@@ -231,7 +231,8 @@ const fetchCommitsSince = async ({fetchImpl, token, branch, baselineSha}) => {
     token,
     path: `/repos/${encodeURIComponent(GITHUB_UPDATE_REPOSITORY.owner)}/${encodeURIComponent(GITHUB_UPDATE_REPOSITORY.repo)}/compare/${encodeURIComponent(baselineSha)}...${encodeURIComponent(branch)}`
   });
-  const commits = normalizeArray(compare.commits).slice(-MAX_COMMITS_PER_DIGEST).map(toCommitDigestRow);
+  const meaningful = normalizeArray(compare.commits).filter(entry => !/^Merge (?:pull request|branch)\b/i.test(normalizeString(entry.commit?.message)));
+  const commits = (meaningful.length ? meaningful : normalizeArray(compare.commits)).slice(-MAX_COMMITS_PER_DIGEST).map(toCommitDigestRow);
   return {
     commits,
     aheadBy: Number.parseInt(String(compare.ahead_by || commits.length), 10) || commits.length,
@@ -250,28 +251,27 @@ const simplifyCommitTitleForPrompt = (title) =>
 const buildOracleMessage = ({branch, baseSha, compareUrl, commits, truncated}) => [
   "Write only the Discord embed description for a public Scriptarr update post from Noona.",
   "Voice: warm, specific, lightly playful, and practical. No support-ticket closer. No LONG LIVE NOONA sign-off.",
-  "Hard format: one friendly sentence, then exactly two sections: **What changed** with 2-3 bullets, and **Try it** with 1-2 bullets.",
+  "Hard format: one short friendly sentence, then **What changed** with 2-3 short bullets. Stay under 130 words.",
+  "Describe benefits in completed sentences: 'New members receive Reader access after screening', not 'Recover member event subscriptions'.",
+  "Do not include a Try it section or tell readers to configure, verify, migrate, clear, or repair anything. These are updates, not tasks for readers.",
   "Do not add a headline, title, emoji, greeting, or celebration line before the friendly sentence.",
   "Use reader/admin outcomes, not implementation chores. If a commit is only docs or plumbing, say the docs/admin area got clearer instead of inventing setup steps.",
   "Avoid internal service codenames such as Moon, Raven, Sage, Vault, Portal, Warden, Oracle, or LocalAI; translate them into site, library, reader, Discord, update, AI, or admin settings outcomes.",
   "Do not include raw SHAs, authors, dates, compare links, repository names, numbered commit rows, markdown code fences, character counts, or 'ask me anything' lines.",
   "Do not turn a commit title into a how-to guide unless the title explicitly says a user-facing workflow changed.",
   "Portal renders traceability and links separately, so your output must be only the polished summary body.",
-  `Repository: ${GITHUB_UPDATE_REPOSITORY.owner}/${GITHUB_UPDATE_REPOSITORY.repo}`,
-  `Branch: ${branch}`,
-  `Base SHA: ${shortSha(baseSha)}`,
-  `Compare: ${compareUrl}`,
   truncated ? `Note: this digest includes the newest ${MAX_COMMITS_PER_DIGEST} commits from a larger range.` : "",
   "Reader/admin-facing change hints:",
   ...commits.map((commit) => `- ${simplifyCommitTitleForPrompt(commit.title)}`)
 ].filter(Boolean).join("\n");
 
 const requestOracleSummary = async ({config, serviceJson, branch, baseSha, compareUrl, commits, truncated}) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
   const result = await serviceJson(config.oracleBaseUrl, "/api/chat", {
     method: "POST",
       timeoutMs: 240000,
     body: {
-      message: buildOracleMessage({branch, baseSha, compareUrl, commits, truncated}),
+      message: buildOracleMessage({branch, baseSha, compareUrl, commits, truncated}) + (attempt ? "\nRequired layout (replace placeholders with supported facts):\nA short sentence.\n**What changed**\n- First reader benefit.\n- Second reader benefit." : ""),
       context: {
         source: "github-update-check",
         personaStyle: "Noona is warm, playful, specific, and clear. For update summaries, she translates commit titles into useful reader/admin outcomes and never repeats raw commit metadata or support-ticket closers.",
@@ -281,15 +281,18 @@ const requestOracleSummary = async ({config, serviceJson, branch, baseSha, compa
       }
     }
   });
-  const reply = normalizeString(result?.payload?.reply || result?.payload?.text || result?.payload?.summary);
+  const reply = normalizeString(result?.payload?.reply || result?.payload?.text || result?.payload?.summary)
+    .replace(/^\s*(?:#{1,4}\s*)?What changed\s*:?\s*$/gim, "**What changed**");
   if (!result?.ok) {
     throw new Error(normalizeString(result?.payload?.error, "Oracle did not return an update summary."));
   }
   const validation = validateGithubUpdateSummary(reply, normalizeObject(result?.payload, {}) || {});
   if (!validation.ok) {
+    if (attempt === 0 && validation.reason === "missing-sections") continue;
     throw new Error(`Oracle update summary rejected: ${validation.reason}.`);
   }
   return reply.slice(0, 1800);
+  }
 };
 
 const toPendingDigest = ({

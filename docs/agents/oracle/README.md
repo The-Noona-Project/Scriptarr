@@ -48,3 +48,6 @@
   broader stack unhealthy.
 - `/api/assist` must degrade to empty advisory output when Oracle is disabled, slow, or unhealthy. Do not let assist
   failures block Portal notifications, trivia rounds, or admin pages.
+
+
+See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, moderation and delivery invariants.

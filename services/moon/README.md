@@ -286,3 +286,10 @@ Oversized upstream readiness responses are stopped during streaming, keeping mon
 ## Discord administration
 
 Use **/admin/discord** to select the welcome channel and automatic Reader role, inspect its activation cutoff, choose trivia modes and assign trivia alert/administrator roles. Enabling automatic access applies to future human joins after screening. Notification-role preferences, individual title follows, and saved titles remain separate reader controls.
+
+
+### Noona conversation and Appa moderation
+
+Noona can chat in configured conversation channels, answer direct mentions or replies, and recommend reader-ready titles. Reader roles are configured in Discord settings. Recommendations use your own reading interests; public cards never include your reading history. Ask Noona to disable personalization, view remembered notes, or forget them.
+
+Appa is the staff assistant and moderation bot. Configure staff roles, monitored channels, and a private report channel in **Admin → Discord**. Start with **Report only**, review cases, then enable enforcement. Confirmed violations receive a private warning and a brief public notice; three strikes within 24 hours produce a ten-minute timeout by default. Uncertain assessments require moderator review. All checks run locally; unsupported media is reported for review.

@@ -2,16 +2,19 @@
  * @file Sage-owned public Noona chat orchestration for Portal mentions.
  */
 
+import {isNoonaChatAllowed} from "./noonaChatAccess.mjs";
+import {noonaReadingGuideReply} from "./noonaReadingGuide.mjs";
+import {createNoonaConversation} from "./noonaConversation.mjs";
+import {isRecommendationPrompt, recommendNoonaTitles, setNoonaPersonalization} from "./noonaRecommendations.mjs";
 import {proposeAiAction} from "./aiTools.mjs";
 import {
   GITHUB_UPDATE_DIGEST_SETTING_KEY,
   normalizeGithubUpdateDigestState
 } from "./githubUpdateDigest.mjs";
 import {
-  applyNoonaMemoryCommand,
+  mutateNoonaChatMemory,
+  isNoonaPrivacyCommand,
   buildNoonaMemoryContext,
-  readNoonaChatMemory,
-  writeNoonaChatMemory
 } from "./noonaChatMemory.mjs";
 import {
   buildNoonaVisualIdentityContext,
@@ -60,7 +63,7 @@ const isUpdatePrompt = (message) => /\b(update|updates|updated|changelog|change\
 const isNoonaAccessPrompt = (message) => /\b(permission|access|allowed|allow|can\s+i|can\s+they|who\s+can|member-ai|member ai|\/chat)\b/i.test(normalizeString(message))
   && /\b(noona|chat|talk|reply|use)\b/i.test(normalizeString(message));
 const extractMentionedDiscordUserId = (message) => normalizeString(message).match(/<@!?(\d+)>/)?.[1] || "";
-const shouldUseDeterministicStatusReply = (message) => isStatusPrompt(message)
+const shouldUseDeterministicStatusReply = (message) => /(?:^|\b)(?:are you (?:alive|online|working)|(?:system|server|stack|bot) (?:status|health)|health check)(?:\b|$)/i.test(message)
   && !isActionPrompt(message)
   && !isTriviaPrompt(message)
   && !isLibraryPrompt(message)
@@ -289,7 +292,7 @@ const noonaAccessReply = (targetUser, targetLabel = "you") => {
   const groups = normalizeArray(targetUser.groups)
     .map((group) => normalizeString(group.name, group.id))
     .filter(Boolean);
-  const groupText = groups.length ? ` Groups: ${groups.join(", ")}.` : "";
+  const groupText = "";
   return allowed
     ? `${targetLabel} can use Noona chat through Scriptarr Users.${groupText}`
     : `${targetLabel} cannot use Noona chat right now. Add Member-AI or another group with Noona chat access.${groupText}`;
@@ -324,6 +327,7 @@ export const createNoonaChatService = ({
   triviaService,
   readPortalDiscordSettings
 }) => {
+  const conversation = createNoonaConversation();
   const handlePortalMention = async (payload = {}) => {
     const message = normalizeString(payload.message);
     const user = normalizeObject(payload.user, {}) || {};
@@ -337,7 +341,8 @@ export const createNoonaChatService = ({
 
     const displayName = normalizeString(user.username || user.displayName || user.globalName, "Discord Reader");
     const existingUser = await vaultClient.getUserByDiscordId?.(discordUserId).catch(() => null);
-    if (!hasPermission(existingUser, NOONA_CHAT_CAPABILITY)) {
+    const settings = await readPortalDiscordSettings?.();
+    if (!isNoonaChatAllowed(existingUser, settings, payload)) {
       await vaultClient.upsertDiscordUser?.({
         discordUserId,
         username: displayName,
@@ -357,6 +362,25 @@ export const createNoonaChatService = ({
       };
     }
 
+    if (payload.messageId && !isNoonaPrivacyCommand(message) && !conversation.admit(payload)) return {ok: false, status: 429, reply: "Give me a moment between messages, please."};
+    if (/\b(?:forget me|forget (?:this|our) conversation)\b/i.test(message)) conversation.forget(payload);
+    if (/^forget (?:this|our) conversation[.!?]?$/i.test(message)) return {ok: true, reply: "I’ve cleared our conversation context. Saved notes and reading progress are unchanged.", deterministic: true};
+    if (/\b(?:turn off|disable|stop)\b.*\bpersonali[sz]/i.test(message)) {
+      await setNoonaPersonalization(vaultClient, discordUserId, false);
+      return {ok: true, reply: "Personalized recommendations are off. Your reading progress is unchanged."};
+    }
+    if (/\b(?:turn on|enable)\b.*\bpersonali[sz]/i.test(message)) {
+      await setNoonaPersonalization(vaultClient, discordUserId, true);
+      return {ok: true, reply: "I’ll use your reading interests for recommendations again."};
+    }
+    if (isRecommendationPrompt(message)) {
+      const recommendations = await recommendNoonaTitles({vault: vaultClient, discordUserId, query: message, excludeIds: payload.excludeIds || []});
+      const reply = recommendations.cards.length ? "Here are a few ready-to-read picks for you. Want a different mood?" : "I couldn’t find a fresh, readable match right now. Try a different genre?";
+      conversation.append(payload, message, reply);
+      return {ok: true, reply, recommendations};
+    }
+    const guideReply = noonaReadingGuideReply(message, config.publicBaseUrl);
+    if (guideReply && !/\bremember\b/i.test(message)) {conversation.append(payload, message, guideReply); return {ok: true, reply: guideReply, deterministic: true};}
     let memoryContext = {userFacts: [], serverFacts: [], counts: {users: 0, userFacts: 0, serverFacts: 0}};
     if (isNoonaAccessPrompt(message)) {
       const mentionedDiscordUserId = extractMentionedDiscordUserId(message);
@@ -402,17 +426,14 @@ export const createNoonaChatService = ({
       avatarUrl: normalizeString(user.avatarUrl) || null
     }).catch(() => null);
 
-    let memory = await readNoonaChatMemory(vaultClient);
     if (payload.memoryEnabled !== false) {
-      const memoryResult = applyNoonaMemoryCommand(memory, {message, user: {...user, discordUserId}});
-      memory = memoryResult.memory;
-      if (memoryResult.changed) {
-        await writeNoonaChatMemory(vaultClient, memory);
-      }
+      const memoryResult = await mutateNoonaChatMemory(vaultClient, {message, user: {...user, discordUserId}});
+      const memory = memoryResult.memory;
       if (memoryResult.handled) {
         return {
           ok: true,
-          reply: memoryResult.reply,
+          reply: memoryResult.action === "recall-user" ? "Your saved notes are ready to view privately." : memoryResult.reply,
+          ...(memoryResult.action === "recall-user" ? {privateNotes: buildNoonaMemoryContext(memory, discordUserId).userFacts} : {}),
           memory: buildNoonaMemoryContext(memory, discordUserId),
           action: memoryResult.action
         };
@@ -464,6 +485,7 @@ export const createNoonaChatService = ({
             displayName: normalizeString(user.displayName || user.globalName || user.username)
           },
           memory: memoryContext,
+          conversation: conversation.read(payload),
           readContext
         }
       },
@@ -480,6 +502,7 @@ export const createNoonaChatService = ({
     const reply = isVisualIdentityPrompt(message) && oracleDegraded
       ? buildNoonaVisualIdentityReply(message)
       : normalizeString(oraclePayload.reply, fallbackReply(message));
+    if (!oracleDegraded) conversation.append(payload, message, reply);
     return {
       ok: true,
       reply,

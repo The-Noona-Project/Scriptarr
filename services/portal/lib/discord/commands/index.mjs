@@ -27,7 +27,7 @@ export const createPortalCommands = ({
   commands.set("help", createHelpCommand({publicBaseUrl, getSettings}));
   commands.set("ding", createDingCommand({getBrandName}));
   commands.set("status", createStatusCommand({sage, getBrandName}));
-  commands.set("chat", createChatCommand({sage, aiQueue}));
+  commands.set("chat", createChatCommand({sage, aiQueue, publicBaseUrl}));
   commands.set("search", createSearchCommand({sage, publicBaseUrl, getBrandName}));
   commands.set("request", createRequestCommand({sage, getBrandName}));
   commands.set("subscribe", createSubscribeCommand({sage, getBrandName}));

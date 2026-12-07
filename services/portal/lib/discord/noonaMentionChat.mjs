@@ -1,3 +1,4 @@
+import {sendNoonaCards, clearNoonaCardNotes} from "./noonaCards.mjs";
 import {editPublicAiReply, queueStatusText, sendPublicAiReply} from "./aiChatMessages.mjs";
 import {createAiResponseQueue, isAiResponseQueueCancelError} from "./aiResponseQueue.mjs";
 import {normalizeString} from "./utils.mjs";
@@ -53,6 +54,7 @@ const buildUserPayload = (author = {}, member = {}) => ({
   username: normalizeString(author.username || member.displayName || author.globalName, "Discord Reader"),
   globalName: normalizeString(author.globalName),
   displayName: normalizeString(member.displayName || author.globalName || author.username),
+  roleIds: [...(member.roles?.cache?.keys?.() || member._roles || [])],
   avatarUrl: typeof author.displayAvatarURL === "function" ? normalizeString(author.displayAvatarURL()) : normalizeString(author.avatarUrl)
 });
 
@@ -88,6 +90,7 @@ export const createNoonaMentionHandler = ({
   isPeerMentionAllowed,
   allowBotAuthoredMessage,
   preparePrompt,
+  publicBaseUrl = "",
   aiQueue = defaultNoonaAiQueue
 }) => async (message) => {
   const settings = getSettings?.() || {};
@@ -98,7 +101,12 @@ export const createNoonaMentionHandler = ({
   const peerBotMentioned = peerBotUserIds.some((peerBotUserId) => hasMention(message, peerBotUserId));
   const botAuthoredAllowed = message?.author?.bot && allowBotAuthoredMessage?.(message) === true;
 
-  if (!guildId || (message?.author?.bot && !botAuthoredAllowed) || noonaChat.enabled !== true || !hasMention(message, botUserId)) {
+  let repliesToBot = false;
+  if (message.reference?.messageId && !message.author?.bot) {
+    try {const referenced = await message.fetchReference?.(); repliesToBot = referenced?.author?.id === botUserId;} catch { /* Missing references do not broaden access. */ }
+  }
+  const activeChannel = (noonaChat.activeChannelIds || []).includes(message.channelId) || (noonaChat.activeChannelIds || []).includes(message.channel?.parentId);
+  if (!guildId || (message?.author?.bot && !botAuthoredAllowed) || noonaChat.enabled !== true || !hasMention(message, botUserId) && !repliesToBot && !activeChannel) {
     return false;
   }
 
@@ -109,7 +117,7 @@ export const createNoonaMentionHandler = ({
 
   const allowedChannelIds = normalizeArray(noonaChat.allowedChannelIds).map((entry) => normalizeString(entry)).filter(Boolean);
   const channelId = normalizeString(message?.channelId || message?.channel?.id);
-  const noonaChannelAllowed = !allowedChannelIds.length || allowedChannelIds.includes(channelId);
+  const noonaChannelAllowed = !allowedChannelIds.length || allowedChannelIds.includes(channelId) || allowedChannelIds.includes(message.channel?.parentId);
   const peerChannelAllowed = peerBotMentioned && isPeerMentionAllowed?.({message, guildId, channelId, peerBotUserIds}) === true;
   if (!noonaChannelAllowed && !peerChannelAllowed) {
     return false;
@@ -182,13 +190,15 @@ export const createNoonaMentionHandler = ({
   try {
     const response = await aiQueue.run(async ({signal}) => {
       await message?.channel?.sendTyping?.();
+      const member = message.guild?.members?.fetch ? await message.guild.members.fetch({user: message.author.id, force: true}) : message.member;
       return sage.noonaChat?.({
         message: prompt,
         rawMessage: normalizeString(message?.content),
         guildId,
         channelId,
+        parentChannelId: normalizeString(message.channel?.parentId),
         messageId: normalizeString(message?.id),
-        user: buildUserPayload(message?.author, message?.member),
+        user: buildUserPayload(message?.author, member),
         memoryEnabled: noonaChat.memoryEnabled !== false,
         proposalMode: normalizeString(noonaChat.proposalMode, "conservative")
       }, {signal});
@@ -225,6 +235,8 @@ export const createNoonaMentionHandler = ({
       userId,
       fallback: "Noona is here, but she could not find the words that time."
     });
+    if (payload.action === "forget-user") clearNoonaCardNotes(userId);
+    if (payload.recommendations || payload.privateNotes) await sendNoonaCards({message, recommendations: payload.recommendations, privateNotes: payload.privateNotes, publicBaseUrl, sage});
     if (replies?.placeholderEditFailed) {
       onRuntimeEvent?.({
         type: "noona-chat-delivery-degraded",

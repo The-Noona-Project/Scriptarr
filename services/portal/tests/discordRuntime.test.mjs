@@ -331,9 +331,11 @@ test("portal runtime splits reader and admin commands when Appa is enabled", asy
   }
 });
 
-test("portal runtime asks Appa to review Noona public replies and posts serious corrections", async () => {
+for (const staffOnly of [false, true]) test(`portal runtime posts serious corrections in the original thread (staff-only: ${staffOnly})`, async () => {
   const noonaClient = new FakeDiscordClient();
   const appaClient = new FakeDiscordClient();
+  const appaChannels = [], fetchChannel = appaClient.channels.fetch;
+  appaClient.channels.fetch = async id => {appaChannels.push(id); return fetchChannel(id);};
   const reviewPayloads = [];
   const deliveryPayloads = [];
   const replies = [];
@@ -351,6 +353,7 @@ test("portal runtime asks Appa to review Noona public replies and posts serious 
             allowedChannelIds: []
           },
           appa: {
+            ...(staffOnly ? {adminRoleIds: ["1042864964970487968"], moderation: {reportChannelId: "990000"}} : {}),
             enabled: true,
             reviewEnabled: true,
             correctionMode: "serious",
@@ -433,8 +436,10 @@ test("portal runtime asks Appa to review Noona public replies and posts serious 
     assert.equal(reviewPayloads.length, 1);
     assert.equal(deliveryPayloads.length, 1);
     assert.equal(deliveryPayloads[0].delivered, true);
-    assert.equal(appaClient.sentChannelMessages[0].content, "Appa correction: use the admin page for that action.");
-    assert.deepEqual(appaClient.sentChannelMessages[0].reply, {
+    const corrected = staffOnly ? noonaClient.sentChannelMessages[0] : appaClient.sentChannelMessages[0];
+    assert.equal(corrected.content, (staffOnly ? "Correction: " : "") + "Appa correction: use the admin page for that action.");
+    if (staffOnly) assert.deepEqual(appaChannels, ["990000"]);
+    assert.deepEqual(corrected.reply, {
       messageReference: "noona-reply-1",
       failIfNotExists: false
     });
@@ -465,6 +470,7 @@ test("portal runtime lets admin dual mentions run Noona, Appa review, then Appa 
             allowedChannelIds: ["public-only"]
           },
           appa: {
+            adminRoleIds: ["1352335275111612426"],
             enabled: true,
             reviewEnabled: true,
             correctionMode: "serious",
@@ -524,7 +530,7 @@ test("portal runtime lets admin dual mentions run Noona, Appa review, then Appa 
     channelId: "admin-channel",
     content: "<@noona-1> and <@appa-1> tell me what you guys can do",
     author: {id: "user-1", username: "CaptainPax", bot: false},
-    member: {displayName: "CaptainPax", roles: {cache: new Set(["role-chat", "role-appa"])}},
+    member: {displayName: "CaptainPax", roles: {cache: new Set(["role-chat", "role-appa", "1352335275111612426"])}},
     mentions: {users: new Set(["noona-1", "appa-1"]), has: (id) => ["noona-1", "appa-1"].includes(id)},
     channel: {id: "admin-channel", sendTyping: async () => {}},
     reply: async (payload) => ({

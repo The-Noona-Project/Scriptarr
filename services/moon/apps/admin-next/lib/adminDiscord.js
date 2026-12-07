@@ -1,6 +1,7 @@
 /**
  * @file Discord admin settings helpers.
  */
+import {discordConversationPolicy, discordModerationPolicy} from "@scriptarr/access";
 
 import {formatDisplayValue, normalizeString} from "./format.js";
 
@@ -55,6 +56,7 @@ const normalizeInteger = (value, fallback, min = 0, max = Number.MAX_SAFE_INTEGE
 export const normalizeNoonaChatSettings = (value = {}) => {
   const source = normalizeObject(value);
   return {
+    ...discordConversationPolicy(source),
     enabled: normalizeBoolean(source.enabled, false),
     allowedChannelIds: normalizeArray(source.allowedChannelIds)
       .map((entry) => normalizeString(entry))
@@ -70,6 +72,7 @@ export const normalizeAppaSettings = (value = {}) => {
   const commands = normalizeObject(source.commands);
   const commandIds = new Set([...DEFAULT_APPA_COMMANDS, ...Object.keys(commands)]);
   return {
+    ...discordModerationPolicy(source),
     enabled: normalizeBoolean(source.enabled, false),
     adminMentionChannelIds: normalizeArray(source.adminMentionChannelIds)
       .map((entry) => normalizeString(entry))

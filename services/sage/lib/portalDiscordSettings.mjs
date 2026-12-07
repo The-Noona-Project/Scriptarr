@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/portalDiscordSettings.mjs.
  */
+import {discordConversationPolicy, discordModerationPolicy} from "@scriptarr/access";
 
 export const PORTAL_DISCORD_KEY = "portal.discord";
 
@@ -208,6 +209,7 @@ export const normalizePortalNoonaChatSettings = (value = {}) => {
   const source = normalizeObject(value, {}) || {};
   const proposalMode = normalizeString(source.proposalMode, defaults.proposalMode).toLowerCase();
   return {
+    ...discordConversationPolicy(source),
     enabled: normalizeBoolean(source.enabled, defaults.enabled),
     allowedChannelIds: (Array.isArray(source.allowedChannelIds) ? source.allowedChannelIds : defaults.allowedChannelIds)
       .map((entry) => normalizeString(entry))
@@ -231,6 +233,7 @@ export const normalizePortalAppaSettings = (value = {}) => {
   const requestedCommands = normalizeObject(source.commands, {}) || {};
   const correctionMode = normalizeString(source.correctionMode, defaults.correctionMode).toLowerCase();
   return {
+    ...discordModerationPolicy(source),
     enabled: normalizeBoolean(source.enabled, defaults.enabled),
     adminMentionChannelIds: (Array.isArray(source.adminMentionChannelIds) ? source.adminMentionChannelIds : defaults.adminMentionChannelIds)
       .map((entry) => normalizeString(entry))

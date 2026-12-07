@@ -196,6 +196,7 @@ class EmbeddedLocalAiManager:
             "  chat: |",
             "    {{.Input}}",
             "    <|im_start|>assistant",
+            *(["    <think>", "", "    </think>", ""] if "qwen3" in model_ref.local_name.lower() else []),
             "  chat_message: |",
             "    <|im_start|>{{if eq .RoleName \"assistant\"}}assistant{{else if eq .RoleName \"system\"}}system{{else if eq .RoleName \"tool\"}}tool{{else if eq .RoleName \"user\"}}user{{end}}",
             "    {{.Content}}<|im_end|>",

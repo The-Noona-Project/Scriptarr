@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {createDiscordModeration} from "./discordModeration.mjs";
 import {sageFetch as fetch} from "./httpTransport.mjs";
 import {registerReaderEngagementRoutes} from "./registerReaderEngagementRoutes.mjs";
 import {registerNotificationRoleRoutes} from "./notificationRoleRoutes.mjs";
@@ -3458,6 +3459,16 @@ export const registerMoonV3Routes = (app, {
     };
   };
 
+  const aiModeration = createDiscordModeration({vault: vaultClient, serviceJson, config, readSettings: readPortalDiscordSettings});
+  const discordAiActor = async user => {
+    const result = await serviceJson(config.portalBaseUrl, `/api/runtime/discord/actor/${encodeURIComponent(user.discordUserId)}`, {timeoutMs: 5000});
+    if (!result.ok) throw Object.assign(new Error("Current Discord staff membership is required."), {status: 403});
+    return result.payload;
+  };
+  app.post("/api/moon-v3/admin/discord/ai/cases/action", requireSettingsWrite(async (req, res) => {
+    const actor = await discordAiActor(req.user);
+    res.json(await aiModeration.confirm(req.body.caseId, actor, req.body.action));
+  }));
   const buildDiscordPayload = async (adminUser = null) => {
     const settings = normalizePortalDiscordSettings(await readPortalDiscordSettings());
     const canRevealTriviaAnswer = hasDomainAccess(adminUser, "discord", "root");
@@ -3476,6 +3487,7 @@ export const registerMoonV3Routes = (app, {
       runtime,
       triviaRuntime,
       noonaMemory,
+      moderationCases: adminUser ? await (async () => aiModeration.cases(await discordAiActor(adminUser)))().catch(() => []) : [],
       appaAudit: {
         events: normalizeArray(appaAudit).slice(0, 10)
       },
@@ -4610,7 +4622,8 @@ export const registerMoonV3Routes = (app, {
       oracleHealth: oracleHealth.payload || oracleHealth,
       oracleStatus: oracleStatus.payload || oracleStatus,
       localAi: localAiStatus.payload || localAiStatus,
-      localAiProfile: localAiProfile.payload || localAiProfile
+      localAiProfile: localAiProfile.payload || localAiProfile,
+      moderation: (await safeJson(serviceJson(config.oracleBaseUrl, "/api/moderation/status", {timeoutMs: 2000}))).payload || {}
     };
   };
 
