@@ -122,6 +122,7 @@ export const createDiscordClient = async ({
   getSettings,
   directMessageHandler,
   guildMessageHandler,
+  guildMessageUpdateHandler,
   reactionHandler,
   componentHandler,
   reactionRemoveHandler,
@@ -278,7 +279,7 @@ export const createDiscordClient = async ({
           authorId: normalizeString(message?.author?.id),
           isBot: Boolean(message?.author?.bot),
           hasContent: Boolean(normalizeString(message?.content)),
-          contentPreview: normalizeString(message?.content).slice(0, 120)
+          contentLength: normalizeString(message?.content).length
         });
       }
       Promise.resolve(directMessageHandler(message)).catch((error) => {
@@ -297,6 +298,10 @@ export const createDiscordClient = async ({
     });
   }
 
+  if (typeof guildMessageUpdateHandler === "function") client.on("messageUpdate", async (_old, message) => {
+    try {const resolved = message.partial ? await message.fetch() : message; if (resolved.guildId) await guildMessageUpdateHandler(resolved);}
+    catch {logger?.warn?.("Discord edited-message review unavailable.");}
+  });
   if (typeof reactionHandler === "function") {
     client.on(events.messageReactionAdd, async (reaction, user) => {
       try {

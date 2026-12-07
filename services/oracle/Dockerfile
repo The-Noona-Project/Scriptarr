@@ -80,6 +80,7 @@ RUN apt-get update && \
     fi && \
     mkdir -p /models /data/backends /data/backend_data /data/generated /data/upload /data/tmp && \
     chmod +x /usr/local/bin/local-ai && \
+    python -m pip install --no-cache-dir --disable-pip-version-check "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu && \
     python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
 COPY services/oracle ./

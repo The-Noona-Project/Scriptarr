@@ -2,6 +2,7 @@
  * @file Sage-owned Appa admin chat and Noona public-reply review helpers.
  */
 
+import {isDiscordAiStaff} from "@scriptarr/access";
 import {appendDurableEvent, buildServiceActor} from "./adminEvents.mjs";
 import {proposeAiAction} from "./aiTools.mjs";
 import {buildNoonaVisualIdentityContext, isVisualIdentityPrompt} from "./noonaVisualIdentity.mjs";
@@ -256,6 +257,8 @@ export const createAppaChatService = ({
       return {ok: false, status: 400, error: "discord user id is required."};
     }
 
+    const settings = await readPortalDiscordSettings?.();
+    if (settings?.appa?.adminRoleIds?.length && !isDiscordAiStaff({...user, guildId: payload.guildId}, settings)) return {ok: false, status: 403, error: "Appa is restricted to configured staff."};
     await vaultClient.upsertDiscordUser?.({
       discordUserId,
       username: normalizeString(user.username || user.displayName || user.globalName, "Discord Admin"),

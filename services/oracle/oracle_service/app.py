@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .moderation import assess as assess_moderation, image_status
 
 """FastAPI entrypoint and route handlers for the Oracle service."""
 
@@ -497,6 +498,8 @@ def create_app(
                 reply = await invoke_bounded(runtime, persona_name, message, context)
             else:
                 reply = await invoke_bounded(runtime, persona_name, message)
+            if not isinstance(reply, str) or not reply.strip():
+                raise ValueError("Empty model reply")
             return {
                 "ok": True,
                 "reply": reply,
@@ -517,6 +520,21 @@ def create_app(
                 "status": status_payload,
                 "error": str(error)
             }
+
+    @app.get("/api/moderation/status")
+    async def moderation_status():
+        return {"localOnly": True, "image": image_status()}
+
+    @app.post("/api/moderate")
+    async def moderate(request: Request):
+        runtime = await resolve_oracle_runtime_settings(config=active_config, sage_client=active_sage_client)
+        body = await request.json()
+        if not isinstance(body, dict):
+            return JSONResponse(status_code=400, content={"error": "An object is required."})
+        try:
+            return await inference_gate.invoke(lambda: assess_moderation(runtime, body), priority=True)
+        except RuntimeError:
+            return {"decision": {"verdict": "review", "category": "busy", "confidence": 0, "reason": "Local checks are busy."}, "degraded": True}
 
     @app.post("/api/assist")
     async def assist(request: Request):

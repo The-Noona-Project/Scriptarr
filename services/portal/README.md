@@ -233,3 +233,10 @@ Pending leaderboard delivery resumes after restart without reposting an accepted
 If Discord settings arrive after startup, Noona reconnects to enable required member events automatically. A rejected privileged intent remains visible as an onboarding diagnostic.
 
 Welcome-only onboarding also waits for membership screening; it does not grant Reader access when automatic roles are disabled. Transient gateway warnings do not block recovery of member events.
+
+
+### Noona conversation and Appa moderation
+
+Noona can chat in configured conversation channels, answer direct mentions or replies, and recommend reader-ready titles. Reader roles are configured in Discord settings. Recommendations use your own reading interests; public cards never include your reading history. Ask Noona to disable personalization, view remembered notes, or forget them.
+
+Appa is the staff assistant and moderation bot. Configure staff roles, monitored channels, and a private report channel in **Admin → Discord**. Start with **Report only**, review cases, then enable enforcement. Confirmed violations receive a private warning and a brief public notice; three strikes within 24 hours produce a ten-minute timeout by default. Uncertain assessments require moderator review. All checks run locally; unsupported media is reported for review.

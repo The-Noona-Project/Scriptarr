@@ -1,3 +1,4 @@
+import {sendNoonaCards} from "../noonaCards.mjs";
 import {interactionAiPayload, queueStatusText} from "../aiChatMessages.mjs";
 import {createAiResponseQueue, isAiResponseQueueCancelError} from "../aiResponseQueue.mjs";
 import {normalizeString, sendInteractionReply} from "../utils.mjs";
@@ -11,7 +12,7 @@ const option = (name, description, required = false) => ({
   required
 });
 
-export const createChatCommand = ({sage, aiQueue = defaultChatAiQueue}) => ({
+export const createChatCommand = ({sage, aiQueue = defaultChatAiQueue, publicBaseUrl = ""}) => ({
   definition: {
     name: "chat",
     description: "Talk to Noona.",
@@ -34,8 +35,10 @@ export const createChatCommand = ({sage, aiQueue = defaultChatAiQueue}) => ({
           guildId: normalizeString(interaction.guildId || interaction.guild?.id),
           channelId: normalizeString(interaction.channelId || interaction.channel?.id),
           interactionId: normalizeString(interaction.id),
+          messageId: normalizeString(interaction.id),
           user: {
             discordUserId: userId,
+            roleIds: [...(member.roles?.cache?.keys?.() || member._roles || [])],
             username: normalizeString(user.username || member.displayName || user.globalName, "Discord Reader"),
             globalName: normalizeString(user.globalName),
             displayName: normalizeString(member.displayName || user.globalName || user.username),
@@ -65,7 +68,7 @@ export const createChatCommand = ({sage, aiQueue = defaultChatAiQueue}) => ({
     }
     await sendInteractionReply(interaction, {
       ...interactionAiPayload(response.ok
-        ? response.payload?.reply || "Noona did not return a response."
+        ? response.payload?.privateNotes?.join("\n") || response.payload?.reply || "Noona did not return a response."
         : response.status === 403
           ? response.payload?.reply || "You do not have Noona chat access yet."
           : response.payload?.error || "Noona is unavailable right now.", {
@@ -75,5 +78,7 @@ export const createChatCommand = ({sage, aiQueue = defaultChatAiQueue}) => ({
       }),
       ephemeral: true
     });
+    if (response.ok && response.payload?.recommendations) await sendNoonaCards({message: {author: user, guildId: interaction.guildId,
+      channel: {send: p => interaction.followUp({...p, flags: 64})}}, recommendations: response.payload.recommendations, publicBaseUrl, sage});
   }
 });

@@ -875,6 +875,7 @@ export const SystemAiPage = ({user}) => {
           <div className="admin-detail-grid">
             <span><strong>Profile</strong>{resolveSelectedLocalAiProfile(data, draft)}</span>
             <span><strong>Image</strong>{resolveLocalAiImage(data?.localAi)}</span>
+            <span><strong>Local image moderation</strong>{data?.moderation?.image?.installed ? data?.moderation?.image?.loaded ? "ready" : "installed" : "not installed"}</span>
             <span><strong>Updated</strong>{formatDate(data?.localAi?.updatedAt || data?.localAi?.checkedAt)}</span>
             <span><strong>Health</strong>{localAiHealthLabel}</span>
           </div>

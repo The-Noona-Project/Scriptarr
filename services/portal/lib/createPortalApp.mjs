@@ -86,6 +86,9 @@ export const createPortalApp = async ({
     });
   });
 
+  app.get("/api/runtime/discord/actor/:id", requireServiceToken(config, async (req, res) => {
+    try {res.json(await runtime.discordAiActor(req.params.id));} catch {res.status(403).json({error: "Discord membership unavailable."});}
+  }));
   app.get("/api/runtime", (_req, res) => {
     res.json(runtimeStatePayload());
   });

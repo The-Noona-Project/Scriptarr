@@ -465,6 +465,7 @@ test("portal runtime lets admin dual mentions run Noona, Appa review, then Appa 
             allowedChannelIds: ["public-only"]
           },
           appa: {
+            adminRoleIds: ["1352335275111612426"],
             enabled: true,
             reviewEnabled: true,
             correctionMode: "serious",
@@ -524,7 +525,7 @@ test("portal runtime lets admin dual mentions run Noona, Appa review, then Appa 
     channelId: "admin-channel",
     content: "<@noona-1> and <@appa-1> tell me what you guys can do",
     author: {id: "user-1", username: "CaptainPax", bot: false},
-    member: {displayName: "CaptainPax", roles: {cache: new Set(["role-chat", "role-appa"])}},
+    member: {displayName: "CaptainPax", roles: {cache: new Set(["role-chat", "role-appa", "1352335275111612426"])}},
     mentions: {users: new Set(["noona-1", "appa-1"]), has: (id) => ["noona-1", "appa-1"].includes(id)},
     channel: {id: "admin-channel", sendTyping: async () => {}},
     reply: async (payload) => ({

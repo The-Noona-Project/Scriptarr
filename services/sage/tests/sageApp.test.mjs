@@ -6565,7 +6565,8 @@ test("sage brokers service-to-service routes with internal service auth", async 
       channelId: "general"
     })
   }).then((response) => response.json());
-  assert.match(noonaRecall.reply, /cozy manga/i);
+  assert.doesNotMatch(noonaRecall.reply, /cozy manga/i);
+  assert.match(noonaRecall.privateNotes.join(" "), /cozy manga/i);
 
   const ravenJob = await fetch(`${baseUrl}/api/internal/jobs/raven-job-1`, {
     method: "PUT",

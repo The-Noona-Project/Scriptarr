@@ -1,3 +1,5 @@
+import {createModerationRuntime} from "./discord/moderationRuntime.mjs";
+import {handleNoonaCard} from "./discord/noonaCards.mjs";
 import {createOnboardingRuntime} from "./discord/onboardingRuntime.mjs";
 import {randomUUID} from "node:crypto";
 import {createDiscordClient} from "./discord/client.mjs";
@@ -438,6 +440,7 @@ export const createPortalRuntime = ({
   };
   let brandName = "Scriptarr";
   const noonaSmokeNonces = new Map();
+  const moderationRuntime = createModerationRuntime({sage, getSettings: () => settings, getDiscord: () => appaDiscord, logger});
 
   const trackDiscordClient = (client) => {
     if (client && typeof client.destroy === "function") {
@@ -451,6 +454,7 @@ export const createPortalRuntime = ({
       noonaAiQueue.cancelAll?.("Portal runtime stopped.");
       appaAiQueue.cancelAll?.("Portal runtime stopped.");
     }
+    moderationRuntime.stop();
     await followNotifier?.stop?.();
     followNotifier = null;
     onboardingRuntime?.stop();
@@ -491,6 +495,7 @@ export const createPortalRuntime = ({
     getSettings: () => settings
   });
   const appaRoleManager = createRoleManager({
+    staffOnly: true,
     getSettings: () => settings,
     getCommandSettings: (currentSettings, commandName) => currentSettings?.appa?.commands?.[commandName] || {}
   });
@@ -606,10 +611,12 @@ export const createPortalRuntime = ({
     let correctionError = "";
     if (correctionDiscord && result?.ok && payload.shouldCorrect && normalizeString(payload.correctionText || decision.correctionText)) {
       try {
-        const correctionMessage = await correctionDiscord.sendChannelMessage(candidate.channelId, {
+        const privateReport = settings.appa?.adminRoleIds?.length ? settings.appa?.moderation?.reportChannelId : "";
+        if (settings.appa?.adminRoleIds?.length && !privateReport) return null;
+        const correctionMessage = await correctionDiscord.sendChannelMessage(privateReport || candidate.channelId, {
           content: normalizeString(payload.correctionText || decision.correctionText),
           allowedMentions: {parse: [], repliedUser: false},
-          ...(candidate.replyMessageId || candidate.messageId ? {
+          ...(!privateReport && (candidate.replyMessageId || candidate.messageId) ? {
             reply: {
               messageReference: candidate.replyMessageId || candidate.messageId,
               failIfNotExists: false
@@ -1214,13 +1221,14 @@ export const createPortalRuntime = ({
       isPeerMentionAllowed: isNoonaLedAppaFollowupAllowed,
       allowBotAuthoredMessage: consumeNoonaSmokeNonce,
       preparePrompt: prepareNoonaMentionPrompt,
+      publicBaseUrl: config.publicBaseUrl,
       aiQueue: noonaAiQueue
     });
     nextDiscord = trackDiscordClient(await createDiscordClient({
       token: config.discordToken,
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
-      componentHandler: async interaction => await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
+      componentHandler: async interaction => await handleNoonaCard({interaction, discord: nextDiscord, settings, sage, publicBaseUrl: config.publicBaseUrl}) || await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
       reactionRemoveHandler: (reaction, user) => readerActions.reaction(reaction, user, true),
       roleManager,
       getSettings: () => settings,
@@ -1230,7 +1238,11 @@ export const createPortalRuntime = ({
         logger,
         onRuntimeEvent: recordRuntimeEvent
       }),
+      guildMessageUpdateHandler: message => moderationRuntime.screen(message),
       guildMessageHandler: async (message) => {
+        try {const assessment = await moderationRuntime.screen(message);
+          if (!assessment.allowed && settings.appa?.moderation?.mode === "enforce") return;
+        } catch {if (settings.appa?.moderation?.enabled && settings.appa?.moderation?.mode === "enforce") return;}
         const handledByNoona = await noonaMentionHandler(message);
         const mentionsPortalBot = [nextDiscord?.client?.user?.id, appaDiscord?.client?.user?.id]
           .some((botUserId) => messageMentionsBotUser(message, botUserId));
@@ -1308,6 +1320,7 @@ export const createPortalRuntime = ({
       token: config.appaDiscordToken,
       clientId: config.appaDiscordClientId,
       commandMap: appaCommands,
+      componentHandler: interaction => moderationRuntime.component(interaction),
       roleManager: appaRoleManager,
       getSettings: appaSettings,
       directMessageHandler: createDirectMessageHandler({
@@ -1360,6 +1373,7 @@ export const createPortalRuntime = ({
       throw new Error("Portal runtime start was superseded.");
     }
     const sync = await nextAppa.login();
+    moderationRuntime.start();
     return {nextAppa, sync};
   };
 
@@ -1818,6 +1832,11 @@ export const createPortalRuntime = ({
       };
     },
     renderOnboarding,
+    async discordAiActor(id) {
+      if (!/^\d{5,25}$/.test(id) || !discord?.client) throw new Error("Discord membership unavailable.");
+      const guild = await discord.client.guilds.fetch(settings.guildId), member = await guild.members.fetch({user: id, force: true});
+      return {discordUserId: id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]};
+    },
     async reconcileNotificationRoles() {
       if (!discord?.client || !state.connected) throw new Error("Discord is not connected.");
       const result = await reconcileNotificationRoles({client: discord.client, settings, sage});

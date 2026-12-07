@@ -170,7 +170,8 @@ test("Noona chat memory stores, recalls, forgets, and rejects secrets", async ()
   assert.match(remembered.reply, /remember/i);
 
   const recall = await service.handlePortalMention(mentionPayload("what do you remember about me?"));
-  assert.match(recall.reply, /cozy yuri manga/i);
+  assert.doesNotMatch(recall.reply, /cozy yuri manga/i);
+  assert.match(recall.privateNotes.join(" "), /cozy yuri manga/i);
 
   const secret = await service.handlePortalMention(mentionPayload("remember that my api key is sk-test-secret"));
   assert.equal(secret.action, "remember-rejected");

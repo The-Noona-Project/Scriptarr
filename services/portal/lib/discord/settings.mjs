@@ -1,3 +1,4 @@
+import {discordConversationPolicy, discordModerationPolicy} from "@scriptarr/access";
 import {APPA_COMMAND_NAMES, PORTAL_COMMAND_NAMES} from "../config.mjs";
 
 const normalizeString = (value, fallback = "") => {
@@ -164,6 +165,7 @@ const normalizeNoonaChatSettings = (value = {}, fallback = {}) => {
   };
   const proposalMode = normalizeString(source.proposalMode, defaults.proposalMode).toLowerCase();
   return {
+    ...discordConversationPolicy(source),
     enabled: normalizeBoolean(source.enabled, defaults.enabled),
     allowedChannelIds: (Array.isArray(source.allowedChannelIds) ? source.allowedChannelIds : defaults.allowedChannelIds)
       .map((entry) => normalizeString(entry))
@@ -187,6 +189,7 @@ const normalizeAppaSettings = (value = {}, fallback = {}) => {
   };
   const correctionMode = normalizeString(source.correctionMode, defaults.correctionMode).toLowerCase();
   return {
+    ...discordModerationPolicy(source),
     enabled: normalizeBoolean(source.enabled, defaults.enabled),
     adminMentionChannelIds: (Array.isArray(source.adminMentionChannelIds) ? source.adminMentionChannelIds : defaults.adminMentionChannelIds)
       .map((entry) => normalizeString(entry))

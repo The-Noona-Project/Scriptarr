@@ -128,11 +128,12 @@ export const createAppaMentionHandler = ({
 
   const userId = normalizeString(message?.author?.id);
 
+  const verifiedMember = message.guild?.members?.fetch ? await message.guild.members.fetch({user: message.author.id, force: true}) : message.member;
   const access = roleManager.checkAccess({
     guildId,
     guild: message?.guild,
     user: message?.author,
-    member: message?.member
+    member: verifiedMember
   }, "status", {});
   if (!access.allowed) {
     onRuntimeEvent?.({
@@ -169,7 +170,7 @@ export const createAppaMentionHandler = ({
         guildId,
         channelId,
         messageId: normalizeString(message?.id),
-        user: buildUserPayload(message?.author, message?.member),
+        user: {...buildUserPayload(message?.author, verifiedMember), roleIds: [...(verifiedMember.roles?.cache?.keys?.() || verifiedMember._roles || [])]},
         proposalMode: "conservative",
         ...extraPayload
       }, {signal});

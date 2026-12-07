@@ -446,6 +446,15 @@ export const createSageClient = (config) => {
         signal: options.signal
       });
     },
+    moderation(action, body) {return requestJson(config.sageBaseUrl, jsonHeaders, `/api/internal/portal/ai/${action}`, {method: "POST", body, timeoutMs: 25000});},
+    async getNoonaArtwork(id) {
+      const response = await fetch(`${config.sageBaseUrl}/api/internal/portal/ai/art/${encodeURIComponent(id)}`, {headers: authHeader, redirect: "error", signal: AbortSignal.timeout(18000)});
+      const contentType = response.headers.get("content-type")?.split(";")[0];
+      if (!response.ok || !["image/jpeg", "image/png", "image/webp"].includes(contentType)) {await response.body?.cancel(); throw new Error("Artwork unavailable.");}
+      const chunks = []; let size = 0;
+      for await (const c of response.body) {size += c.length; if (size > 2 * 1024 * 1024) throw new Error("Artwork too large."); chunks.push(c);}
+      return {buffer: Buffer.concat(chunks), contentType};
+    },
     noonaChat(payload, options = {}) {
       return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/noona-chat", {
         method: "POST",

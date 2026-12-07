@@ -338,3 +338,6 @@ Missing Content pages exhaust compact card pagination with repeated-cursor rejec
 ### Network recovery delivery
 
 Downloadall `requiresApproval: false` suppresses prompt registration and prompt-before-ack requirements for automatic network waits and recovery notices. Stable outage-token recovery IDs use the existing durable delivery tombstones. Legacy paused notifications retain their approval requirements. Network recovery never consumes a Discord approval.
+
+
+See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, moderation and delivery invariants.
