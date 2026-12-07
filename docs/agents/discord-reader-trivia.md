@@ -15,3 +15,5 @@ DM retries preserve subscription account identity, generation, pending chapter s
 Active-round participant receipts enforce choice limits and guess cooldowns independently of capped recent guesses; terminal rounds clear those transient receipts.
 
 When adding reader commands, update both the command map and registration catalog allowlist; test the actual extracted guild definitions.
+
+Sage freezes leaderboard rows in the delivery journal. Portal reconciles pending leaderboard phases alongside round cards and acknowledges accepted messages without resending.

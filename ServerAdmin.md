@@ -1228,3 +1228,5 @@ Deploy Vault's atomic state endpoint before Sage, Portal and Moon, keeping new f
 Readers can use `/help`, **Test DMs**, and **Retry blocked notifications** after allowing server DMs. Retry only rearms definite blocked sends for the same live follow generation. It does not replay accepted/ambiguous deliveries, create follows, or replay older chapters. **Clear alerts** removes only notification roles, preserving Reader access and individual follows.
 
 Reader `/help` is a guild slash command without a per-command role requirement. Command definitions must be listed in Portal’s registration catalog as well as the runtime command map.
+
+Trivia leaderboard delivery keeps its period snapshot and accepted message receipt; startup and background reconciliation finish acknowledgement after a restart.

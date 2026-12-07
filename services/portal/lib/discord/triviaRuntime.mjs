@@ -285,7 +285,9 @@ export const createTriviaRuntime = ({
     if (!targetChannelId) {
       throw new Error("A trivia leaderboard channel id is required.");
     }
-    const leaderboard = await withAbortDeadline(
+    const postId = options.deliveryKey || `manual:${windowName}:${Date.now()}`;
+    let receipt = checkedDelivery(await sage.triviaDelivery(postId, {kind: "leaderboard", windowName, channelId: targetChannelId}));
+    const leaderboard = receipt.leaderboard ? {ok: true, payload: receipt.leaderboard} : await withAbortDeadline(
       (signal) => sage.getTriviaLeaderboard(windowName, 10, {signal}),
       10000,
       "Trivia leaderboard"
@@ -293,20 +295,19 @@ export const createTriviaRuntime = ({
     if (!leaderboard.ok) {
       throw new Error(leaderboard.payload?.error || "Noona could not load trivia leaderboard data.");
     }
-    const postId = options.deliveryKey || `manual:${windowName}:${Date.now()}`;
-    let receipt = checkedDelivery(await sage.triviaDelivery(postId));
-    const payload = {content: renderLeaderboard(leaderboard.payload), embeds: [{footer: {text: postId}, description: "Noona trivia scores"}], allowedMentions: {parse: []}};
+    const payload = receipt.payload || {content: renderLeaderboard(leaderboard.payload), embeds: [{footer: {text: postId}, description: "Noona trivia scores"}], allowedMentions: {parse: []}};
     if (!receipt.messageId) {
       const nonce = createHash("sha256").update(postId).digest("hex").slice(0, 25);
       let message;
       if (receipt.attemptedAt) {
         message = await discord.reconcileChannelMessage(targetChannelId, {nonce, attemptedAt: receipt.attemptedAt, payload, marker: postId});
         if (!message && Date.now() - Date.parse(receipt.attemptedAt) >= 120000) throw new Error("Leaderboard delivery needs reconciliation.");
-      } else receipt = checkedDelivery(await sage.triviaDelivery(postId, {attemptedAt: new Date().toISOString(), channelId: targetChannelId}));
+      } else receipt = checkedDelivery(await sage.triviaDelivery(postId, {attemptedAt: new Date().toISOString(), channelId: targetChannelId, payload}));
       message ||= await discord.sendChannelMessage(targetChannelId, {...payload, nonce, enforceNonce: true});
       receipt = checkedDelivery(await sage.triviaDelivery(postId, {messageId: message.id, channelId: targetChannelId}));
     }
-    await sage.acknowledgeTriviaLeaderboard(postId);
+    checkedDelivery(await sage.acknowledgeTriviaLeaderboard(postId));
+    checkedDelivery(await sage.triviaDelivery(postId, {acknowledged: true}));
     logger?.info?.("Trivia leaderboard posted.", {
       windowName,
       channelId: targetChannelId,
@@ -496,6 +497,10 @@ export const createTriviaRuntime = ({
     }
     if (!isCurrentGeneration(generation)) {
       return;
+    }
+    for (const delivery of normalizeArray(state.leaderboardDeliveries)) {
+      await postLeaderboard(delivery.windowName, delivery.channelId, {deliveryKey: delivery.key, settings})
+        .catch(error => logger?.warn?.("Leaderboard delivery still needs recovery.", {postId: delivery.key, error}));
     }
     for (const round of normalizeArray(state.rounds)) {
       if (round.status === "open" && Date.parse(round.expiresAt) <= Date.now()) {
