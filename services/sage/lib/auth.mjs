@@ -217,8 +217,7 @@ export const requireSession = (vaultClient) => async (req, res, next) => {
     req.user = resolved.user;
     req.apiKey = resolved.apiKey;
     req.authMethod = "api-key";
-    next();
-    return;
+    return next();
   }
 
   const token = getBearerToken(req.headers.authorization);
@@ -240,7 +239,7 @@ export const requireSession = (vaultClient) => async (req, res, next) => {
   req.sessionToken = token;
   req.user = user;
   req.authMethod = "session";
-  next();
+  return next();
 };
 
 /**
@@ -259,7 +258,7 @@ export const requirePermission = (vaultClient, permission) => {
         res.status(403).json({error: `Missing permission: ${permission}`});
         return;
       }
-      next();
+      return next();
     });
   };
 };
@@ -281,7 +280,7 @@ export const requireAdminGrant = (vaultClient, domain, level = "read") => {
         res.status(403).json({error: `Missing admin grant: ${domain}.${level}`});
         return;
       }
-      next();
+      return next();
     });
   };
 };

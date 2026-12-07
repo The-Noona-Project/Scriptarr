@@ -12,6 +12,9 @@ request identity reuse the accepted repair; changing its title or selection requ
 
 Sage is Scriptarr's Moon-facing auth and orchestration broker.
 
+Temporary failures while loading signed-in pages return a request error without restarting the broker or interrupting
+unrelated downloads. Authentication and permission checks still apply before page data is loaded.
+
 Library artwork prefers the title's cover art. When it is unavailable, Sage lets Moon use the first page of the
 earliest readable chapter. Artwork requests require sign-in and leave reading progress unchanged.
 

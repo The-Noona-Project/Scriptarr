@@ -1,5 +1,8 @@
 # Sage AI Notes
 
+- Authentication middleware must return the result of its continuation. Moon wrappers pass async callbacks;
+  dropping that promise turns a recoverable downstream timeout into an unhandled rejection and interrupts downloads.
+
 - `readerSourcePrivacy.mjs` filters outbound reader/public/compatibility JSON only. Internal and admin responses retain
   source evidence behind their existing auth. Do not mutate stored targets or filter inbound intake selections.
   Nested external navigation URLs and URL-bearing work identities are omitted; artwork and first-party links remain.

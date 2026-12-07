@@ -182,6 +182,7 @@ storage; only the coordinator validates and publishes the resulting reader pages
 Set `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY=2` on both Wardens for two independent chapter lanes using
 four CPU cores and 6 GiB of memory (including the combined memory/swap ceiling). The default `1` retains two cores/4 GiB.
 Warden passes the matching global lease capacity to Vault; reducing it blocks new claims without cancelling active work.
+Signed-in page failures remain inside Sage's request error boundary; a temporary catalog timeout must not restart the broker.
 Each chapter retains two encoding threads and one page at a time. Saved jobs, source CBZs and completed reader pages
 are reused without resetting the download run. New output remains WebP quality 85/method 4. GPU access is not
 required, and Oracle's GPU/model settings are independent. Keep the existing six-title download limit unchanged.
