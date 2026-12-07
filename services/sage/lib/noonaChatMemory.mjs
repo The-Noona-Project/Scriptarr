@@ -4,6 +4,12 @@
 
 export const NOONA_CHAT_MEMORY_KEY = "portal.noonaChat.memory";
 
+/** Recognize privacy controls that must remain available without AI generation.
+ * @param {string} message Reader command.
+ * @returns {boolean} Whether the command is an exact, deterministic privacy operation.
+ */
+export const isNoonaPrivacyCommand = message => /^(?:forget me|forget that|forget (?:this|our) conversation|what do you remember about me|(?:turn off|disable|stop|turn on|enable) personali[sz](?:ation|ed recommendations))[.!?]?$/i.test(String(message || "").trim());
+
 const memoryLocks = new WeakMap();
 const serialMemory = (vault, work) => {
   const next = (memoryLocks.get(vault) || Promise.resolve()).catch(() => {}).then(work);

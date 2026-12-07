@@ -23,7 +23,7 @@ optional Appa admin/reviewer chat, and the Oracle chat bridge through Sage.
   bots, wrong guilds, empty prompts, disallowed channels, and unmentioned chatter outside configured active conversation channels; handle direct replies; let Sage/Vault enforce
   `use_noona_chat`; reply publicly; split long replies; and return handled so trivia does not also process the same
   message.
-- Moderation must screen before publishing generated content. Factual Appa review may happen after Noona replies and only post same-thread corrections for serious verdicts. Persist
+- Moderation must screen before publishing generated content. Factual Appa review may happen after Noona replies. Noona delivers same-thread factual corrections under the staff-only Appa policy; Appa receives private staff reports. Persist
   review and delivery results through Sage with redacted excerpts, not raw transcripts.
 - Appa Discord diagnostics may inspect recent messages only in configured Noona/Appa-allowed channels. Redact content
   before responding or auditing, and persist only redacted diagnostic events through Sage.

@@ -373,7 +373,8 @@ def create_app(
         startup = embedded_runtime.startup_status() if hasattr(embedded_runtime, "startup_status") else {}
         phase = _normalize_string(startup.get("phase"))
         gate_reason = _normalize_string(startup.get("gateReason"))
-        should_retry = phase in {"", "idle", "cancelled"} or (phase == "skipped" and gate_reason in LOCALAI_STARTUP_RETRY_GATES)
+        model_changed = phase not in {"checking", "starting", "warming"} and bool(startup.get("model")) and startup.get("model") != runtime.model
+        should_retry = model_changed or phase in {"", "idle", "cancelled"} or (phase == "skipped" and gate_reason in LOCALAI_STARTUP_RETRY_GATES)
         if should_retry:
             embedded_runtime.start_startup_auto_start(runtime)
 

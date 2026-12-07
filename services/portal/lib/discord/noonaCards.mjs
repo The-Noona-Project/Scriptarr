@@ -17,7 +17,7 @@ export const sendNoonaCards = async ({message, recommendations, privateNotes, pu
   while (rows.size > 300) rows.delete(rows.keys().next().value);
   if (Array.isArray(privateNotes)) {
     const key = randomUUID().slice(0, 18);
-    rows.set(key, {at: Date.now(), owner: message.author.id, guildId: message.guildId, privateNotes});
+    rows.set(key, {at: Date.now(), owner: message.author.id, guildId: message.guildId, privateNotes: true});
     await message.channel.send({content: "Only you can use these note controls.", allowedMentions: {parse: []}, components: [{type: 1, components: [
       {type: 2, style: 2, label: "View my notes (private)", custom_id: `noona:notes:${key}`},
       {type: 2, style: 2, label: "Forget my notes", custom_id: `noona:forget:${key}`}]}]});
@@ -61,8 +61,13 @@ export const handleNoonaCard = async ({interaction, discord, settings, sage, pub
     || interaction.message?.author?.id !== discord?.client?.user?.id) {await interaction.editReply({content: "These controls expired or belong to another reader."}); return true;}
   const member = await interaction.guild.members.fetch({user: user.id, force: true});
   const roleIds = [...member.roles.cache.keys()];
-  if (user.id !== settings.superuserId && ![...(settings.noonaChat.readerRoleIds || []), ...(settings.appa?.adminRoleIds || [])].some(id => roleIds.includes(id))) {await interaction.editReply({content: "Reader access is required."}); return true;}
-  if (action === "notes") {await interaction.editReply({content: row.privateNotes?.length ? row.privateNotes.map(markdown).join("\n") : "No personal notes saved.", allowedMentions: {parse: []}}); return true;}
+  const access = await sage.noonaAccess({guildId: interaction.guildId, user: {discordUserId: user.id, roleIds}});
+  if (!access.ok || access.payload?.allowed !== true) {await interaction.editReply({content: "Reader access is required."}); return true;}
+  if (action === "notes") {
+    const result = await sage.noonaChat({message: "what do you remember about me?", guildId: interaction.guildId, channelId: interaction.channelId, user: {discordUserId: user.id, username: user.username, roleIds}});
+    const notes = result.payload?.privateNotes || [];
+    await interaction.editReply({content: result.ok ? notes.length ? notes.map(markdown).join("\n") : "No personal notes saved." : "Notes are unavailable right now.", allowedMentions: {parse: []}}); return true;
+  }
   if (action === "forget") {
     const result = await sage.noonaChat({message: "forget me", guildId: interaction.guildId, channelId: interaction.channelId, messageId: interaction.id, user: {discordUserId: user.id, username: user.username, roleIds}});
     if (result.ok) clearNoonaCardNotes(user.id);

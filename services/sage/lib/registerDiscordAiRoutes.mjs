@@ -1,4 +1,6 @@
 /** @file Portal-authenticated AI moderation and staff case routes. */
+import {isNoonaChatAllowed} from "./noonaChatAccess.mjs";
+import {readPortalDiscordSettings} from "./portalDiscordSettings.mjs";
 /** Register scoped AI routes without browser access to internal services.
  * @param {object} app Express application.
  * @param {{moderation: object, requireService: Function, config: object, vaultClient: object}} options Broker, authentication and moderation owner.
@@ -9,6 +11,10 @@ export const registerDiscordAiRoutes = (app, {moderation, requireService, config
   const route = (path, work) => app.post(root + path, auth, async (req, res) => {
     try {res.json(await work(req.body || {}));}
     catch (e) {res.status(e.status || 503).json({error: e.status < 500 ? e.message : "AI operation temporarily unavailable."});}
+  });
+  route("/access", async p => {
+    const account = await vaultClient.getUserByDiscordId(p.user?.discordUserId || "");
+    return {allowed: isNoonaChatAllowed(account, await readPortalDiscordSettings(vaultClient), p)};
   });
   route("/assess", p => moderation.assess(p));
   route("/pending", () => moderation.pending());

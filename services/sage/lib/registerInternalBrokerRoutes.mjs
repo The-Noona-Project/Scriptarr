@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerInternalBrokerRoutes.mjs.
  */
+import {isNoonaPrivacyCommand} from "./noonaChatMemory.mjs";
 import {registerDiscordWorkflowRoutes} from "./registerDiscordWorkflowRoutes.mjs";
 import {createDownloadAllBroker, downloadAllRequestIdError, registerDownloadAllNotificationRoutes} from "./downloadAllBroker.mjs";
 import {registerRavenIngestBroker} from "./registerRavenIngestBroker.mjs";
@@ -1806,6 +1807,10 @@ export const registerInternalBrokerRoutes = (app, {
 
   app.post("/api/internal/portal/noona-chat", withService(requireService, ["scriptarr-portal"], async (req, res) => {
     const payload = req.body || {};
+    if (isNoonaPrivacyCommand(payload.message)) {
+      const result = await noonaChatService.handlePortalMention(payload);
+      res.status(result.status || (result.ok === false ? 400 : 200)).json(result); return;
+    }
     const assessment = await moderation.assess({...payload, user: payload.user || {}});
     if (!assessment.disabled && assessment.decision.verdict !== "allow") {res.json({ok: true, reply: "I can’t answer that right now. A moderator can help if needed.", moderation: assessment}); return;}
     const result = await noonaChatService.handlePortalMention(payload);

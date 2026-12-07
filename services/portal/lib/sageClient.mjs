@@ -446,6 +446,7 @@ export const createSageClient = (config) => {
         signal: options.signal
       });
     },
+    noonaAccess(body) {return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/ai/access", {method: "POST", body, timeoutMs: 5000});},
     moderation(action, body) {return requestJson(config.sageBaseUrl, jsonHeaders, `/api/internal/portal/ai/${action}`, {method: "POST", body, timeoutMs: 25000});},
     async getNoonaArtwork(id) {
       const response = await fetch(`${config.sageBaseUrl}/api/internal/portal/ai/art/${encodeURIComponent(id)}`, {headers: authHeader, redirect: "error", signal: AbortSignal.timeout(18000)});

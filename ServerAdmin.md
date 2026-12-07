@@ -1249,3 +1249,5 @@ Oracle handles local text assessment and a CPU image classifier alongside its ex
 Sage owns durable moderation cases, decisions, strikes, and delivery receipts. Evidence is redacted and scrubbed after 30 days during reconciliation; strike eligibility lasts 24 hours. Unknown Discord send outcomes remain blocked for reconciliation instead of being blindly resent. Warnings cannot be used to hold an administrative conversation with Appa. Keep existing download, ingest, resource and TLS settings when publishing affected images through Warden.
 
 Repeated-message protection flags six identical messages of at least eight characters within ten seconds. Distinct message IDs are required; edits and duplicate gateway events do not add strikes. Recent moderation context stays in memory for at most one minute.
+
+Sage runs evidence-retention cleanup every five minutes independently of Appa gateway connectivity. Noona posts factual corrections in the original reader thread; Appa reports those corrections privately to staff.

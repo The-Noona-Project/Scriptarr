@@ -606,23 +606,23 @@ export const createPortalRuntime = ({
     }
     const payload = result?.payload || {};
     const decision = payload.decision || {};
-    const correctionDiscord = appaDiscord;
+    const correctionDiscord = settings.appa?.adminRoleIds?.length ? discord : appaDiscord;
     let corrected = false;
     let correctionError = "";
     if (correctionDiscord && result?.ok && payload.shouldCorrect && normalizeString(payload.correctionText || decision.correctionText)) {
       try {
         const privateReport = settings.appa?.adminRoleIds?.length ? settings.appa?.moderation?.reportChannelId : "";
-        if (settings.appa?.adminRoleIds?.length && !privateReport) return null;
-        const correctionMessage = await correctionDiscord.sendChannelMessage(privateReport || candidate.channelId, {
-          content: normalizeString(payload.correctionText || decision.correctionText),
+        const correctionMessage = await correctionDiscord.sendChannelMessage(candidate.channelId, {
+          content: (settings.appa?.adminRoleIds?.length ? "Correction: " : "") + normalizeString(payload.correctionText || decision.correctionText),
           allowedMentions: {parse: [], repliedUser: false},
-          ...(!privateReport && (candidate.replyMessageId || candidate.messageId) ? {
+          ...(candidate.replyMessageId || candidate.messageId ? {
             reply: {
               messageReference: candidate.replyMessageId || candidate.messageId,
               failIfNotExists: false
             }
           } : {})
         });
+        if (privateReport) await appaDiscord.sendChannelMessage(privateReport, {content: `Noona corrected a reply: https://discord.com/channels/${candidate.guildId}/${candidate.channelId}/${correctionMessage.id}`, allowedMentions: {parse: []}}).catch(() => null);
         await sage.recordNoonaReviewDelivery?.({
           guildId: candidate.guildId,
           channelId: candidate.channelId,

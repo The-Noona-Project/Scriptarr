@@ -2,6 +2,7 @@
  * @file Sage-owned public Noona chat orchestration for Portal mentions.
  */
 
+import {isNoonaChatAllowed} from "./noonaChatAccess.mjs";
 import {noonaReadingGuideReply} from "./noonaReadingGuide.mjs";
 import {createNoonaConversation} from "./noonaConversation.mjs";
 import {isRecommendationPrompt, recommendNoonaTitles, setNoonaPersonalization} from "./noonaRecommendations.mjs";
@@ -12,6 +13,7 @@ import {
 } from "./githubUpdateDigest.mjs";
 import {
   mutateNoonaChatMemory,
+  isNoonaPrivacyCommand,
   buildNoonaMemoryContext,
 } from "./noonaChatMemory.mjs";
 import {
@@ -340,8 +342,7 @@ export const createNoonaChatService = ({
     const displayName = normalizeString(user.username || user.displayName || user.globalName, "Discord Reader");
     const existingUser = await vaultClient.getUserByDiscordId?.(discordUserId).catch(() => null);
     const settings = await readPortalDiscordSettings?.();
-    const readerAllowed = settings?.guildId === payload.guildId && [...(settings.noonaChat?.readerRoleIds || []), ...(settings.appa?.adminRoleIds || [])].some(id => user.roleIds?.includes(id));
-    if (!hasPermission(existingUser, NOONA_CHAT_CAPABILITY) && !readerAllowed) {
+    if (!isNoonaChatAllowed(existingUser, settings, payload)) {
       await vaultClient.upsertDiscordUser?.({
         discordUserId,
         username: displayName,
@@ -361,8 +362,9 @@ export const createNoonaChatService = ({
       };
     }
 
-    if (payload.messageId && !/\bforget me\b/i.test(message) && !conversation.admit(payload)) return {ok: false, status: 429, reply: "Give me a moment between messages, please."};
+    if (payload.messageId && !isNoonaPrivacyCommand(message) && !conversation.admit(payload)) return {ok: false, status: 429, reply: "Give me a moment between messages, please."};
     if (/\b(?:forget me|forget (?:this|our) conversation)\b/i.test(message)) conversation.forget(payload);
+    if (/^forget (?:this|our) conversation[.!?]?$/i.test(message)) return {ok: true, reply: "I’ve cleared our conversation context. Saved notes and reading progress are unchanged.", deterministic: true};
     if (/\b(?:turn off|disable|stop)\b.*\bpersonali[sz]/i.test(message)) {
       await setNoonaPersonalization(vaultClient, discordUserId, false);
       return {ok: true, reply: "Personalized recommendations are off. Your reading progress is unchanged."};

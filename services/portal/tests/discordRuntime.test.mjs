@@ -331,9 +331,11 @@ test("portal runtime splits reader and admin commands when Appa is enabled", asy
   }
 });
 
-test("portal runtime asks Appa to review Noona public replies and posts serious corrections", async () => {
+for (const staffOnly of [false, true]) test(`portal runtime posts serious corrections in the original thread (staff-only: ${staffOnly})`, async () => {
   const noonaClient = new FakeDiscordClient();
   const appaClient = new FakeDiscordClient();
+  const appaChannels = [], fetchChannel = appaClient.channels.fetch;
+  appaClient.channels.fetch = async id => {appaChannels.push(id); return fetchChannel(id);};
   const reviewPayloads = [];
   const deliveryPayloads = [];
   const replies = [];
@@ -351,6 +353,7 @@ test("portal runtime asks Appa to review Noona public replies and posts serious 
             allowedChannelIds: []
           },
           appa: {
+            ...(staffOnly ? {adminRoleIds: ["1042864964970487968"], moderation: {reportChannelId: "990000"}} : {}),
             enabled: true,
             reviewEnabled: true,
             correctionMode: "serious",
@@ -433,8 +436,10 @@ test("portal runtime asks Appa to review Noona public replies and posts serious 
     assert.equal(reviewPayloads.length, 1);
     assert.equal(deliveryPayloads.length, 1);
     assert.equal(deliveryPayloads[0].delivered, true);
-    assert.equal(appaClient.sentChannelMessages[0].content, "Appa correction: use the admin page for that action.");
-    assert.deepEqual(appaClient.sentChannelMessages[0].reply, {
+    const corrected = staffOnly ? noonaClient.sentChannelMessages[0] : appaClient.sentChannelMessages[0];
+    assert.equal(corrected.content, (staffOnly ? "Correction: " : "") + "Appa correction: use the admin page for that action.");
+    if (staffOnly) assert.deepEqual(appaChannels, ["990000"]);
+    assert.deepEqual(corrected.reply, {
       messageReference: "noona-reply-1",
       failIfNotExists: false
     });

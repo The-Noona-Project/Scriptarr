@@ -62,3 +62,13 @@ test("a lost accepted-warning acknowledgment retries the receipt, never the Disc
   const runtime = createModerationRuntime({sage, getDiscord: () => discord, getSettings: () => ({guildId: "guild", appa: {moderation: {enabled: true, mode: "enforce", channelIds: ["chat"], reportChannelId: "staff"}}})});
   await runtime.reconcile(); assert.equal(sends, 1); assert.equal(receipts, 2);
 });
+
+test("Sage-authorized users without configured Discord roles can view fresh private notes", async () => {
+  const sent = [], user = {id: "reader", username: "Reader"}; let reply;
+  await sendNoonaCards({message: {author: user, guildId: "guild", channel: {async send(p) {sent.push(p);}}}, privateNotes: ["outdated note"]});
+  const interaction = {customId: sent[0].components[0].components[0].custom_id, user, guildId: "guild", channelId: "chat", message: {author: {id: "bot"}},
+    guild: {members: {async fetch() {return {roles: {cache: new Map()}};}}}, async deferReply() {}, async editReply(p) {reply = p;}};
+  await handleNoonaCard({interaction, discord: {client: {user: {id: "bot"}}}, settings: {noonaChat: {readerRoleIds: []}},
+    sage: {async noonaAccess() {return {ok: true, payload: {allowed: true}};}, async noonaChat() {return {ok: true, payload: {privateNotes: ["current note"]}};}}});
+  assert.equal(reply.content, "current note");
+});

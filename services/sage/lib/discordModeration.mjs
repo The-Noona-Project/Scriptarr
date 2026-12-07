@@ -68,6 +68,8 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     const result = {...job.result, actions: {...job.result.actions}, staffActor: actor.discordUserId, reviewedAt: now()};
     if (action === "confirm") {result.confirmed = true; result.dismissed = false; result.mode = settings.appa?.moderation?.mode || "observe";}
     if (action === "dismiss" || action === "undo-strike") {result.confirmed = false; result.dismissed = true;}
+    if (["timeout", "untimeout"].includes(action) && job.payload.direction !== "input") throw fail(409, "Generated reply cases cannot penalize users.");
+    if (["timeout", "untimeout"].includes(action) && settings.appa?.moderation?.mode !== "enforce") throw fail(409, "Enable enforcement before approving a timeout action.");
     if (action === "timeout" || action === "untimeout") {result.manualTimeout = action; result.mode = settings.appa?.moderation?.mode || "observe"; if (action === "timeout") {result.confirmed = true; result.dismissed = false;}}
     if (["confirm", "timeout", "untimeout"].includes(action)) {
       for (const [name, receipt] of Object.entries(result.actions)) if (receipt.phase === "failed" && (action === "confirm" || name === action)) {
@@ -77,6 +79,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     }
     await save(job, result); return {ok: true};
   });
+  const strikesFor = (rows, job) => rows.filter(r => r.payload?.guildId === job.payload.guildId && r.payload?.discordUserId === job.payload.discordUserId && r.payload?.direction === "input" && r.result?.confirmed && !r.result?.dismissed && Date.parse(r.createdAt) > clock() - 86400000 && (r.createdAt < job.createdAt || r.createdAt === job.createdAt && BigInt(r.payload.messageId) <= BigInt(job.payload.messageId))).length;
   const plan = id => serial(id, async () => {
     const job = await get(id), settings = await readSettings(), m = settings.appa?.moderation;
     if (m?.enabled && m.mode === "enforce" && job.result.manualTimeout === "untimeout") return {ok: true, job, timeoutMinutes: m.timeoutMinutes, actions: job.result.actions?.untimeout ? [] : ["untimeout"]};
@@ -89,7 +92,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     if (!confirmed || job.payload.direction !== "input") return {ok: true, actions: []};
     const all = await vault.listJobs({kind: "discord-moderation", requestedBy: "scriptarr-portal"});
     const rows = Array.isArray(all) ? all : all?.items || all?.jobs || [];
-    const strikes = rows.filter(r => r.payload?.discordUserId === job.payload.discordUserId && r.payload?.direction === "input" && r.result?.confirmed && !r.result?.dismissed && Date.parse(r.createdAt) > clock() - 86400000 && (r.createdAt < job.createdAt || r.createdAt === job.createdAt && BigInt(r.payload.messageId) <= BigInt(job.payload.messageId))).length;
+    const strikes = strikesFor(rows, job);
     const actions = ["remove", "warning-dm", "warning-public"];
     if (strikes >= m.strikesBeforeTimeout || job.result.manualTimeout === "timeout") actions.push("timeout");
     if (job.result.manualTimeout === "untimeout") actions.push("untimeout");
@@ -112,18 +115,21 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
   });
   const pending = async () => {
     const r = await vault.listJobs({kind: "discord-moderation"}), rows = Array.isArray(r) ? r : r?.items || r?.jobs || [];
-    const pending = [];
+    const pending = [], settings = await readSettings();
     for (const job of rows) {
       if (Date.parse(job.payload?.expiresAt) <= clock()) {
         if (job.payload.excerpt || job.result.decision?.reason) await save({...job, payload: {...job.payload, excerpt: ""}}, {...job.result, decision: {verdict: "review", reason: ""}, dismissed: true});
         continue;
       }
       const actions = job.result.actions || {};
-      if (!actions.report || Object.values(actions).some(r => ["sending", "ambiguous"].includes(r.phase)) || !job.result.dismissed && job.result.mode === "enforce" && job.payload.direction === "input" && (job.result.confirmed || job.result.decision.verdict === "block") && ["remove", "warning-dm", "warning-public"].some(a => !actions[a])) pending.push(job);
+      const enforce = settings.appa?.moderation?.mode === "enforce" && job.result.mode === "enforce";
+      const timeoutPending = enforce && ((job.result.manualTimeout === "untimeout" && !actions.untimeout) || !job.result.dismissed && !actions.timeout && (job.result.manualTimeout === "timeout" || job.result.confirmed && strikesFor(rows, job) >= settings.appa.moderation.strikesBeforeTimeout));
+      if (timeoutPending || !actions.report || Object.values(actions).some(r => ["sending", "ambiguous"].includes(r.phase)) || !job.result.dismissed && job.result.mode === "enforce" && job.payload.direction === "input" && (job.result.confirmed || job.result.decision.verdict === "block") && ["remove", "warning-dm", "warning-public"].some(a => !actions[a])) pending.push(job);
     }
     return {ok: true, cases: pending.slice(0, 100)};
   };
   const api = {assess, confirm, plan, claim, receipt, pending, async cases(actor) {await staff(actor); const r = await vault.listJobs({kind: "discord-moderation"});
     return (Array.isArray(r) ? r : r?.items || r?.jobs || []).filter(j => Date.parse(j.payload?.expiresAt) > clock()).slice(0, 100);}};
+  const retention = setInterval(() => {void pending().catch(() => {});}, 300000); retention.unref?.();
   instances.set(vault, api); return api;
 };
