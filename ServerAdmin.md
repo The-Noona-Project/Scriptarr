@@ -1253,3 +1253,5 @@ Repeated-message protection flags six identical messages of at least eight chara
 Sage runs evidence-retention cleanup every five minutes independently of Appa gateway connectivity. Noona posts factual corrections in the original reader thread; Appa reports those corrections privately to staff.
 
 Announcement updates describe reader benefits without maintenance instructions or a forced “Try it” section. Technical commit links are labeled separately. Malformed AI formatting gets one bounded retry; unavailable or degraded summaries remain pending for the next update check. Edited moderation messages receive a new case revision, preserving old evidence and rejecting stale staff controls.
+
+Announcement checks exclude merge-only ranges and retry summaries exceeding three bullets before leaving them pending.

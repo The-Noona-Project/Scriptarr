@@ -72,6 +72,7 @@ export const validateGithubUpdateSummary = (summary, payload = {}) => {
   if (!hasSummarySection(normalized, "What changed")) {
     return {ok: false, reason: "missing-sections"};
   }
+  if ((normalized.match(/^\s*[-*•]\s+/gm) || []).length > 3) return {ok: false, reason: "too-many-bullets"};
   if (FALLBACK_SUMMARY_PATTERNS.some((pattern) => pattern.test(normalized))) {
     return {ok: false, reason: "degraded-provider"};
   }
@@ -232,7 +233,7 @@ const fetchCommitsSince = async ({fetchImpl, token, branch, baselineSha}) => {
     path: `/repos/${encodeURIComponent(GITHUB_UPDATE_REPOSITORY.owner)}/${encodeURIComponent(GITHUB_UPDATE_REPOSITORY.repo)}/compare/${encodeURIComponent(baselineSha)}...${encodeURIComponent(branch)}`
   });
   const meaningful = normalizeArray(compare.commits).filter(entry => !/^Merge (?:pull request|branch)\b/i.test(normalizeString(entry.commit?.message)));
-  const commits = (meaningful.length ? meaningful : normalizeArray(compare.commits)).slice(-MAX_COMMITS_PER_DIGEST).map(toCommitDigestRow);
+  const commits = meaningful.slice(-MAX_COMMITS_PER_DIGEST).map(toCommitDigestRow);
   return {
     commits,
     aheadBy: Number.parseInt(String(compare.ahead_by || commits.length), 10) || commits.length,
@@ -262,7 +263,7 @@ const buildOracleMessage = ({branch, baseSha, compareUrl, commits, truncated}) =
   "Portal renders traceability and links separately, so your output must be only the polished summary body.",
   truncated ? `Note: this digest includes the newest ${MAX_COMMITS_PER_DIGEST} commits from a larger range.` : "",
   "Reader/admin-facing change hints:",
-  ...commits.map((commit) => `- ${simplifyCommitTitleForPrompt(commit.title)}`)
+  ...commits.slice(-3).map((commit) => `- ${simplifyCommitTitleForPrompt(commit.title)}`)
 ].filter(Boolean).join("\n");
 
 const requestOracleSummary = async ({config, serviceJson, branch, baseSha, compareUrl, commits, truncated}) => {
@@ -282,13 +283,14 @@ const requestOracleSummary = async ({config, serviceJson, branch, baseSha, compa
     }
   });
   const reply = normalizeString(result?.payload?.reply || result?.payload?.text || result?.payload?.summary)
-    .replace(/^\s*(?:#{1,4}\s*)?What changed\s*:?\s*$/gim, "**What changed**");
+    .replace(/^\s*(?:#{1,4}\s*)?What changed\s*:?\s*$/gim, "**What changed**")
+    .replace(/\s*(\*\*What changed:?\*\*)\s*/i, "\n\n$1\n").trim();
   if (!result?.ok) {
     throw new Error(normalizeString(result?.payload?.error, "Oracle did not return an update summary."));
   }
   const validation = validateGithubUpdateSummary(reply, normalizeObject(result?.payload, {}) || {});
   if (!validation.ok) {
-    if (attempt === 0 && validation.reason === "missing-sections") continue;
+    if (attempt === 0 && ["missing-sections", "too-many-bullets"].includes(validation.reason)) continue;
     throw new Error(`Oracle update summary rejected: ${validation.reason}.`);
   }
   return reply.slice(0, 1800);
