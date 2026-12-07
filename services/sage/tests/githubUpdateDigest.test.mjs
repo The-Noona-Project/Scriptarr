@@ -391,3 +391,8 @@ test("update summaries recover formatting without inventing reader maintenance t
  assert.equal((await service.checkForNewCommits()).status,"ready");assert.equal(calls,2);assert.match(vault.read(GITHUB_UPDATE_DIGEST_SETTING_KEY).pending.summary,/\*\*What changed\*\*/);
  assert.equal(validateGithubUpdateSummary("Joining is easier.\n**What changed**\n- Reader access follows screening.").ok,true);
 });
+
+test("announcement digests reject long bullet dumps and ignore merge-only ranges",async()=>{
+ assert.equal(validateGithubUpdateSummary("**What changed**\n- A\n- B\n- C\n- D").reason,"too-many-bullets");
+ const vault=await createVault({[GITHUB_UPDATE_DIGEST_SETTING_KEY]:{lastPostedSha:"base-sha"}});const service=createGithubUpdateDigestService({config:{},vaultClient:vault,fetchImpl:createGithubFetch({commits:[commit("abc123def4567890","Merge pull request #49 from feature")] }),serviceJson:async()=>{throw Error("A merge alone is not another announcement");}});assert.equal((await service.checkForNewCommits()).status,"current");
+});

@@ -283,3 +283,5 @@ Noona can chat in configured conversation channels, answer direct mentions or re
 Appa is the staff assistant and moderation bot. Configure staff roles, monitored channels, and a private report channel in **Admin → Discord**. Start with **Report only**, review cases, then enable enforcement. Confirmed violations receive a private warning and a brief public notice; three strikes within 24 hours produce a ten-minute timeout by default. Uncertain assessments require moderator review. All checks run locally; unsupported media is reported for review.
 
 Announcement updates describe reader benefits without maintenance instructions or a forced “Try it” section. Technical commit links are labeled separately. Malformed AI formatting gets one bounded retry; unavailable or degraded summaries remain pending for the next update check. Edited moderation messages receive a new case revision, preserving old evidence and rejecting stale staff controls.
+
+Site news is limited to three benefit bullets; merge commits alone do not produce repeat announcements.
