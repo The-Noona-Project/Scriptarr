@@ -60,7 +60,8 @@ Raven is Scriptarr's Java download, library, metadata, and VPN-aware download en
   segment. Full-first-page thumbnails are separate variants, never a cropped first segment.
 - `ingest-worker` branches before Spring bootstrap and cannot instantiate providers, VPN, downloader, recovery, or
   catalog writers. It uses verified Sage TLS, scratch only, real WebP encode/decode readiness, q85/m4, two threads,
-  one page/chapter and the single durable pool lease. The coordinator waits without local encode fallback.
+  one page per chapter and one or two durable pool leases matching Warden's bounded chapter concurrency. Independent
+  lanes must not interrupt one another. The coordinator waits without local encode fallback.
 - Conversion claims and progress use Sage/Vault leases and epochs; publication checkpoints the chapter atomically
   with completion. Cancel uses the captured server coordinatorGeneration, so an older waiter cannot cancel a newer
   retry. Accept exact immutable artifact replay, reject changed hashes, bound actual streamed/extracted bytes, and

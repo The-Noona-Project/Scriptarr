@@ -9,6 +9,7 @@ const parsePositiveInteger = (value, fallback) => {
 };
 
 export const resolveVaultConfig = (env = process.env) => ({
+  conversionCapacity: resolveConversionCapacity(env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY),
   port: Number.parseInt(env.SCRIPTARR_VAULT_PORT || "3005", 10),
   driver: env.SCRIPTARR_VAULT_DRIVER || "mysql",
   mysql: {
@@ -23,3 +24,10 @@ export const resolveVaultConfig = (env = process.env) => ({
   mysqlKeepAliveIntervalMs: parseNonNegativeInteger(env.SCRIPTARR_MYSQL_KEEPALIVE_INTERVAL_MS, 45000),
   slowStoreOperationMs: parsePositiveInteger(env.SCRIPTARR_VAULT_SLOW_STORE_OPERATION_MS, 2000)
 });
+
+/** Validate the Warden-owned live chapter pool bound without changing immutable output profiles. */
+const resolveConversionCapacity = value => {
+  if (value == null || value === "") return 1;
+  if (!["1", "2"].includes(String(value))) throw new Error("Conversion pool capacity must be 1 or 2.");
+  return Number(value);
+};

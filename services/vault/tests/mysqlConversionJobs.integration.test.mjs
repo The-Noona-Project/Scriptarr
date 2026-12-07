@@ -14,6 +14,7 @@ test("MySQL 8.4 serializes conversion claims and atomically publishes chapters w
   assert.equal(proof.passed, true);
   assert.equal(proof.concurrentClaims, 12);
   assert.equal(proof.encodingCapacity, 1);
+  assert.equal(proof.parallelCapacityProved, 2);
   assert.equal(proof.rollbackProved, true);
   assert.equal(proof.scopedResetPreservationProved, true);
   assert.equal(proof.coordinatorCancellationRaceProved, true);

@@ -179,8 +179,10 @@ To offload encoding, add optional service `scriptarr-raven-worker` to the remote
 can independently pin that artifact; it otherwise inherits the coordinator image. It has no public port, canonical
 download mount, Docker socket, GPU access or VPN capability.
 
-Worker CPU/memory limits are fixed at 2 CPUs and 4 GiB, with a 4 GiB combined memory/swap ceiling. Its JVM heap is 1536 MiB to retain
-encoder/native headroom. Encoding uses one chapter job, one page at a time and two threads. Only `raven-worker/scratch`
+Set `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY` consistently on both Wardens: `1` (default) uses 2 CPUs/4 GiB;
+`2` uses 4 CPUs/6 GiB and two independent chapter lanes. The combined memory/swap ceiling matches memory, and
+the JVM heap remains 1536 MiB for native headroom. Warden injects the same global pool bound into Vault. Each chapter
+keeps one page at a time, two encoder threads, and the unchanged q85/m4 profile. Only `raven-worker/scratch`
 and `raven-worker/logs` are writable mounts. Missing worker capacity waits without enabling Plex encoding; reader
 services remain available. A matching unhealthy worker is reported rather than repeatedly recreated.
 An unassigned or unhealthy worker sets `ingestDegraded` without failing the platform health check.

@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Standalone worker lifecycle, deliberately started before any coordinator Spring beans exist. */
 public final class IngestWorkerRuntime {
@@ -24,21 +25,25 @@ public final class IngestWorkerRuntime {
     private IngestWorkerRuntime() { }
 
     /**
-     * Run one chapter at a time, using only Sage leases and disposable worker scratch.
+     * Run bounded independent chapter lanes, using only Sage leases and disposable worker scratch.
      * @param env isolated worker environment
      * @throws Exception when startup configuration or health binding is invalid
      */
     public static void run(Map<String, String> env) throws Exception {
+        int concurrency = chapterConcurrency(env);
         String workerId = env.getOrDefault("SCRIPTARR_RAVEN_WORKER_ID", "");
         if (!workerId.matches("[A-Za-z0-9_-]{1,100}")) throw new IllegalArgumentException("A bounded worker identity is required.");
         Path root = Path.of(env.getOrDefault("SCRIPTARR_RAVEN_WORKER_SCRATCH_ROOT", "/work")).toAbsolutePath().normalize(); Files.createDirectories(root);
         if (Files.isSymbolicLink(root)) throw new IOException("Worker scratch must not be a symbolic link.");
-        IngestBrokerClient broker = new IngestBrokerClient(env); AtomicBoolean active = new AtomicBoolean(), selfTest = new AtomicBoolean(), stopping = new AtomicBoolean(); AtomicLong brokerSeen = new AtomicLong();
+        IngestBrokerClient broker = new IngestBrokerClient(env); AtomicInteger active = new AtomicInteger(); AtomicBoolean selfTest = new AtomicBoolean(), stopping = new AtomicBoolean(); AtomicLong brokerSeen = new AtomicLong();
         String instanceId = UUID.randomUUID().toString();
         HttpServer health = HttpServer.create(new InetSocketAddress(Integer.parseInt(env.getOrDefault("SERVER_PORT", "8080"))), 0);
         health.createContext("/health", exchange -> { boolean ready = selfTest.get() && System.currentTimeMillis() - brokerSeen.get() < 120000;
-            byte[] body = ("{\"status\":\"ok\",\"role\":\"ingest-worker\",\"ready\":" + ready + ",\"jobActive\":" + active.get() + "}").getBytes(StandardCharsets.UTF_8); exchange.getResponseHeaders().set("Content-Type", "application/json"); exchange.sendResponseHeaders(200, body.length); exchange.getResponseBody().write(body); exchange.close(); });
-        health.start(); Thread poller = Thread.currentThread(); Runtime.getRuntime().addShutdownHook(new Thread(() -> { stopping.set(true); poller.interrupt(); MediaProcess.stopAll(); health.stop(0); }));
+            int activeJobs = active.get();
+            byte[] body = ("{\"status\":\"ok\",\"role\":\"ingest-worker\",\"ready\":" + ready + ",\"jobActive\":" + (activeJobs > 0)
+                + ",\"activeJobs\":" + activeJobs + ",\"chapterConcurrency\":" + concurrency + "}").getBytes(StandardCharsets.UTF_8); exchange.getResponseHeaders().set("Content-Type", "application/json"); exchange.sendResponseHeaders(200, body.length); exchange.getResponseBody().write(body); exchange.close(); });
+        var lanes = Executors.newFixedThreadPool(concurrency);
+        health.start(); Thread supervisor = Thread.currentThread(); Runtime.getRuntime().addShutdownHook(new Thread(() -> { stopping.set(true); supervisor.interrupt(); lanes.shutdownNow(); MediaProcess.stopAll(); health.stop(0); }));
         var liveness = Executors.newSingleThreadScheduledExecutor();
         liveness.scheduleWithFixedDelay(() -> {
             try { broker.json("POST", "/workers/heartbeat", Map.of("workerId", workerId, "instanceId", instanceId,
@@ -46,9 +51,46 @@ public final class IngestWorkerRuntime {
             catch (Exception unavailable) { brokerSeen.set(0); }
         }, 0, 20, TimeUnit.SECONDS);
         Runtime.getRuntime().addShutdownHook(new Thread(liveness::shutdownNow));
+        try {
+            while (!selfTest.get()) {
+                selfTest.set(new WebpChapterEncoder().selfTest(root.resolve("self-test")));
+                if (!selfTest.get()) TimeUnit.SECONDS.sleep(30);
+            }
+            var tasks = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int index = 0; index < concurrency; index++) tasks.add(lanes.submit(() -> {
+                try { poll(broker, workerId, instanceId, root, active, stopping, brokerSeen); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            }));
+            lanes.shutdown();
+            while (!lanes.awaitTermination(30, TimeUnit.SECONDS)) {
+                if (stopping.get()) break;
+                for (var task : tasks) if (task.isDone()) { task.get(); throw new IOException("A chapter worker lane stopped unexpectedly."); }
+            }
+        } finally { stopping.set(true); lanes.shutdownNow(); liveness.shutdownNow(); health.stop(0); }
+    }
+
+    /** @param env worker-only runtime settings @return bounded independent lane count */
+    static int chapterConcurrency(Map<String, String> env) {
+        String value = env.getOrDefault("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", "1");
+        if (!java.util.Set.of("1", "2").contains(value)) throw new IllegalArgumentException("WebP chapter concurrency must be 1 or 2.");
+        return Integer.parseInt(value);
+    }
+
+    /**
+     * Poll one independent lane; interruption and lease secrets never cross lane boundaries.
+     * @param broker thread-safe Sage transport
+     * @param workerId shared worker identity
+     * @param instanceId current process instance
+     * @param root scratch-only storage
+     * @param active actual active claim count
+     * @param stopping process shutdown fence
+     * @param brokerSeen last successful broker contact
+     * @throws InterruptedException when the lane is stopped
+     */
+    private static void poll(IngestBrokerClient broker, String workerId, String instanceId, Path root, AtomicInteger active,
+                             AtomicBoolean stopping, AtomicLong brokerSeen) throws InterruptedException {
         String claimId = UUID.randomUUID().toString(), leaseToken = UUID.randomUUID().toString() + UUID.randomUUID();
-        while (!Thread.currentThread().isInterrupted()) {
-            if (!selfTest.get()) { selfTest.set(new WebpChapterEncoder().selfTest(root.resolve("self-test"))); if (!selfTest.get()) { TimeUnit.SECONDS.sleep(30); continue; } }
+        while (!Thread.currentThread().isInterrupted() && !stopping.get()) {
             JsonNode claim;
             try { claim = broker.json("POST", "/claims", Map.of("workerId", workerId, "instanceId", instanceId, "claimId", claimId, "leaseToken", leaseToken,
                 "capabilities", Map.of("format", "webp", "profileVersion", 1, "selfTestPassed", true)), null); brokerSeen.set(System.currentTimeMillis()); }
@@ -59,10 +101,10 @@ public final class IngestWorkerRuntime {
                 TimeUnit.SECONDS.sleep(5); continue;
             }
             if (claim == null) { claimId = UUID.randomUUID().toString(); leaseToken = UUID.randomUUID().toString() + UUID.randomUUID(); TimeUnit.SECONDS.sleep(5); continue; }
-            active.set(true);
+            active.incrementAndGet();
             try { process(broker, workerId, leaseToken, claim, root); }
             catch (InterruptedException leaseLost) { Thread.interrupted(); if (stopping.get()) break; }
-            finally { active.set(false); claimId = UUID.randomUUID().toString(); leaseToken = UUID.randomUUID().toString() + UUID.randomUUID(); }
+            finally { active.decrementAndGet(); claimId = UUID.randomUUID().toString(); leaseToken = UUID.randomUUID().toString() + UUID.randomUUID(); }
         }
     }
 
@@ -82,11 +124,14 @@ public final class IngestWorkerRuntime {
         AtomicReference<WebpChapterEncoder.Progress> progress = new AtomicReference<>(new WebpChapterEncoder.Progress(0, job.path("spec").path("input").path("sourcePageCount").asInt(), 0, 0));
         AtomicLong expires = new AtomicLong(Instant.parse(lease.path("expiresAt").asText()).toEpochMilli());
         var heartbeat = Executors.newSingleThreadScheduledExecutor();
+        AtomicBoolean finished = new AtomicBoolean();
         heartbeat.scheduleWithFixedDelay(() -> {
             try { WebpChapterEncoder.Progress snapshot = progress.get(); JsonNode next = broker.jsonUntil("POST", "/jobs/" + id + "/heartbeat", Map.of("workerId", workerId, "epoch", epoch,
                 "completedLogicalPages", snapshot.completedLogicalPages(), "totalLogicalPages", snapshot.totalLogicalPages(), "completedSegments", snapshot.completedSegments(), "totalSegments", snapshot.totalSegments()), token, expires.get());
                 String until = next.path("lease").path("expiresAt").asText(); if (!until.isBlank()) expires.set(Instant.parse(until).toEpochMilli());
-            } catch (Exception unavailable) { if (unavailable instanceof IngestBrokerClient.Rejected rejected && java.util.Set.of(403, 404, 409, 410).contains(rejected.status()) || System.currentTimeMillis() >= expires.get()) owner.interrupt(); }
+            } catch (Exception unavailable) { synchronized (finished) {
+                if (!finished.get() && (unavailable instanceof IngestBrokerClient.Rejected rejected && java.util.Set.of(403, 404, 409, 410).contains(rejected.status()) || System.currentTimeMillis() >= expires.get())) owner.interrupt();
+            } }
         }, 20, 20, TimeUnit.SECONDS);
         String phase = "input_transfer";
         try {
@@ -103,6 +148,7 @@ public final class IngestWorkerRuntime {
                     + (failure instanceof IngestBrokerClient.Rejected rejected ? ", HTTP " + rejected.status() : "") + "); canonical input is unchanged.")), token); }
             catch (IOException ignored) { /* A lost lease cannot publish or mutate another execution. */ }
         } finally {
+            synchronized (finished) { finished.set(true); }
             heartbeat.shutdownNow();
             try { delete(scratch); } catch (IOException ignored) { /* Only disposable worker scratch may remain. */ }
         }

@@ -228,9 +228,7 @@ public final class LibraryIngestService {
      * @return hardware status payload
      */
     public Map<String, Object> hardwareStatus() {
-        if (remote != null && remote.required()) return Map.of("profile", "remote-webp", "required", false, "state", "ready",
-            "encoder", "worker/ffmpeg-libwebp", "format", "webp", "mediaType", "image/webp", "pageConcurrency", 1, "encoderSlots", 1,
-            "message", "Conversion waits for an assigned remote worker; Plex never encodes locally.");
+        if (remote != null && remote.required()) return remote.hardwareStatus();
         PageTranscoder.Readiness encoder = transcoder.readiness();
         boolean required = transcoder.requiresNvidiaRuntime();
         Map<String, Object> status = new LinkedHashMap<>();

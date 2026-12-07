@@ -141,11 +141,26 @@ try {
       const [rows] = await inspector.query("SELECT * FROM raven_title_aliases WHERE alias_title_id IN (?,?) ORDER BY alias_title_id", ["6639ab89-297c-4516-9228-913f0f020cb4", "merged-alias"]);
       return rows;
     }});
+    // Independent store instances must still serialize a two-slot pool under the same MySQL row lock.
+    const parallelA = createStore({...config, conversionCapacity: 2}), parallelB = createStore({...config, conversionCapacity: 2});
+    try {
+      await parallelA.init(); await parallelB.init();
+      for (let index = 0; index < 4; index++) await parallelA.createConversionJob(request(`parallel-proof-${index}`));
+      const claims = await Promise.all(Array.from({length: 12}, (_, index) => (index % 2 ? parallelA : parallelB).claimConversionJob(worker(200 + index))));
+      const accepted = claims.filter(Boolean);
+      assert.equal(accepted.length, 2); assert.equal(new Set(accepted.map(row => row.job.jobId)).size, 2);
+      assert.equal((await parallelA.getConversionPool()).capacity, 2);
+      assert.equal((await first.getConversionPool()).activeJobs, 2, "A rollback must observe both existing leases.");
+      assert.equal(await first.claimConversionJob(worker(230)), null, "Reduced capacity must not accept a third job.");
+      const retained = await parallelB.getConversionJob(accepted[1].job.jobId);
+      await parallelA.cancelConversionJob(accepted[0].job.jobId, {expectedEpoch: accepted[0].lease.epoch});
+      assert.deepEqual(await parallelB.getConversionJob(retained.jobId), retained, "Cancelling one lane cannot change the other.");
+    } finally { await parallelA.close?.(); await parallelB.close?.(); }
   } finally {
     await first.close?.(); await second.close?.(); await inspector?.end();
     if (/^vault_conversion_[a-f0-9]{32}$/.test(database)) await admin.query("DROP DATABASE IF EXISTS ??", [database]);
     await admin.end();
   }
-  console.log(JSON.stringify({passed:true,concurrentClaims:12,encodingCapacity:1,rollbackProved:true,scopedResetPreservationProved:true,coordinatorCancellationRaceProved:true,versionedOrderingRoundtripProved:true,canonicalTitleIdentityProved:true}));
+  console.log(JSON.stringify({passed:true,concurrentClaims:12,encodingCapacity:1,parallelCapacityProved:2,rollbackProved:true,scopedResetPreservationProved:true,coordinatorCancellationRaceProved:true,versionedOrderingRoundtripProved:true,canonicalTitleIdentityProved:true}));
   process.exit(0);
 } catch(error) { console.error(error.stack); process.exit(1); }

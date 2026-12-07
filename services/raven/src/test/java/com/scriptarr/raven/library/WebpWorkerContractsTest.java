@@ -14,6 +14,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Pure geometry, input-bound, TLS and actual maintenance writer contracts. */
 class WebpWorkerContractsTest {
+    /** Invalid lane counts fail before creating a broker, health listener or encoder. */
+    @Test void workerLaneCountIsBoundedWithoutChangingPagePolicy() {
+        assertEquals(1, IngestWorkerRuntime.chapterConcurrency(Map.of()));
+        assertEquals(2, IngestWorkerRuntime.chapterConcurrency(Map.of("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", "2")));
+        for (String value : List.of("", "0", "3", "2.0", "bad")) assertThrows(IllegalArgumentException.class,
+            () -> IngestWorkerRuntime.chapterConcurrency(Map.of("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", value)));
+        assertEquals(1, RemoteChapterProcessor.PROFILE.get("pageConcurrency"));
+        assertEquals(85, RemoteChapterProcessor.PROFILE.get("quality"));
+    }
     /** Normal odd pages remain one logical full-resolution image. */
     @Test void normalOddPageIsNotPaddedOrResized() {
         assertEquals(List.of(new WebpSegmentation.Rectangle(0, 0, 0, 257, 513)), WebpSegmentation.split(257, 513));

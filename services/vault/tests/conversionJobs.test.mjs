@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {test} from "node:test";
 import {createConversionJobs, createMemoryConversionRepository, normalizeConversionSpec} from "../lib/conversionJobs.mjs";
 import {createStore} from "../lib/createStore.mjs";
+import {resolveVaultConfig} from "../lib/config.mjs";
 
 const spec = (chapterId = "chapter-1") => ({input: {titleId: "title-1", chapterId, sourceFingerprint: {sha256: "a".repeat(64), size: 123}, sourcePageCount: 2, archiveName: "chapter.cbz", entries: ["001.png", "002.png"]}});
 const claim = (workerId = "worker-1", claimId = "claim-1") => ({workerId, instanceId: `${workerId}-instance`, claimId, leaseToken: `${workerId.replace(/-/g, "_")}_` + "T".repeat(40), capabilities: {format: "webp", profileVersion: 1, selfTestPassed: true}});
@@ -10,12 +11,59 @@ const artifact = {sha256: "b".repeat(64), manifestSha256: "c".repeat(64), size: 
 const readyChapter = {id: "chapter-1", label: "Chapter 1", chapterNumber: "1", pageCount: 2, sourcePageCount: 2, expectedPageCount: 2,
   available: true, ingestStatus: "ready", ingestRevision: "webp-0123456789abcdef", ingestedPageCount: 2, expectedSegmentCount: 3,
   ingestedSegmentCount: 3, segmentsReady: true, ingestManifestPath: "/downloads/ingested/manhua/title-1/chapter-1/webp-0123456789abcdef/manifest.json", ingestedAt: "2026-11-08T00:00:00.000Z"};
-const fixture = () => {
+const fixture = (capacity = 1) => {
   let clock = Date.parse("2026-11-08T00:00:00Z");
   const repository = createMemoryConversionRepository({now: () => clock});
-  return {repository, store: createConversionJobs({repository, now: () => clock, publishChapter: async (_tx, _job, chapter) => chapter}), advance: ms => { clock += ms; }};
+  return {repository, store: createConversionJobs({repository, now: () => clock, capacity, publishChapter: async (_tx, _job, chapter) => chapter}), advance: ms => { clock += ms; }};
 };
 const fenced = error => error.status === 409 && error.code === "CONVERSION_FENCE_CONFLICT";
+
+test("two-lane capacity admits exactly two distinct claims and cancellation preserves the other lane", async () => {
+  const {store} = fixture(2);
+  for (let i = 0; i < 4; i++) await store.createConversionJob(spec(`parallel-${i}`));
+  const requests = Array.from({length: 12}, (_, i) => claim("same-worker", `lane-${i}`));
+  const replies = await Promise.all(requests.map(request => store.claimConversionJob(request)));
+  const accepted = replies.map((reply, index) => ({reply, request: requests[index]})).filter(x => x.reply);
+  assert.equal(accepted.length, 2);
+  assert.equal(new Set(accepted.map(x => x.reply.job.jobId)).size, 2);
+  for (const {reply, request} of accepted) assert.deepEqual(await store.claimConversionJob(request), reply);
+  const [first, second] = accepted;
+  const secondBefore = await store.getConversionJob(second.reply.job.jobId);
+  await store.cancelConversionJob(first.reply.job.jobId, {expectedEpoch: first.reply.lease.epoch});
+  assert.deepEqual(await store.getConversionJob(second.reply.job.jobId), secondBefore);
+  await store.renewConversionJob(second.reply.job.jobId, {...second.request, epoch: second.reply.lease.epoch, completedLogicalPages: 1});
+  assert.ok(await store.claimConversionJob(claim("same-worker", "replacement")));
+  assert.equal((await store.getConversionPool()).activeJobs, 2);
+});
+
+test("restart and capacity rollback retain both live leases, and expired epochs cannot publish", async () => {
+  const {store, repository, advance} = fixture(2);
+  for (let i = 0; i < 3; i++) await store.createConversionJob(spec(`restart-${i}`));
+  const requests = [claim("worker", "one"), claim("worker", "two")];
+  const replies = await Promise.all(requests.map(request => store.claimConversionJob(request)));
+  const rollback = createConversionJobs({repository, capacity: 1});
+  assert.equal((await rollback.getConversionPool()).activeJobs, 2);
+  assert.equal(await rollback.claimConversionJob(claim("worker", "third")), null);
+  for (const [index, reply] of replies.entries()) assert.deepEqual(await rollback.claimConversionJob(requests[index]), reply);
+  advance(120001);
+  const restarted = createConversionJobs({repository, capacity: 2});
+  const recovered = await Promise.all(["new-one", "new-two"].map(id => restarted.claimConversionJob(claim("worker", id))));
+  assert.equal(recovered.filter(Boolean).length, 2);
+  for (const [index, reply] of replies.entries()) await assert.rejects(store.submitConversionJob(reply.job.jobId, {...requests[index], epoch: reply.lease.epoch, artifact}), fenced);
+});
+
+test("deployment capacity validation is strict and reaches the cached store without changing job identity", async () => {
+  assert.equal(resolveVaultConfig({}).conversionCapacity, 1);
+  assert.equal(resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: "2"}).conversionCapacity, 2);
+  for (const capacity of [0, 3, "2", NaN]) assert.throws(() => createConversionJobs({repository: {}, capacity}), /capacity/);
+  for (const value of ["0", "3", "2.0", "bad"]) assert.throws(() => resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: value}), /capacity/);
+  const single = createStore({driver: "memory"}), parallel = createStore({driver: "memory", conversionCapacity: 2});
+  await single.init(); await parallel.init();
+  try {
+    assert.equal((await parallel.getConversionPool()).capacity, 2);
+    assert.equal((await single.createConversionJob(spec())).jobId, (await parallel.createConversionJob(spec())).jobId);
+  } finally { await single.close?.(); await parallel.close?.(); }
+});
 
 for (const alreadyCancelled of [false, true]) test(`interrupted legacy publication survives ${alreadyCancelled ? "pre-upgrade" : "new"} cancellation and retry`, async () => {
   const {store, repository} = fixture(), job = await store.createConversionJob(spec()), leased = await store.claimConversionJob(claim());

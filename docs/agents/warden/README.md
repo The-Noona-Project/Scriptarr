@@ -55,7 +55,8 @@
 - The worker gets only its own credential, HTTPS Sage URL, exact read-only CA and scratch/log paths. Its credential
   enters only Sage's service-token map, never Portal or Vault's maps. No Docker socket, canonical downloads, VPN,
   metadata/provider credentials, NVIDIA grants or NET_ADMIN belong in the worker.
-- Fix worker CPU/memory/combined memory-swap at 2 CPUs/4 GiB/4 GiB, heap 1536 MiB, encode threads 2, pages 1, chapters 1. Check swap and read-only
+- `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY` is the single deployment input: one lane/2 CPUs/4 GiB or two lanes/4 CPUs/6 GiB.
+  Inject the matching Vault pool capacity; combined memory-swap equals memory, heap remains 1536 MiB, encode threads 2 and pages 1 per chapter. Check swap and read-only
   mount drift, in addition to the existing CPU/memory/device checks. Broker unavailability is diagnostic liveness;
   unhealthy optional initialization must not fail other services or cause recreation storms.
   Docker checks the worker's explicit `ready:true` (real WebP codec probe plus recent authenticated Sage traffic),

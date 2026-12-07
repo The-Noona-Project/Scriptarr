@@ -1,5 +1,9 @@
 # Vault AI Notes
 
+- Conversion capacity is one or two live chapter leases, injected by Warden through `SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY`.
+  Keep claims under the same transactional pool lock, replay existing claims before the capacity check, and never
+  cancel live jobs when reducing capacity. This scheduling setting must not change immutable output profiles or IDs.
+
 - Vault owns users, roles, permissions, sessions, requests, settings, secrets, progress, generic jobs, and the
   shared cache over MySQL.
 - Vault now persists reusable permission groups, user-group assignments, and the shared durable event log in addition
