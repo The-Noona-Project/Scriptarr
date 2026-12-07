@@ -27,6 +27,26 @@ import static org.mockito.Mockito.*;
 
 /** Actual HTTP protocol checks across coordinator ownership, waiting, fencing and completion replay. */
 class RemoteChapterProcessorTest {
+    /** Pool diagnostics reflect observed capacity and never claim jobs or report malformed capacity as ready. */
+    @Test void hardwareDiagnosticsObservePoolWithoutMutations(@TempDir Path root) throws Exception {
+        var json = new ObjectMapper(); AtomicInteger calls = new AtomicInteger();
+        var pool = json.createObjectNode().put("capacity", 2).put("activeJobs", 2);
+        pool.putArray("workers").addObject().put("ready", true);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/internal/raven-ingest/pool", exchange -> {
+            assertEquals("GET", exchange.getRequestMethod()); calls.incrementAndGet(); byte[] bytes = json.writeValueAsBytes(pool);
+            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+        });
+        server.start();
+        try {
+            var processor = new RemoteChapterProcessor(new FakeRavenBrokerClient(), root,
+                new IngestBrokerClient(Map.of("SCRIPTARR_SAGE_BASE_URL", "http://127.0.0.1:" + server.getAddress().getPort())), true);
+            assertEquals(2, processor.hardwareStatus().get("encoderSlots"));
+            assertEquals(2, processor.hardwareStatus().get("activeJobs")); assertEquals(2, calls.get());
+            pool.put("capacity", 0);
+            assertEquals("waiting-for-worker", processor.hardwareStatus().get("state"));
+        } finally { server.stop(0); }
+    }
     /** @param root isolated files @throws Exception when fixture transport or publication fails */
     @Test void completionBindsTheActualRetainedManifestRatherThanTheNewExecution(@TempDir Path root) throws Exception {
         try (Fixture f = new Fixture(root); var manifests = mockStatic(DerivedPageManifest.class)) {

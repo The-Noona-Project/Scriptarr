@@ -86,6 +86,25 @@ public final class RemoteChapterProcessor {
     /** @return whether this coordinator requires remote WebP conversion */
     public boolean required() { return required; }
 
+    /** @return observed broker capacity and activity without claiming work or changing conversion state */
+    public Map<String, Object> hardwareStatus() {
+        try {
+            JsonNode pool = unwrap(client.jsonUntil("GET", "/pool", null, null, System.currentTimeMillis() + 5000));
+            int capacity = pool.path("capacity").asInt();
+            if (capacity < 1 || capacity > 2 || !pool.path("workers").isArray()) throw new IOException("Malformed conversion pool.");
+            boolean ready = false;
+            for (JsonNode worker : pool.path("workers")) if (worker.path("ready").asBoolean()) ready = true;
+            return Map.of("profile", "remote-webp", "required", false, "state", ready ? "ready" : "waiting-for-worker",
+                "encoder", "worker/ffmpeg-libwebp", "format", "webp", "mediaType", "image/webp", "pageConcurrency", 1,
+                "encoderSlots", capacity, "activeJobs", pool.path("activeJobs").asInt(),
+                "message", "Remote conversion preserves the saved WebP quality and source archives.");
+        } catch (Exception unavailable) {
+            if (unavailable instanceof InterruptedException) Thread.currentThread().interrupt();
+            return Map.of("profile", "remote-webp", "required", false, "state", "waiting-for-worker", "format", "webp",
+                "encoderSlots", 0, "message", "Conversion pool status is unavailable; canonical archives remain unchanged.");
+        }
+    }
+
     /** @param env explicit deployment settings @return remote-only processing whenever WebP output or the remote policy is selected */
     static boolean remoteRequired(Map<String, String> env) {
         return "webp".equalsIgnoreCase(env.getOrDefault("SCRIPTARR_RAVEN_DERIVED_IMAGE_FORMAT", "").trim())

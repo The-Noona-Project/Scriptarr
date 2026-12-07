@@ -70,8 +70,10 @@ The distributed setup runs Raven as `coordinator` on the canonical-storage host 
 worker host. Selecting `SCRIPTARR_RAVEN_DERIVED_IMAGE_FORMAT=webp` implies remote-only processing, even without an
 assigned worker. `SCRIPTARR_RAVEN_REMOTE_INGEST_REQUIRED=true` also selects that policy. It waits when the worker is unavailable
 and never falls back to local encoding. The worker uses FFmpeg WebP quality `85`, method `4`, two encoder threads, one
-page at a time and one chapter at a time. Its container is limited to two CPUs and 4 GiB; the durable pool permits one
-active encoding lease across all workers. The worker has disposable scratch only and reaches Sage over verified TLS.
+page at a time in each chapter. Warden's `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY` accepts `1` (default,
+two CPUs/4 GiB) or `2` (four CPUs/6 GiB). It also sets the global durable pool capacity, so two lanes can convert
+different chapters without changing quality, job identities, or completed pages. Lowering capacity never cancels live
+leases. The worker has disposable scratch only and reaches Sage over verified TLS.
 Chapter input and result-upload requests use Sage's fifteen-minute binary transfer budget, including result validation.
 Control requests retain their two-minute deadline; lease expiry and cancellation still stop stale work.
 New conversion jobs and reader revisions also bind the frozen logical page order. Changing page naming settings can

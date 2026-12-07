@@ -63,8 +63,9 @@ Chapter conversion has a separate transactional store under the Sage-only `/api/
 Deterministic `raven_webp_<sha256>` identities bind the title, chapter, source archive SHA256, and fixed WebP profile.
 New conversions also bind the exact source-page order, so a corrected ordering creates distinct output while existing
 conversion jobs and history retain their original identities.
-MySQL serializes claims through one InnoDB pool-row lock: the entire network has one encoding lease, lasting 120
-seconds with 20-second renewals. Claims retain durable replay receipts and hashed lease secrets; reassignment increments
+MySQL serializes claims through one InnoDB pool-row lock. Warden owns the global capacity of one (default) or two
+encoding leases, each lasting 120 seconds with 20-second renewals. Capacity changes preserve existing leases and
+completed conversion identities. Claims retain durable replay receipts and hashed lease secrets; reassignment increments
 the epoch and rejects stale uploads, heartbeats, failures, and publication. Fresh interactive work precedes bulk work,
 which precedes migration. Joining fresh work can promote a queued migration without changing its content identity.
 Validated results release the encoding slot and remain recoverable until the coordinator atomically commits the final

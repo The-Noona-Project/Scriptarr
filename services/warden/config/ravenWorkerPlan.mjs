@@ -6,6 +6,17 @@ import {resolveServiceImage} from "./images.mjs";
 import {isWindowsAbsolutePath} from "../filesystem/storageLayout.mjs";
 
 /**
+ * Resolve the single deployment-owned bound shared by the worker and durable pool.
+ * @param {NodeJS.ProcessEnv} env Deployment environment.
+ * @returns {number} One or two independent chapter lanes.
+ */
+export const resolveWebpChapterConcurrency = env => {
+  const value = env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY || "1";
+  if (!["1", "2"].includes(value)) throw new Error("WebP chapter concurrency must be 1 or 2.");
+  return Number(value);
+};
+
+/**
  * Validate the worker-only broker identity and build its bounded CPU runtime.
  * No worker receives a coordinator credential, canonical file mount or provider configuration.
  *
@@ -18,6 +29,7 @@ import {isWindowsAbsolutePath} from "../filesystem/storageLayout.mjs";
  * @returns {object | null} optional service descriptor
  */
 export const resolveRavenWorkerPlan = ({env, topology, serviceTokens, storageLayout, containerName}) => {
+  const concurrency = resolveWebpChapterConcurrency(env);
   const workerHostId = topology.owners["scriptarr-raven-worker"];
   if (!topology.enabled || !workerHostId) return null;
   if (workerHostId === topology.primaryHostId) throw new Error("Raven ingest worker must be assigned to a remote host.");
@@ -53,14 +65,14 @@ export const resolveRavenWorkerPlan = ({env, topology, serviceTokens, storageLay
       SCRIPTARR_RAVEN_DERIVED_IMAGE_FORMAT: "webp",
       SCRIPTARR_RAVEN_WEBP_THREADS: "2",
       SCRIPTARR_RAVEN_WEBP_PAGE_CONCURRENCY: "1",
-      SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: "1",
+      SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: String(concurrency),
       SCRIPTARR_RAVEN_WEBP_QUALITY: "85",
       SCRIPTARR_RAVEN_WEBP_METHOD: "4",
-      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx1536m -XX:MaxDirectMemorySize=256m -XX:ActiveProcessorCount=2"
+      JAVA_TOOL_OPTIONS: `-Xms128m -Xmx1536m -XX:MaxDirectMemorySize=256m -XX:ActiveProcessorCount=${concurrency * 2}`
     },
     mounts: [folders.scratch, folders.logs, {hostPath: caFile, containerPath: "/app/worker-tls/ca.crt", readOnly: true}],
     networkAliases: ["scriptarr-raven-worker"], publishedPorts: [], containerPort: 8080,
-    extraArgs: ["--cpus", "2", "--memory", "4g", "--memory-swap", "4g", "--runtime", "runc", "--cap-drop", "ALL"],
+    extraArgs: ["--cpus", String(concurrency * 2), "--memory", concurrency === 2 ? "6g" : "4g", "--memory-swap", concurrency === 2 ? "6g" : "4g", "--runtime", "runc", "--cap-drop", "ALL"],
     healthCheck: {command: "curl -fsS http://127.0.0.1:8080/health | grep -Eq '\"ready\"[[:space:]]*:[[:space:]]*true'", interval: "15s", timeout: "5s", startPeriod: "25s", retries: 5}
   };
 };

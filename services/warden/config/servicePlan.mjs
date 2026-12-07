@@ -22,7 +22,7 @@ import {resolveServiceDnsServers} from "./containerDns.mjs";
 import {resolveLocalAiProfile} from "./localAiProfiles.mjs";
 import {resolveMysqlConfig, toInternalMysqlEnv} from "./mysqlConfig.mjs";
 import {resolveClusterServiceUrl, resolveClusterTopology} from "./clusterTopology.mjs";
-import {resolveRavenWorkerPlan} from "./ravenWorkerPlan.mjs";
+import {resolveRavenWorkerPlan, resolveWebpChapterConcurrency} from "./ravenWorkerPlan.mjs";
 import path from "node:path";
 import {buildScriptarrStorageLayout, resolveScriptarrDataRoot, isWindowsAbsolutePath} from "../filesystem/storageLayout.mjs";
 
@@ -310,6 +310,7 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
     image: resolveServiceImage("scriptarr-vault", {env}),
     env: {
       SCRIPTARR_VAULT_DRIVER: env.SCRIPTARR_VAULT_DRIVER || "mysql",
+      SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: String(resolveWebpChapterConcurrency(env)),
       ...mysqlEnv,
       SCRIPTARR_SERVICE_TOKENS: JSON.stringify(serviceTokens),
       SCRIPTARR_VAULT_PORT: String(vaultPort),

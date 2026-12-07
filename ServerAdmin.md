@@ -179,8 +179,11 @@ host using the same immutable Raven image with the `ingest-worker` role. Worker 
 the library, run a VPN, or publish catalog entries. It receives chapter jobs through Sage and uses its own scratch
 storage; only the coordinator validates and publishes the resulting reader pages.
 
-The initial worker uses two CPU cores, 4 GiB of memory, two encoding threads, one chapter job, and one page at a time.
-The conversion pool grants only one encoding lease at once. New output is WebP quality 85/method 4. GPU access is not
+Set `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY=2` on both Wardens for two independent chapter lanes using
+four CPU cores and 6 GiB of memory (including the combined memory/swap ceiling). The default `1` retains two cores/4 GiB.
+Warden passes the matching global lease capacity to Vault; reducing it blocks new claims without cancelling active work.
+Each chapter retains two encoding threads and one page at a time. Saved jobs, source CBZs and completed reader pages
+are reused without resetting the download run. New output remains WebP quality 85/method 4. GPU access is not
 required, and Oracle's GPU/model settings are independent. Keep the existing six-title download limit unchanged.
 `/admin/ingest` shows worker readiness, queued conversions, active encoding and results awaiting publication. Jobs
 wait durably when the worker is unavailable. Warden-managed WebP requires a worker even when none is assigned;

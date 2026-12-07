@@ -60,7 +60,7 @@ test("only the remote steward owns the worker and shares the Raven artifact with
 
 test("worker CPU/memory/JVM and single-job WebP policy cannot be overridden by host GPU or concurrency hints", () => {
   const worker = find(resolveServicePlan({env: {...environment("ai"), JAVA_TOOL_OPTIONS: "-Xmx16g", SCRIPTARR_RAVEN_WEBP_THREADS: "32",
-    SCRIPTARR_RAVEN_WEBP_PAGE_CONCURRENCY: "8", SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: "8"}}), "scriptarr-raven-worker");
+    SCRIPTARR_RAVEN_WEBP_PAGE_CONCURRENCY: "8"}}), "scriptarr-raven-worker");
   assert.deepEqual(worker.extraArgs, ["--cpus", "2", "--memory", "4g", "--memory-swap", "4g", "--runtime", "runc", "--cap-drop", "ALL"]);
   assert.match(worker.env.JAVA_TOOL_OPTIONS, /-Xmx1536m/);
   assert.equal(worker.env.SCRIPTARR_RAVEN_WEBP_THREADS, "2");
@@ -75,6 +75,20 @@ test("worker CPU/memory/JVM and single-job WebP policy cannot be overridden by h
     const bad = structuredClone(valid); bad.HostConfig[key] *= 2;
     assert.equal(resourceLimitsMatchExtraArgs(worker.extraArgs, bad), false);
   }
+});
+
+test("two chapter lanes share one authoritative deployment bound without changing output or GPU isolation", () => {
+  const plan = resolveServicePlan({env: {...environment("ai"), SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: "2"}});
+  const worker = find(plan, "scriptarr-raven-worker"), vault = find(plan, "scriptarr-vault");
+  assert.equal(vault.env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY, "2");
+  assert.equal(worker.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY, "2");
+  assert.deepEqual(worker.extraArgs, ["--cpus", "4", "--memory", "6g", "--memory-swap", "6g", "--runtime", "runc", "--cap-drop", "ALL"]);
+  assert.match(worker.env.JAVA_TOOL_OPTIONS, /ActiveProcessorCount=4/);
+  assert.equal(worker.env.SCRIPTARR_RAVEN_WEBP_PAGE_CONCURRENCY, "1");
+  assert.equal(worker.env.SCRIPTARR_RAVEN_WEBP_QUALITY, "85");
+  assert.equal(worker.env.SCRIPTARR_RAVEN_WEBP_METHOD, "4");
+  assert.equal(find(resolveServicePlan({env: environment()}), "scriptarr-vault").env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY, "1");
+  for (const value of ["0", "3", "8", "2.0", "invalid"]) assert.throws(() => resolveServicePlan({env: {...environment(), SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: value}}), /concurrency/);
 });
 
 test("worker token reaches only Sage and TLS is exact-file/read-only with unchanged ordinary ports", () => {

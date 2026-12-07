@@ -119,7 +119,8 @@ const rememberAcceptedPublication = job => {
 };
 
 /** Create authoritative conversion state transitions over a transactional repository. */
-export const createConversionJobs = ({repository, now = Date.now, publishChapter = null, repairChapter = null}) => {
+export const createConversionJobs = ({repository, now = Date.now, publishChapter = null, repairChapter = null, capacity = 1}) => {
+  if (![1, 2].includes(capacity)) throw new Error("Conversion pool capacity must be 1 or 2.");
   const time = tx => Number.isFinite(tx.now) ? tx.now : now();
   const requireJob = async (tx, id) => {
     const job = await tx.get(identifier(id, "job id"));
@@ -167,7 +168,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
     async getConversionPool() {
       const snapshot = await repository.pool();
       const current = snapshot.now ?? now();
-      return {capacity: 1, activeJobs: snapshot.jobs.filter(j => j.status === "running" && Date.parse(j.expiresAt) > current).length,
+      return {capacity, activeJobs: snapshot.jobs.filter(j => j.status === "running" && Date.parse(j.expiresAt) > current).length,
         queuedJobs: snapshot.jobs.filter(j => j.status === "queued" || (j.status === "running" && Date.parse(j.expiresAt) <= current)).length,
         resultReadyJobs: snapshot.jobs.filter(j => j.status === "result-ready").length, publishingJobs: snapshot.jobs.filter(j => j.status === "publishing").length,
         workers: snapshot.workers.map(w => ({workerId: w.workerId, instanceId: w.instanceId, ready: w.capabilities.selfTestPassed === true && Date.parse(w.lastSeenAt) + CONVERSION_LEASE_MS > current,
@@ -210,7 +211,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
           return {job: publicJob(previous), lease: {...previous.lease, renewAfterSeconds: LEASE_RENEW_SECONDS}};
         }
         const jobs = await tx.list();
-        if (jobs.some(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx))) return null;
+        if (jobs.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx)).length >= capacity) return null;
         const candidates = jobs.filter(job => job.status === "queued" || (job.status === "running" && Date.parse(job.lease.expiresAt) <= time(tx)))
           .sort((a, b) => PRIORITIES[a.priority || "interactive"] - PRIORITIES[b.priority || "interactive"] || a.createdAt.localeCompare(b.createdAt) || a.jobId.localeCompare(b.jobId));
         for (const job of candidates) {

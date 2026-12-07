@@ -58,8 +58,10 @@ Staging uses a SHA-256 identity of the complete ordered page URL array; changed 
 - Coordinator output is remote-only with `SCRIPTARR_RAVEN_REMOTE_INGEST_REQUIRED=true` or configured output `webp`,
   independently of worker assignment. Use that same derivation for migration defaults/mode; missing workers wait.
   Explicit standalone `avif` without remote policy retains compatibility. Canonical CBZs and publication
-  stay coordinator-owned. Worker q85/m4, two threads, one page/chapter and 2CPU/4GiB combine with Vault's one active
-  encoding lease. The private CA file is `SCRIPTARR_RAVEN_WORKER_CA_FILE`. No local encode fallback.
+  stay coordinator-owned. Worker q85/m4, two threads and one page per chapter remain immutable. Warden's chapter
+  bound selects one lane/2CPU/4GiB or two lanes/4CPU/6GiB and the same Vault pool capacity. Each lane owns its claim,
+  heartbeat, cancellation and scratch; chapter concurrency never changes content IDs or profiles. The private CA file
+  is `SCRIPTARR_RAVEN_WORKER_CA_FILE`. No local encode fallback.
 - Conversion traffic uses `/api/internal/raven-ingest` through Sage. New content IDs hash recursively sorted compact
   JSON `{titleId,chapterId,sourceSha256,profile,contentIdentityVersion:2,orderedEntriesSha256}` with prefix `raven_webp_`.
   The order digest hashes the UTF-8 compact JSON array of exact ordered ZIP names; concatenated/delimited names are
