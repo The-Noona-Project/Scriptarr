@@ -253,7 +253,7 @@ const buildOracleMessage = ({branch, baseSha, compareUrl, commits, truncated}) =
   "Write only the Discord embed description for a public Scriptarr update post from Noona.",
   "Voice: warm, specific, lightly playful, and practical. No support-ticket closer. No LONG LIVE NOONA sign-off.",
   "Hard format: one short friendly sentence, then **What changed** with 2-3 short bullets. Stay under 130 words.",
-  "Describe benefits in completed sentences: 'New members receive Reader access after screening', not 'Recover member event subscriptions'.",
+  "Describe benefits in completed sentences, not imperative commit titles. Every benefit must come from the supplied change hints; do not reuse unrelated past features.",
   "Do not include a Try it section or tell readers to configure, verify, migrate, clear, or repair anything. These are updates, not tasks for readers.",
   "Do not add a headline, title, emoji, greeting, or celebration line before the friendly sentence.",
   "Use reader/admin outcomes, not implementation chores. If a commit is only docs or plumbing, say the docs/admin area got clearer instead of inventing setup steps.",
