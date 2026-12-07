@@ -17,3 +17,5 @@ Active-round participant receipts enforce choice limits and guess cooldowns inde
 When adding reader commands, update both the command map and registration catalog allowlist; test the actual extracted guild definitions.
 
 Sage freezes leaderboard rows in the delivery journal. Portal reconciles pending leaderboard phases alongside round cards and acknowledges accepted messages without resending.
+
+Settings recovery must upgrade a connected gateway that never requested GuildMembers. Preserve explicit privileged-intent denial fallback without a reconnect loop.

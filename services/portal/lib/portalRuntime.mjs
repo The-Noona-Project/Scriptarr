@@ -1134,10 +1134,14 @@ export const createPortalRuntime = ({
     if (discord && state.connected) {
       const wantsSplit = isAppaSplitEnabled();
       const hasSplit = Boolean(state.splitEnabled && appaDiscord && state.appa?.connected);
-      if (wantsSplit !== hasSplit) {
-        logger?.info?.("Portal Discord runtime split state changed; restarting clients.", {
+      const needsMemberEvents = !settingsError
+        && Boolean(settings.onboarding.channelId || settings.onboarding.autoReaderRoleEnabled)
+        && !state.guildMemberEventsEnabled && !state.warning;
+      if (wantsSplit !== hasSplit || needsMemberEvents) {
+        logger?.info?.("Portal Discord capabilities changed; restarting clients.", {
           wantsSplit,
-          hasSplit
+          hasSplit,
+          needsMemberEvents
         });
         await stop();
         await start();

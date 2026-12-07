@@ -229,3 +229,5 @@ Trivia supports summary guesses, progressively clearer cover clues, and four-cho
 Reader `/help` is registered in the configured guild and requires no notification role.
 
 Pending leaderboard delivery resumes after restart without reposting an accepted message.
+
+If Discord settings arrive after startup, Noona reconnects to enable required member events automatically. A rejected privileged intent remains visible as an onboarding diagnostic.
