@@ -31,7 +31,7 @@ const resolveOracleStatusLabel = (pageData) => {
   ).toLowerCase();
 
   if (health?.ok === false || status?.ok === false || ["offline", "failed", "error"].includes(probeStatus)) {
-    return "offline";
+    return pageData?.localAi?.ready ? "degraded" : "offline";
   }
 
   if (oracle?.enabled === false || status?.oracle?.enabled === false || health?.enabled === false) {
@@ -364,7 +364,8 @@ export const SystemAiPage = ({user}) => {
           oracleHealth: payload.oracleHealth ?? current?.oracleHealth ?? {},
           oracleStatus: payload.oracleStatus ?? current?.oracleStatus ?? {},
           localAi: payload.localAi ?? current?.localAi ?? {},
-          localAiProfile: payload.localAiProfile ?? current?.localAiProfile ?? {}
+          localAiProfile: payload.localAiProfile ?? current?.localAiProfile ?? {},
+          moderation: payload.moderation ?? current?.moderation ?? {}
         }));
       })
       .finally(() => {
@@ -393,7 +394,7 @@ export const SystemAiPage = ({user}) => {
   });
 
   useEffect(() => {
-    if (!draft && data?.oracle) {
+    if (!draft && typeof data?.oracle?.enabled === "boolean" && normalizeString(data.oracle.provider)) {
       setDraft({
         enabled: Boolean(data.oracle.enabled),
         provider: normalizeString(data.oracle.provider, "openai"),
