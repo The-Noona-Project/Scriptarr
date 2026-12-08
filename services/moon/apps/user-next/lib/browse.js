@@ -186,12 +186,18 @@ export const normalizeBrowseSearchParams = (searchParams = {}) => {
   };
 };
 
+/** Normalize the existing catalogue sort contract.
+ * @param {unknown} value Requested sort.
+ * @returns {"title" | "recent"} Supported sort.
+ */
+export const normalizeCatalogueSort = value => ["recent", "updated"].includes(String(value || "").toLowerCase()) ? "recent" : "title";
+
 /**
  * Normalize catalogue URL state from Next search params and route aliases.
  *
  * @param {URLSearchParams | Record<string, string | string[] | undefined> | null | undefined} searchParams
  * @param {{fallbackType?: string, fallbackView?: "grid" | "rows"}} [options]
- * @returns {{query: string, type: string, letter: string, view: "grid" | "rows", explicitView: string, pageSize: number}}
+ * @returns {{query: string, type: string, letter: string, view: "grid" | "rows", explicitView: string, pageSize: number, sort: "title" | "recent"}}
  */
 export const normalizeCatalogueSearchParams = (searchParams = {}, {fallbackType = "", fallbackView = "grid"} = {}) => {
   const read = (key) => {
@@ -213,6 +219,7 @@ export const normalizeCatalogueSearchParams = (searchParams = {}, {fallbackType 
     letter: normalizeBrowseLetter(read("letter")),
     view,
     explicitView,
+    sort: normalizeCatalogueSort(read("sort")),
     pageSize: normalizeCataloguePageSize(read("pageSize"), view)
   };
 };
@@ -244,10 +251,10 @@ export const buildBrowsePageUrl = ({query = "", type = "all", letter = ""} = {})
 /**
  * Build the canonical catalogue page URL.
  *
- * @param {{query?: string, type?: string, letter?: string, view?: "grid" | "rows", pageSize?: number}} filters
+ * @param {{query?: string, type?: string, letter?: string, view?: "grid" | "rows", pageSize?: number, sort?: string}} filters
  * @returns {string}
  */
-export const buildCataloguePageUrl = ({query = "", type = "all", letter = "", view = "grid", pageSize} = {}) => {
+export const buildCataloguePageUrl = ({query = "", type = "all", letter = "", view = "grid", pageSize, sort = "title"} = {}) => {
   const params = new URLSearchParams();
   const normalizedQuery = String(query || "").trim();
   const normalizedType = normalizeBrowseType(type);
@@ -263,6 +270,7 @@ export const buildCataloguePageUrl = ({query = "", type = "all", letter = "", vi
   if (normalizedLetter) {
     params.set("letter", normalizedLetter);
   }
+  if (normalizeCatalogueSort(sort) !== "title") params.set("sort", "recent");
   params.set("view", normalizedView);
   params.set("pageSize", String(normalizedPageSize));
   return `/library?${params.toString()}`;
@@ -271,10 +279,10 @@ export const buildCataloguePageUrl = ({query = "", type = "all", letter = "", vi
 /**
  * Build the same-origin Moon card API URL for browse results.
  *
- * @param {{query?: string, type?: string, letter?: string, cursor?: string, pageSize?: number}} filters
+ * @param {{query?: string, type?: string, letter?: string, cursor?: string, pageSize?: number, sort?: string}} filters
  * @returns {string}
  */
-export const buildBrowseApiUrl = ({query = "", type = "all", letter = "", cursor = "", pageSize = BROWSE_PAGE_SIZE} = {}) => {
+export const buildBrowseApiUrl = ({query = "", type = "all", letter = "", cursor = "", pageSize = BROWSE_PAGE_SIZE, sort = "title"} = {}) => {
   const params = new URLSearchParams({
     view: "card",
     pageSize: String(pageSize)
@@ -291,6 +299,7 @@ export const buildBrowseApiUrl = ({query = "", type = "all", letter = "", cursor
   if (normalizedLetter) {
     params.set("letter", normalizedLetter);
   }
+  if (normalizeCatalogueSort(sort) !== "title") params.set("sort", "recent");
   if (cursor) {
     params.set("cursor", String(cursor));
   }
@@ -300,15 +309,16 @@ export const buildBrowseApiUrl = ({query = "", type = "all", letter = "", cursor
 /**
  * Build the same-origin compact title-card API URL for the catalogue.
  *
- * @param {{query?: string, type?: string, letter?: string, cursor?: string, pageSize?: number, view?: "grid" | "rows"}} filters
+ * @param {{query?: string, type?: string, letter?: string, cursor?: string, pageSize?: number, view?: "grid" | "rows", sort?: string}} filters
  * @returns {string}
  */
-export const buildCatalogueApiUrl = ({query = "", type = "all", letter = "", cursor = "", pageSize, view = "grid"} = {}) =>
+export const buildCatalogueApiUrl = ({query = "", type = "all", letter = "", cursor = "", pageSize, view = "grid", sort = "title"} = {}) =>
   buildBrowseApiUrl({
     query,
     type,
     letter,
     cursor,
+    sort,
     pageSize: pageSize || (normalizeCatalogueView(view) === "rows" ? CATALOGUE_ROW_PAGE_SIZE : CATALOGUE_GRID_PAGE_SIZE)
   });
 

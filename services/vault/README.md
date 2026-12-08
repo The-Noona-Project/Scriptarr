@@ -108,3 +108,7 @@ Accepted publication evidence also survives cancellation and retry for interrupt
 ## Discord state recovery
 
 Reader onboarding and trivia keep durable revisioned state. Concurrent game decisions use transactional revision checks, preserving one winner and score per round. Lifetime and current-period scores survive recent-history retention. Deploy Vault before enabling updated Discord workflows in Sage and Portal.
+
+## Library availability
+
+Library pages use compact title projections and calculate chapter readiness only for the requested page and duplicate candidates. Concurrent identical reads share one lookup, while successful writes invalidate affected cached reads. Existing chapter and reader-readiness checks remain authoritative.

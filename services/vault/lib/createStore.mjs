@@ -2,6 +2,7 @@ import {preparePortalStateCommit, commitMysqlPortalState} from "./portalStateCom
 import {createHash, randomUUID} from "node:crypto";
 
 import mysql from "mysql2/promise";
+import {createMysqlCatalogue} from "./mysqlCatalogue.mjs";
 import {boundedMysqlPool} from "./boundedMysqlPool.mjs";
 import {deriveLegacyPermissions, seedPermissionGroups} from "@scriptarr/access";
 import {createCachedStore} from "./createCachedStore.mjs";
@@ -544,7 +545,12 @@ const dedupeRavenTitleCards = (cards = []) => {
   }
   return Array.from(byKey.values());
 };
-const buildRavenTitleCardPage = (titles = [], query = {}) => {
+/** Build the shared memory/MySQL canonical card projection from lightweight candidates.
+ * @param {object[]} titles Internal title candidates, including complete search evidence.
+ * @param {object} query Catalogue filters.
+ * @returns {object} Complete compact page and facets.
+ */
+export const buildRavenTitleCardPage = (titles = [], query = {}) => {
   const q = normalizeScalarString(query.q || query.query).toLowerCase();
   const type = normalizeTypeSlug(query.type || "", "");
   const letter = normalizeCardLetter(query.letter);
@@ -552,11 +558,8 @@ const buildRavenTitleCardPage = (titles = [], query = {}) => {
   const pageSize = parseCardPageSize(query.pageSize);
   const cursor = parseCardCursor(query.cursor);
   const sort = normalizeCardSort(query.sort);
-  const cards = (Array.isArray(titles) ? titles : []).map(toRavenTitleCard).filter((card) => {
+  const cards = (Array.isArray(titles) ? titles : []).filter((card) => {
     if (exactIds.length && !exactIds.includes(card.id)) {
-      return false;
-    }
-    if (type && normalizeTypeSlug(card.libraryTypeSlug || card.mediaType) !== type) {
       return false;
     }
     if (q) {
@@ -567,16 +570,21 @@ const buildRavenTitleCardPage = (titles = [], query = {}) => {
         card.mediaType,
         card.status,
         card.author,
-        ...card.tags,
-        ...card.aliases
+        ...(card.tags || []),
+        ...(card.aliases || [])
       ].filter(Boolean).join(" ").toLowerCase();
       if (!haystack.includes(q)) {
         return false;
       }
     }
     return true;
-  });
-  const dedupedCards = dedupeRavenTitleCards(cards);
+  }).map(toRavenTitleCard);
+  const facetTypes = {};
+  for (const card of dedupeRavenTitleCards(cards)) {
+    const slug = normalizeTypeSlug(card.libraryTypeSlug || card.mediaType);
+    facetTypes[slug] = (facetTypes[slug] || 0) + 1;
+  }
+  const dedupedCards = dedupeRavenTitleCards(cards.filter(card => !type || normalizeTypeSlug(card.libraryTypeSlug || card.mediaType) === type));
   dedupedCards.sort((left, right) => {
     if (exactIds.length) {
       return exactIds.indexOf(left.id) - exactIds.indexOf(right.id);
@@ -611,6 +619,7 @@ const buildRavenTitleCardPage = (titles = [], query = {}) => {
   return {
     titles: page,
     counts: {total: dedupedCards.length, byLetter, byType},
+    facets: {byType: facetTypes},
     filters: {q, type, letter, ids: exactIds, pageSize, sort},
     pageInfo: {
       cursor: String(cursor),
@@ -3027,6 +3036,7 @@ const createMysqlStore = (config) => {
     }
     return current;
   };
+  const mysqlCatalogue = createMysqlCatalogue({pool, buildPage: buildRavenTitleCardPage, catalogKey: ravenCatalogKeyFor});
   const rememberRavenTitleAlias = async (aliasTitleId, canonicalTitleId, reason = "catalog-dedupe", metadata = {}, connection = null) => {
     const alias = normalizeString(aliasTitleId);
     const canonical = normalizeString(canonicalTitleId);
@@ -4242,155 +4252,7 @@ const createMysqlStore = (config) => {
       return titleRows.map((row) => toRavenTitle(row, chaptersByTitle.get(row.title_id) || []));
     },
     async listRavenTitleCards(query = {}) {
-      const q = normalizeScalarString(query.q || query.query).toLowerCase();
-      const type = normalizeTypeSlug(query.type || "", "");
-      const exactIds = normalizeCardIds(query.ids);
-      const resolvedExactIds = exactIds.length
-        ? Array.from(new Set((await Promise.all(exactIds.map((id) => resolveMysqlRavenTitleId(id)))).filter(Boolean)))
-        : [];
-      const whereClauses = [];
-      const whereParams = [];
-      const cardColumns = `
-        raven_titles.title_id, title, media_type, library_type_label, library_type_slug, status_name, latest_chapter,
-        cover_accent, summary, release_label, chapter_count, chapters_downloaded, author_name,
-        tags_json, aliases_json, metadata_provider, metadata_matched_at, source_url, cover_url,
-        quality_status, clean_chapter_count, partial_chapter_count, missing_content_count, quality_summary,
-        ingest_status, ingested_chapter_count, ingest_error, updated_at
-      `;
-      const toTitleCardRow = (row) => {
-        const currentChapterRows = Number.parseInt(String(row.current_chapter_rows || 0), 10) || 0;
-        const currentReadyChapters = Number.parseInt(String(row.current_ready_chapter_count || 0), 10) || 0;
-        const currentFailedChapters = Number.parseInt(String(row.current_failed_chapter_count || 0), 10) || 0;
-        const currentRunningChapters = Number.parseInt(String(row.current_running_chapter_count || 0), 10) || 0;
-        const derivedIngestStatus = currentChapterRows > 0
-          ? currentFailedChapters > 0
-            ? "failed"
-            : currentRunningChapters > 0
-              ? "running"
-              : currentReadyChapters >= currentChapterRows
-                ? "ready"
-                : "pending"
-          : row.ingest_status;
-        return toRavenTitleCard({
-        id: row.title_id,
-        title: row.title,
-        mediaType: row.media_type,
-        libraryTypeLabel: row.library_type_label,
-        libraryTypeSlug: row.library_type_slug,
-        status: row.status_name,
-        latestChapter: row.latest_chapter,
-        coverAccent: row.cover_accent,
-        summary: row.summary,
-        releaseLabel: row.release_label,
-        chapterCount: row.chapter_count,
-        chaptersDownloaded: row.chapters_downloaded,
-        author: row.author_name,
-        tags: parseJsonColumn(row.tags_json, []),
-        aliases: parseJsonColumn(row.aliases_json, []),
-        metadataProvider: row.metadata_provider,
-        metadataMatchedAt: row.metadata_matched_at ? row.metadata_matched_at.toISOString() : null,
-        sourceUrl: row.source_url,
-        coverUrl: row.cover_url,
-        qualityStatus: row.quality_status,
-        cleanChapterCount: row.clean_chapter_count,
-        partialChapterCount: row.partial_chapter_count,
-        missingContentCount: row.missing_content_count,
-        qualitySummary: row.quality_summary,
-        ingestStatus: derivedIngestStatus,
-        ingestedChapterCount: currentChapterRows > 0 ? currentReadyChapters : row.ingested_chapter_count,
-        ingestError: currentChapterRows > 0 ? row.current_ingest_error || row.ingest_error : row.ingest_error,
-        updatedAt: row.updated_at ? row.updated_at.toISOString() : null
-        });
-      };
-
-      if (type) {
-        whereClauses.push("LOWER(COALESCE(NULLIF(library_type_slug, ''), media_type)) = ?");
-        whereParams.push(type);
-      }
-      if (resolvedExactIds.length) {
-        whereClauses.push(`title_id IN (${resolvedExactIds.map(() => "?").join(", ")})`);
-        whereParams.push(...resolvedExactIds);
-      }
-      if (q) {
-        const pattern = `%${q}%`;
-        whereClauses.push(`(
-          LOWER(title) LIKE ?
-          OR LOWER(COALESCE(library_type_label, '')) LIKE ?
-          OR LOWER(COALESCE(library_type_slug, '')) LIKE ?
-          OR LOWER(media_type) LIKE ?
-          OR LOWER(status_name) LIKE ?
-          OR LOWER(COALESCE(author_name, '')) LIKE ?
-          OR LOWER(CAST(tags_json AS CHAR)) LIKE ?
-          OR LOWER(CAST(aliases_json AS CHAR)) LIKE ?
-        )`);
-        whereParams.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern);
-      }
-
-      const baseWhereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
-      const [titleRows] = await pool.query(`
-        SELECT ${cardColumns}
-        FROM raven_titles
-        ${baseWhereSql}
-      `, whereParams);
-      const titleIds = Array.from(new Set(titleRows.map((row) => normalizeScalarString(row.title_id)).filter(Boolean)));
-      const chapterStatsByTitleId = new Map();
-      const latestErrorByTitleId = new Map();
-      if (titleIds.length) {
-        const titlePlaceholders = titleIds.map(() => "?").join(", ");
-        const [chapterStatsRows] = await pool.query(`
-          SELECT title_id,
-            COUNT(*) AS current_chapter_rows,
-            SUM(CASE WHEN ingest_status = 'ready' AND (LOWER(COALESCE(ingest_revision, '')) LIKE 'avif-%'
-              OR (LOWER(COALESCE(ingest_revision, '')) REGEXP '^webp-[a-f0-9]{16}$'
-                AND JSON_EXTRACT(ingest_segments_json, '$.segmentsReady') = TRUE
-                AND CAST(JSON_UNQUOTE(JSON_EXTRACT(ingest_segments_json, '$.sourcePageCount')) AS UNSIGNED) = page_count
-                AND ingested_page_count = page_count AND page_count > 0
-                AND CAST(JSON_UNQUOTE(JSON_EXTRACT(ingest_segments_json, '$.expectedSegmentCount')) AS UNSIGNED) >= page_count
-                AND JSON_EXTRACT(ingest_segments_json, '$.ingestedSegmentCount') = JSON_EXTRACT(ingest_segments_json, '$.expectedSegmentCount')))
-              THEN 1 ELSE 0 END) AS current_ready_chapter_count,
-            SUM(CASE WHEN ingest_status = 'failed' THEN 1 ELSE 0 END) AS current_failed_chapter_count,
-            SUM(CASE WHEN ingest_status = 'running' THEN 1 ELSE 0 END) AS current_running_chapter_count
-          FROM raven_chapters
-          WHERE title_id IN (${titlePlaceholders})
-          GROUP BY title_id
-        `, titleIds);
-        for (const row of chapterStatsRows) {
-          chapterStatsByTitleId.set(normalizeScalarString(row.title_id), row);
-        }
-        const [latestErrorRows] = await pool.query(`
-          SELECT rc.title_id, rc.ingest_error
-          FROM raven_chapters rc
-          INNER JOIN (
-            SELECT title_id, MAX(updated_at) AS latest_updated_at
-            FROM raven_chapters
-            WHERE title_id IN (${titlePlaceholders})
-              AND ingest_status = 'failed'
-              AND COALESCE(ingest_error, '') <> ''
-            GROUP BY title_id
-          ) latest ON latest.title_id = rc.title_id AND latest.latest_updated_at = rc.updated_at
-          WHERE rc.ingest_status = 'failed'
-            AND COALESCE(rc.ingest_error, '') <> ''
-          ORDER BY rc.updated_at DESC
-        `, titleIds);
-        for (const row of latestErrorRows) {
-          const titleId = normalizeScalarString(row.title_id);
-          if (!latestErrorByTitleId.has(titleId)) {
-            latestErrorByTitleId.set(titleId, row.ingest_error);
-          }
-        }
-      }
-      const rowsWithChapterStats = titleRows.map((row) => {
-        const titleId = normalizeScalarString(row.title_id);
-        return {
-          ...row,
-          ...(chapterStatsByTitleId.get(titleId) || {}),
-          current_ingest_error: latestErrorByTitleId.get(titleId) || ""
-        };
-      });
-      return buildRavenTitleCardPage(rowsWithChapterStats.map(toTitleCardRow), {
-        ...query,
-        ids: resolvedExactIds.length ? resolvedExactIds : exactIds
-      });
+      return mysqlCatalogue.list(query);
     },
     async listReaderTargets({discordUserId = "", titleIds = []} = {}) {
       const normalizedUserId = normalizeString(discordUserId);
@@ -4398,10 +4260,7 @@ const createMysqlStore = (config) => {
       if (!normalizedUserId || !normalizedTitleIds.length) {
         return {};
       }
-      const resolvedTitleIds = [];
-      for (const titleId of normalizedTitleIds) {
-        resolvedTitleIds.push(await resolveMysqlRavenTitleId(titleId));
-      }
+      const resolvedTitleIds = await mysqlCatalogue.resolveIds(normalizedTitleIds);
       const uniqueResolvedTitleIds = Array.from(new Set(resolvedTitleIds));
       const titlePlaceholders = uniqueResolvedTitleIds.map(() => "?").join(", ");
       const [[progressRows], [chapterReadRows], [chapterRows]] = await Promise.all([
@@ -4414,7 +4273,9 @@ const createMysqlStore = (config) => {
           [normalizedUserId, ...uniqueResolvedTitleIds]
         ),
         pool.query(
-          `SELECT * FROM raven_chapters WHERE title_id IN (${titlePlaceholders})`,
+          `SELECT title_id,chapter_id,label_name,chapter_number,page_count,release_date,is_available,
+            ingest_status,ingest_revision,ingested_page_count,ingest_segments_json,updated_at
+           FROM raven_chapters WHERE title_id IN (${titlePlaceholders}) AND is_available=1 AND ingest_status='ready'`,
           uniqueResolvedTitleIds
         )
       ]);

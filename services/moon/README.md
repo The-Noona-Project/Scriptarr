@@ -293,3 +293,9 @@ Use **/admin/discord** to select the welcome channel and automatic Reader role, 
 Noona can chat in configured conversation channels, answer direct mentions or replies, and recommend reader-ready titles. Reader roles are configured in Discord settings. Recommendations use your own reading interests; public cards never include your reading history. Ask Noona to disable personalization, view remembered notes, or forget them.
 
 Appa is the staff assistant and moderation bot. Configure staff roles, monitored channels, and a private report channel in **Admin → Discord**. Start with **Report only**, review cases, then enable enforcement. Confirmed violations receive a private warning and a brief public notice; three strikes within 24 hours produce a ten-minute timeout by default. Uncertain assessments require moderator review. All checks run locally; unsupported media is reported for review.
+
+## Library browsing
+
+The library keeps search and type choices visible on phones, with A–Z choices under **Filters**. Choose **A–Z** or **Recently updated**, switch between Grid and Rows, or reset the filters. URLs retain your selections.
+
+While loading, totals remain unknown rather than showing zero. Temporary failures keep your filters and previously loaded results, with Retry available. **Retry loading more** retries only the next page. New download activity shows **Library updated**; refresh when ready without losing your place unexpectedly.

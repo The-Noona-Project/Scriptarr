@@ -91,6 +91,7 @@ test("catalogue URLs use /library canonical state with remembered view-safe page
     letter: "#",
     view: "rows",
     explicitView: "rows",
+    sort: "title",
     pageSize: 100
   });
   assert.equal(normalizeCatalogueView("grid", "rows"), "grid");
