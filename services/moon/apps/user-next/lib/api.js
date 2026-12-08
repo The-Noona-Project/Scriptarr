@@ -219,7 +219,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
         await clearPersistentMoonJsonCacheForStatus(result.status, initialPersistentCache.userKey);
         if (requestSeq !== requestSeqRef.current || initialPersistentCache.userKey !== persistentUserKeyRef.current) return;
         if (loadedPersistentCache && ![401, 403].includes(result.status)) {
-          setError(result.payload?.error || "Could not refresh saved results. Please try again.");
+          if (liveMode === "manual") setError(result.payload?.error || "Could not refresh saved results. Please try again.");
           setStatus(result.status);
           setLoading(false);
           setRefreshing(false);
@@ -250,7 +250,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
       if (deadline) clearTimeout(deadline);
       endLoadingActivity();
     }
-  }, [enabled, keepPreviousData, resolvePersistentCacheOptions, persistentUserKey, persistentScope, timeoutMs, url, validatePayload]);
+  }, [enabled, keepPreviousData, liveMode, resolvePersistentCacheOptions, persistentUserKey, persistentScope, timeoutMs, url, validatePayload]);
 
   useEffect(() => {
     void fetchValue();
