@@ -4,7 +4,7 @@
 
 import {buildAdminQueuePayload} from "./buildAdminQueuePayload.mjs";
 import {appendDurableEvent, buildServiceActor} from "./adminEvents.mjs";
-import {createGithubUpdateDigestService} from "./githubUpdateDigest.mjs";
+import {createGithubUpdateDigestService, githubAnnouncementStatus, GITHUB_UPDATE_DIGEST_SETTING_KEY} from "./githubUpdateDigest.mjs";
 import {defaultSystemTimezone, getNextCronRuns, normalizeCronSchedule, normalizeString, validateCronExpression} from "./systemCron.mjs";
 import {buildSystemStatusPayload} from "./systemStatusRegistry.mjs";
 import {runUnavailableRequestSweep} from "./unavailableRequestSweep.mjs";
@@ -263,10 +263,14 @@ export const createSystemTaskRuntime = ({
     const schedule = normalizeCronSchedule(definition, definition);
     const runs = await listTaskRuns(definition.taskId);
     const lastRun = runs[0] || null;
+    const announcement = definition.taskId === "update-check"
+      ? githubAnnouncementStatus((await vaultClient.getSetting(GITHUB_UPDATE_DIGEST_SETTING_KEY))?.value || {}) : null;
     return {
       taskId: definition.taskId,
       label: definition.label,
-      description: definition.description,
+      description: definition.description + (announcement?.status === "pending-summary"
+        ? ` Announcement blocked: ${announcement.reason}. Next summary retry: ${announcement.nextRetryAt}.` : ""),
+      ...(announcement ? {announcement} : {}),
       enabled: schedule.enabled,
       cronExpression: schedule.cronExpression,
       timezone: schedule.timezone,
@@ -342,21 +346,28 @@ export const createSystemTaskRuntime = ({
     };
   };
 
-  const executeTaskWork = async (taskId) => {
+  const executeTaskWork = async (taskId, {summaryRetry = false} = {}) => {
     switch (taskId) {
       case "health-status-snapshot": {
         const status = await buildSystemStatusPayload({config, serviceJson, includeChecks: true});
         return {summary: status.summary};
       }
       case "update-check": {
-        const result = await serviceJson(config.wardenBaseUrl, "/api/updates/check", {method: "POST", body: {services: []}});
+        const result = summaryRetry ? {ok: true, payload: {}}
+          : await serviceJson(config.wardenBaseUrl, "/api/updates/check", {method: "POST", body: {services: []}});
         if (!result.ok) {
           throw new Error(result.payload?.error || "Warden update check failed.");
         }
-        const digest = await githubUpdateDigest.checkForNewCommits();
+        const digest = await (summaryRetry ? githubUpdateDigest.retryPendingSummary() : githubUpdateDigest.checkForNewCommits());
+        if (digest.status === "pending-summary") {
+          const error = new Error("Update announcement is blocked while the AI summary is rewritten. See Update check for the reason and next retry time.");
+          error.result = {githubUpdateDigest: digest};
+          throw error;
+        }
         return {
           ...result.payload,
-          githubUpdateDigest: digest
+          githubUpdateDigest: digest,
+          message: digest.message
         };
       }
       case "event-retention-prune":
@@ -392,7 +403,7 @@ export const createSystemTaskRuntime = ({
     }
   };
 
-  const runTask = async (taskId, {manual = false, actor = null} = {}) => {
+  const runTask = async (taskId, {manual = false, actor = null, summaryRetry = false} = {}) => {
     const definition = taskById.get(taskId);
     if (!definition) {
       const error = new Error("Unknown system task.");
@@ -432,7 +443,7 @@ export const createSystemTaskRuntime = ({
     });
 
     try {
-      const result = await executeTaskWork(taskId);
+      const result = await executeTaskWork(taskId, {summaryRetry});
       const completedAt = new Date().toISOString();
       const completedMessage = normalizeString(result?.message, "Task completed.");
       await vaultClient.upsertJobTask(jobId, taskId, {
@@ -482,6 +493,7 @@ export const createSystemTaskRuntime = ({
         status: "failed",
         percent: 100,
         message,
+        ...(error.result ? {result: error.result} : {}),
         sortOrder: 0,
         updatedAt: failedAt
       });
@@ -492,6 +504,7 @@ export const createSystemTaskRuntime = ({
         status: "failed",
         percent: 100,
         message,
+        ...(error.result ? {result: error.result} : {}),
         requestedBy: actor?.actorId || "scriptarr-sage",
         payload: {
           taskId,
@@ -560,6 +573,15 @@ export const createSystemTaskRuntime = ({
           error
         });
       });
+    }
+    const updateTask = schedules.tasks["update-check"];
+    if (updateTask?.enabled && !runningTaskIds.has("update-check") && githubUpdateDigest.retryPendingSummary) {
+      const state = (await vaultClient.getSetting(GITHUB_UPDATE_DIGEST_SETTING_KEY))?.value || {};
+      if (githubAnnouncementStatus(state).retryDue && !runningTaskIds.has("update-check")) {
+        void runTask("update-check", {summaryRetry: true}).catch(error => {
+          logger?.warn?.("Announcement summary retry failed before job persistence.", {error});
+        });
+      }
     }
   };
 

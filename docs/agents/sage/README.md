@@ -348,3 +348,11 @@ See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, 
 ## Library unavailable contract
 
 The authenticated card-library GET validates the compact envelope, emits a safe retryable 503 (`LIBRARY_UNAVAILABLE`, Retry-After 2) on downstream read failures, and keeps diagnostics in server logs. Reader target failure still degrades independently to usable title links. Do not expose raw Vault errors in public reader copy or retry unknown writes through this read-only recovery path.
+
+## Announcement recovery
+
+`githubUpdateDigest.mjs` serializes scheduled and manual summary work, translates implementation names in input hints,
+and supplies rejection-specific feedback for one corrective AI attempt. Pending drafts retain their delivery id, comparison
+baseline, cumulative retry count, and durable `nextRetryAt` (5–30 minute backoff). The system scheduler retries only due
+pending summaries, under the existing Update check lock and enabled flag, without Warden/GitHub calls. Status GETs only
+project the reason and deadline; they do not generate drafts. Ready drafts stay unchanged until Portal acknowledges delivery.

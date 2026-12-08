@@ -1267,3 +1267,11 @@ The library supports compact mobile controls, A–Z/recently-updated sorting, re
 Library-only read failures use HTTP 503 with `LIBRARY_UNAVAILABLE`, `retryable: true`, and `Retry-After: 2`; reader copy omits service/database details. Inspect Sage/Vault logs for the underlying failure. A retry of this GET is safe; this does not change recovery rules for writes with unknown outcomes.
 
 Catalog chapter aggregation is limited to page IDs and duplicate candidates. Reader target IDs resolve in batches and use compact ready-chapter columns. No catalog migration or download reset is required for this change. Preserve existing service limits and image pins through Warden and validate library requests while downloads continue.
+
+## Blocked update announcements
+
+If Noona has not posted a detected update, inspect **System → Tasks → Update check**. Pending AI summaries show their
+rejection reason and next retry time; blocked runs are recorded as failed rather than successful image checks. Sage retries
+the saved summary after 5–30 minutes without checking images again. A manual Update check can retry immediately. Keep
+Update check enabled for automatic recovery. Drafts remain private until validation passes, and the posted baseline advances
+only after Discord delivery is acknowledged.
