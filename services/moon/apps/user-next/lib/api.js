@@ -109,23 +109,28 @@ export const logoutMoonSession = async () => {
  *
  * @template T
  * @param {string | null} url
- * @param {{enabled?: boolean, fallback?: T, deps?: unknown[], keepPreviousData?: boolean, persistentCache?: false | {userKey?: string, scope?: string}}} [options]
+ * @param {{enabled?: boolean, fallback?: T, deps?: unknown[], keepPreviousData?: boolean, persistentCache?: false | {userKey?: string, scope?: string}, liveMode?: "auto" | "manual", validatePayload?: Function, timeoutMs?: number}} [options]
  * @returns {{
  *   loading: boolean,
  *   refreshing: boolean,
  *   error: string,
  *   status: number,
  *   data: T,
+ *   dataUrl: string,
+ *   dirty: boolean,
  *   refresh: () => Promise<void>,
  *   setData: import("react").Dispatch<import("react").SetStateAction<T>>
  * }}
  */
-export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (null), deps = [], keepPreviousData = false, persistentCache = false} = {}) => {
+export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (null), deps = [], keepPreviousData = false, persistentCache = false, liveMode = "auto", validatePayload, timeoutMs = 0} = {}) => {
   const [loading, setLoading] = useState(Boolean(enabled && url));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState(0);
   const [data, setData] = useState(fallback);
+  const [dataUrl, setDataUrl] = useState("");
+  const [dataUserKey, setDataUserKey] = useState("");
+  const [dirty, setDirty] = useState(false);
   const fallbackRef = useRef(fallback);
   const controllerRef = useRef(null);
   const requestSeqRef = useRef(0);
@@ -165,6 +170,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
       setError("");
       setStatus(0);
       setData(fallbackRef.current);
+      setDataUrl("");
       hasLoadedRef.current = false;
       return;
     }
@@ -179,13 +185,13 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
         userKey: initialPersistentCache.userKey,
         scope: initialPersistentCache.scope
       });
-      if (requestSeq !== requestSeqRef.current || controller.signal.aborted) {
+      if (requestSeq !== requestSeqRef.current || controller.signal.aborted || initialPersistentCache.userKey !== persistentUserKeyRef.current) {
         return;
       }
-      if (cachedPayload != null) {
+      if (cachedPayload != null && (!validatePayload || validatePayload(cachedPayload))) {
         hasLoadedRef.current = true;
         loadedPersistentCache = true;
-        setData(cachedPayload);
+        setData(cachedPayload); setDataUrl(url); setDataUserKey(initialPersistentCache.userKey);
         setError("");
         setStatus(200);
       }
@@ -195,9 +201,13 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
     setLoading(!shouldRefresh);
     setRefreshing(shouldRefresh);
     const endLoadingActivity = shouldRefresh ? () => {} : beginGlobalLoadingActivity("Loading page data.");
+    let timedOut = false;
+    const deadline = timeoutMs > 0 ? setTimeout(() => {timedOut = true; controller.abort();}, timeoutMs) : null;
     try {
-      const result = await requestJson(url, {signal: controller.signal});
-      if (requestSeq !== requestSeqRef.current) {
+      let result = await requestJson(url, {signal: controller.signal});
+      if (timedOut) result = {ok: false, status: 503, payload: {error: "The request took too long. Please try again."}};
+      if (result.ok && validatePayload && !validatePayload(result.payload)) result = {ok: false, status: 503, payload: {error: "The library is temporarily unavailable. Please try again."}};
+      if (requestSeq !== requestSeqRef.current || initialPersistentCache.userKey !== persistentUserKeyRef.current) {
         return;
       }
       if (result.payload?.aborted) {
@@ -206,9 +216,10 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
         return;
       }
       if (!result.ok) {
-        const failurePersistentCache = resolvePersistentCacheOptions();
-        await clearPersistentMoonJsonCacheForStatus(result.status, failurePersistentCache.userKey);
+        await clearPersistentMoonJsonCacheForStatus(result.status, initialPersistentCache.userKey);
+        if (requestSeq !== requestSeqRef.current || initialPersistentCache.userKey !== persistentUserKeyRef.current) return;
         if (loadedPersistentCache && ![401, 403].includes(result.status)) {
+          setError(result.payload?.error || "Could not refresh saved results. Please try again.");
           setStatus(result.status);
           setLoading(false);
           setRefreshing(false);
@@ -218,6 +229,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
         setStatus(result.status);
         if ([401, 403].includes(result.status)) {
           setData(fallbackRef.current);
+          setDataUrl("");
           hasLoadedRef.current = false;
         }
         setLoading(false);
@@ -227,14 +239,18 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
 
       hasLoadedRef.current = true;
       setData(result.payload);
+      setDataUrl(url);
+      setDataUserKey(initialPersistentCache.userKey);
+      setDirty(false);
       setError("");
       setStatus(result.status);
       setLoading(false);
       setRefreshing(false);
     } finally {
+      if (deadline) clearTimeout(deadline);
       endLoadingActivity();
     }
-  }, [enabled, keepPreviousData, resolvePersistentCacheOptions, url]);
+  }, [enabled, keepPreviousData, resolvePersistentCacheOptions, persistentUserKey, persistentScope, timeoutMs, url, validatePayload]);
 
   useEffect(() => {
     void fetchValue();
@@ -249,15 +265,15 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
     }
     const onLiveInvalidate = (event) => {
       if (hasLoadedRef.current && shouldRefreshUrlForLiveDomains(url, event.detail?.domains || [])) {
-        void fetchValue();
+        if (liveMode === "manual") setDirty(true); else void fetchValue();
       }
     };
     window.addEventListener(LIVE_INVALIDATE_EVENT, onLiveInvalidate);
     return () => window.removeEventListener(LIVE_INVALIDATE_EVENT, onLiveInvalidate);
-  }, [enabled, fetchValue, url]);
+  }, [enabled, fetchValue, liveMode, url]);
 
   useEffect(() => {
-    if (!persistentEnabled || !hasLoadedRef.current) {
+    if (!persistentEnabled || !hasLoadedRef.current || dataUrl !== url || dataUserKey !== persistentUserKey) {
       return;
     }
     void writePersistentMoonJsonCache({
@@ -266,9 +282,9 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
       scope: persistentScope,
       payload: data
     });
-  }, [data, persistentEnabled, persistentScope, persistentUserKey, url]);
+  }, [data, dataUrl, dataUserKey, persistentEnabled, persistentScope, persistentUserKey, url]);
 
-  return {loading, refreshing, error, status, data, refresh: fetchValue, setData};
+  return {loading, refreshing, error, status, data: persistentEnabled && dataUserKey !== persistentUserKey ? fallback : data, dataUrl, dirty, refresh: fetchValue, setData};
 };
 
 /**

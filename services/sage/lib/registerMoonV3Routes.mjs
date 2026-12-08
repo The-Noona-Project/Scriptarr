@@ -5142,7 +5142,15 @@ export const registerMoonV3Routes = (app, {
 
   app.get("/api/moon-v3/user/library", withUser(requireUser, async (req, res) => {
     if (normalizeString(req.query.view) === "card") {
-      res.json(await loadLibraryCardPageForUser(req.query, req.user.discordUserId));
+      try {
+        const page = await loadLibraryCardPageForUser(req.query, req.user.discordUserId);
+        if (page.error || page.degraded || !Array.isArray(page.titles) || !page.pageInfo || typeof page.pageInfo.hasMore !== "boolean") throw new Error("Invalid compact catalog response");
+        res.json(page);
+      } catch (error) {
+        logger?.warn?.("Library card read unavailable.", {status: error.status || 503, code: error.code || "LIBRARY_UNAVAILABLE"});
+        res.setHeader("Retry-After", "2");
+        res.status(503).json({error: "The library is temporarily unavailable. Please try again.", code: "LIBRARY_UNAVAILABLE", retryable: true});
+      }
       return;
     }
     res.json({titles: await loadLibrary()});

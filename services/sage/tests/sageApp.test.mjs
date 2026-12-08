@@ -6837,3 +6837,35 @@ test("sage brokers oversized Raven title payloads without tripping internal JSON
   await closeServer(dependencyStub.server);
 });
 
+
+
+test("library card failures are retryable and redact internal diagnostics without taking down Sage", async () => {
+  let vaultServer, proxyServer, sageServer, dependencyStub, failing = false;
+  try {
+    const {app: vaultApp} = await createVaultApp(); vaultServer = vaultApp.listen(0);
+    const vaultPort = vaultServer.address().port;
+    const proxy = createVaultRouteFailureProxy({targetBaseUrl: `http://127.0.0.1:${vaultPort}`,
+      shouldFail: request => failing && request.url?.startsWith("/api/service/raven/title-cards")});
+    proxyServer = proxy.server.listen(0);
+    dependencyStub = await createDependencyStub({libraryTitles: [ownerSmokeLibraryTitle]}); dependencyStub.server.listen(0);
+    const dependencyPort = dependencyStub.server.address().port;
+    process.env.SCRIPTARR_VAULT_BASE_URL = `http://127.0.0.1:${proxyServer.address().port}`;
+    for (const key of ["WARDEN", "PORTAL", "ORACLE", "RAVEN"]) process.env[`SCRIPTARR_${key}_BASE_URL`] = `http://127.0.0.1:${dependencyPort}`;
+    process.env.SCRIPTARR_PUBLIC_BASE_URL = "https://pax-kun.com";
+    process.env.SCRIPTARR_DISCORD_CLIENT_ID = "discord-client-id";
+    process.env.SCRIPTARR_DISCORD_CLIENT_SECRET = "discord-client-secret";
+    installDiscordFetchStub();
+    const {app} = await createSageApp(); sageServer = app.listen(0); const baseUrl = `http://127.0.0.1:${sageServer.address().port}`;
+    const owner = await signInViaDiscord(baseUrl); const headers = {Authorization: `Bearer ${owner.token}`};
+    await seedVaultRavenTitle(vaultPort, ownerSmokeLibraryTitle);
+    failing = true;
+    const response = await fetch(`${baseUrl}/api/moon-v3/user/library?view=card`, {headers});
+    assert.equal(response.status, 503); assert.equal(response.headers.get("retry-after"), "2");
+    const payload = await response.json(); assert.equal(payload.code, "LIBRARY_UNAVAILABLE"); assert.equal(payload.retryable, true);
+    assert.doesNotMatch(payload.error, /Vault|Raven|database|Forced/i);
+    assert.equal((await fetch(`${baseUrl}/health`)).status, 200);
+    failing = false;
+    const restored = await fetch(`${baseUrl}/api/moon-v3/user/library?view=card`, {headers});
+    assert.equal(restored.status, 200); assert.equal((await restored.json()).titles.length, 1);
+  } finally {await Promise.all([sageServer, proxyServer, vaultServer, dependencyStub?.server].filter(Boolean).map(closeServer));}
+});

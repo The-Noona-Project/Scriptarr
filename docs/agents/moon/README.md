@@ -373,3 +373,9 @@ acknowledgement. This stores mutation identity only, not admin response payloads
 Use the user app’s AppLink at shared card/button surfaces that can target `/reader` or `/admin`. Cross-app destinations use native anchors; same-user-app routes retain Next Link navigation. Validate the actual click from the catalogue to a readable chapter, not only a direct reader URL.
 
 Missing Content art must use coverThumbUrl before raw provider artwork so the authenticated proxy can fall back to the first logical page. Keep repair receipt text wrapped and display chapterNumber instead of provider UI decorations embedded in raw labels.
+
+## Catalogue reliability
+
+`CataloguePageClient` debounces requests by 250 ms and owns URL `q`, `type`, `letter`, `sort`, `view`, and `pageSize`. Grid/row changes preserve loaded cards. `useMoonJson` supports opt-in payload validation, a 15-second catalogue deadline, and manual live invalidation. Data URL/user ownership fences persistent cache writes. Only successful complete pages can produce an empty state.
+
+Catalogue live events set a dirty indicator; explicit Refresh replaces the first page. Appends require an exact current request and advancing matching cursor, and cannot reset the accepted prefix on failure. Authentication/permission failures clear protected results. Keep the mobile A–Z panel inline and keyboard-accessible.

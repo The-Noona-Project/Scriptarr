@@ -288,3 +288,7 @@ Appa is the staff assistant and moderation bot. Configure staff roles, monitored
 Announcement updates describe reader benefits without maintenance instructions or a forced “Try it” section. Technical commit links are labeled separately. Malformed AI formatting gets one bounded retry; unavailable or degraded summaries remain pending for the next update check. Edited moderation messages receive a new case revision, preserving old evidence and rejecting stale staff controls.
 
 Site news is limited to three benefit bullets; merge commits alone do not produce repeat announcements.
+
+## Library recovery
+
+Temporary library read failures return a retryable unavailable response with reader-friendly wording. Catalog cards retain type facets and bounded reading targets, so changing a type does not hide the other choices. Authentication and permissions continue to control access to saved results.

@@ -1259,3 +1259,11 @@ Sage runs evidence-retention cleanup every five minutes independently of Appa ga
 Announcement updates describe reader benefits without maintenance instructions or a forced “Try it” section. Technical commit links are labeled separately. Malformed AI formatting gets one bounded retry; unavailable or degraded summaries remain pending for the next update check. Edited moderation messages receive a new case revision, preserving old evidence and rejecting stale staff controls.
 
 Announcement checks exclude merge-only ranges and retry summaries exceeding three bullets before leaving them pending.
+
+## Library loading and recovery
+
+The library supports compact mobile controls, A–Z/recently-updated sorting, reset, refresh and retry. An initial load does not report zero titles until a complete response confirms an empty result. Existing results remain visible through temporary errors; sign-in or permission failures clear protected results. Ingest activity marks the library as updated instead of resetting appended pages.
+
+Library-only read failures use HTTP 503 with `LIBRARY_UNAVAILABLE`, `retryable: true`, and `Retry-After: 2`; reader copy omits service/database details. Inspect Sage/Vault logs for the underlying failure. A retry of this GET is safe; this does not change recovery rules for writes with unknown outcomes.
+
+Catalog chapter aggregation is limited to page IDs and duplicate candidates. Reader target IDs resolve in batches and use compact ready-chapter columns. No catalog migration or download reset is required for this change. Preserve existing service limits and image pins through Warden and validate library requests while downloads continue.

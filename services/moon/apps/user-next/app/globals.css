@@ -1455,6 +1455,40 @@ a {
   border-radius: 18px;
 }
 
+.moon-catalogue-page .moon-browse-hero {padding: 16px 18px;}
+.moon-catalogue-page .moon-browse-hero-head {margin-bottom: 12px; gap: 8px;}
+.moon-catalogue-page h1 {font-size: 1.5rem; margin: 0;}
+.moon-catalogue-page .moon-browse-search-shell input {padding-right: 44px;}
+.moon-catalogue-clear {position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 1.5rem; cursor: pointer;}
+.moon-catalogue-page .moon-browse-filter-row {flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin;}
+.moon-catalogue-page .moon-filter-pill {flex: 0 0 auto; min-height: 42px;}
+.moon-catalogue-page .moon-catalogue-toolbar {display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px;}
+.moon-catalogue-sort {display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--moon-muted, #b8bec8);}
+.moon-catalogue-sort select {min-height: 42px; max-width: 180px; border: 1px solid rgba(255,255,255,.15); border-radius: 10px; background: #161d24; color: #f7f1e9; padding: 6px 10px; font: inherit;}
+.moon-catalogue-page .moon-catalogue-view-toggle {margin-left: auto; border-radius: 12px; grid-template-columns: repeat(2, minmax(54px, 1fr));}
+.moon-catalogue-page .moon-segment-button {min-height: 38px;}
+.moon-catalogue-options {margin-top: 12px;}
+.moon-catalogue-page .moon-catalogue-filter-trigger {display: none;}
+.moon-catalogue-options .moon-browse-letter-index {grid-template-columns: repeat(14,minmax(0,1fr)); gap: 3px; padding: 4px;}
+.moon-catalogue-options .moon-browse-letter-button {min-height: 42px;}
+.moon-catalogue-actions {display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px;}
+.moon-catalogue-actions:empty {display: none;}
+.moon-catalogue-actions .moon-button {min-height: 38px; padding: 6px 12px;}
+.moon-catalogue-notice {display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px; margin-bottom: 12px; border: 1px solid rgba(255,196,156,.3); border-radius: 12px; background: rgba(255,196,156,.05);}
+.moon-catalogue-notice p {margin: 0; flex: 1 1 220px;}
+@media (max-width: 760px) {
+  .moon-catalogue-page .moon-browse-hero {padding: 14px;}
+  .moon-catalogue-page .moon-browse-hero-head {align-items: baseline; flex-wrap: wrap;}
+  .moon-catalogue-page .moon-catalogue-filter-trigger {display: inline-flex; min-height: 42px; padding: 6px 12px;}
+  .moon-catalogue-options:not(.is-open) {display: none;}
+  .moon-catalogue-options .moon-browse-letter-index {grid-template-columns: repeat(7,minmax(0,1fr));}
+  .moon-catalogue-sort {font-size: .8rem; gap: 5px;}
+  .moon-catalogue-sort select {max-width: 145px; padding: 6px;}
+  .moon-catalogue-page .moon-catalogue-toolbar {gap: 8px;}
+  .moon-catalogue-page .moon-catalogue-view-toggle {margin-left: 0;}
+  .moon-catalogue-page .moon-browse-results {padding: 14px;}
+}
+
 .moon-browse-hero {
   position: relative;
   z-index: 4;

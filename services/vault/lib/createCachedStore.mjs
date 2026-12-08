@@ -49,6 +49,7 @@ export const createCachedStore = (
     : Math.max(1, Math.floor(Number(maxEntries) || DEFAULT_CACHE_MAX_ENTRIES));
   const sessionTtlMs = Math.max(0, Number.parseInt(String(baseStore.sessionTtlMs || 0), 10) || 0);
   const cache = new Map();
+  const pendingReads = new Map();
 
   const pruneExpiredEntries = (currentTime = now()) => {
     for (const [key, entry] of cache.entries()) {
@@ -83,7 +84,8 @@ export const createCachedStore = (
     return cloneValue(entry.value);
   };
 
-  const writeEntry = (key, value, {expiresAt} = {}) => {
+  const writeEntry = (key, value, {expiresAt, fromRead = false} = {}) => {
+    if (!fromRead && pendingReads.has(key)) pendingReads.get(key).current = false;
     const currentTime = now();
     pruneExpiredEntries(currentTime);
     const entryExpiresAt = Number.isFinite(expiresAt) ? expiresAt : currentTime + ttlMs;
@@ -103,6 +105,8 @@ export const createCachedStore = (
     pruneExpiredEntries();
     for (const key of keys) {
       cache.delete(key);
+      const pending = pendingReads.get(key);
+      if (pending) pending.current = false;
     }
   };
 
@@ -117,6 +121,9 @@ export const createCachedStore = (
         cache.delete(key);
       }
     }
+    for (const [key, pending] of pendingReads) {
+      if (prefixes.some(prefix => key.startsWith(prefix))) pending.current = false;
+    }
   };
 
   const readThrough = async (key, loader) => {
@@ -125,7 +132,16 @@ export const createCachedStore = (
       return cached;
     }
 
-    return writeEntry(key, await loader());
+    let pending = pendingReads.get(key);
+    if (!pending?.current) {
+      pending = {current: true};
+      pending.promise = Promise.resolve().then(loader).then(value => {
+        if (pending.current) writeEntry(key, value, {fromRead: true});
+        return value;
+      }).finally(() => {if (pendingReads.get(key) === pending) pendingReads.delete(key);});
+      pendingReads.set(key, pending);
+    }
+    return cloneValue(await pending.promise);
   };
 
   const getSessionExpiresAt = (session, currentTime = now()) => {
@@ -154,7 +170,7 @@ export const createCachedStore = (
     cacheTtlMs: ttlMs,
     cacheMaxEntries,
     cacheSize: () => cache.size,
-    clearCache: () => cache.clear(),
+    clearCache: () => {cache.clear(); for (const pending of pendingReads.values()) pending.current = false;},
     async getBootstrapStatus(superuserId) {
       return readThrough(`bootstrap:${superuserId}`, () => baseStore.getBootstrapStatus(superuserId));
     },

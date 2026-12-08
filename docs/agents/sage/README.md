@@ -344,3 +344,7 @@ Downloadall `requiresApproval: false` suppresses prompt registration and prompt-
 
 
 See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, moderation and delivery invariants.
+
+## Library unavailable contract
+
+The authenticated card-library GET validates the compact envelope, emits a safe retryable 503 (`LIBRARY_UNAVAILABLE`, Retry-After 2) on downstream read failures, and keeps diagnostics in server logs. Reader target failure still degrades independently to usable title links. Do not expose raw Vault errors in public reader copy or retry unknown writes through this read-only recovery path.
