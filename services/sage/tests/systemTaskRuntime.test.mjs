@@ -56,6 +56,37 @@ const createFakeVault = () => {
   };
 };
 
+test("announcement retries run independently of image cron and expose blocked state in read-only admin status", async () => {
+  const vaultClient = createFakeVault();
+  await vaultClient.setSetting("portal.githubUpdateDigest", {pending: {status: "pending-summary", retryCount: 6,
+    nextRetryAt: "2000-01-01T00:00:00Z", error: "Oracle update summary rejected: internal-codenames."}});
+  let calls = 0, release;
+  const gate = new Promise(resolve => {release = resolve;});
+  const runtime = createSystemTaskRuntime({config: {}, vaultClient, logger: {},
+    serviceJson: async () => {throw Error("Summary retry must not check images");},
+    githubUpdateDigest: {retryPendingSummary: async () => {calls++; await gate; return {status: "pending-summary", error: "rejected"};}}});
+  for (const task of (await runtime.getTaskPayload()).tasks) await runtime.persistTaskSchedule(task.taskId,
+    {enabled: task.taskId === "update-check", cronExpression: `${(new Date().getUTCMinutes() + 5) % 60} * * * *`, timezone: "UTC"});
+  const admin = (await runtime.getTaskPayload()).tasks.find(task => task.taskId === "update-check");
+  assert.match(admin.description, /Announcement blocked: internal-codenames/);
+  assert.equal(admin.announcement.retryDue, true);
+  await runtime.getTaskPayload();
+  assert.equal(calls, 0);
+  await runtime.runDueTasks();
+  await runtime.runDueTasks();
+  assert.equal(calls, 1);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const jobs = await vaultClient.listJobs();
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].status, "failed");
+  assert.equal(jobs[0].result.githubUpdateDigest.status, "pending-summary");
+  assert.match(jobs[0].message, /announcement is blocked/);
+  await runtime.persistTaskSchedule("update-check", {enabled: false});
+  await runtime.runDueTasks();
+  assert.equal(calls, 1);
+});
+
 test("system task runtime previews, persists schedules, and blocks overlapping runs", async () => {
   const vaultClient = createFakeVault();
   let releaseUpdateCheck;

@@ -11,6 +11,7 @@ export const GITHUB_UPDATE_REPOSITORY = Object.freeze({
 });
 
 const MAX_COMMITS_PER_DIGEST = 8;
+const SUMMARY_RETRY_MS = 5 * 60 * 1000;
 
 const normalizeString = (value, fallback = "") => {
   const normalized = typeof value === "string" ? value.trim() : "";
@@ -19,6 +20,22 @@ const normalizeString = (value, fallback = "") => {
 const normalizeArray = (value) => Array.isArray(value) ? value : [];
 const normalizeObject = (value, fallback = null) => value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
 const nowIso = () => new Date().toISOString();
+
+/** Describe announcement recovery without exposing provider errors or drafts.
+ * @param {object} state Durable digest state.
+ * @param {number} now Current time.
+ * @returns {object} Observational retry status.
+ */
+export const githubAnnouncementStatus = (state = {}, now = Date.now()) => {
+  const pending = state.pending;
+  if (pending?.status !== "pending-summary") return {status: pending?.status || "current", retryDue: false};
+  const legacyRetry = Date.parse(pending.updatedAt || pending.createdAt || "") + SUMMARY_RETRY_MS;
+  const deadline = Date.parse(pending.nextRetryAt || "");
+  const nextRetry = Number.isFinite(deadline) ? deadline : Number.isFinite(legacyRetry) ? legacyRetry : now;
+  const reason = /rejected: ([a-z-]+)/.exec(pending.error || "")?.[1] || "provider-unavailable";
+  return {status: "pending-summary", reason, retryCount: Number(pending.retryCount) || 0,
+    nextRetryAt: new Date(nextRetry).toISOString(), retryDue: nextRetry <= now};
+};
 
 const shortSha = (value) => normalizeString(value).slice(0, 12);
 
@@ -246,6 +263,10 @@ const simplifyCommitTitleForPrompt = (title) =>
   normalizeString(title, "Scriptarr changed")
     .replace(/\s*\([^)]*\)\s*$/g, "")
     .replace(/\s+/g, " ")
+    .replace(/\b(Moon|Raven|Sage|Vault|Portal|Warden|Oracle|LocalAI)\b/g, name => ({
+      Moon: "website", Raven: "downloads", Sage: "request handling", Vault: "catalogue storage",
+      Portal: "Discord bot", Warden: "service updates", Oracle: "AI", LocalAI: "AI"
+    })[name])
     .trim()
     .slice(0, 140);
 
@@ -257,22 +278,23 @@ const buildOracleMessage = ({branch, baseSha, compareUrl, commits, truncated}) =
   "Do not include a Try it section or tell readers to configure, verify, migrate, clear, or repair anything. These are updates, not tasks for readers.",
   "Do not add a headline, title, emoji, greeting, or celebration line before the friendly sentence.",
   "Use reader/admin outcomes, not implementation chores. If a commit is only docs or plumbing, say the docs/admin area got clearer instead of inventing setup steps.",
-  "Avoid internal service codenames such as Moon, Raven, Sage, Vault, Portal, Warden, Oracle, or LocalAI; translate them into site, library, reader, Discord, update, AI, or admin settings outcomes.",
+  "Do not name internal services. Use site, library, reader, downloads, Discord, updates, AI, or admin settings outcomes.",
   "Do not include raw SHAs, authors, dates, compare links, repository names, numbered commit rows, markdown code fences, character counts, or 'ask me anything' lines.",
   "Do not turn a commit title into a how-to guide unless the title explicitly says a user-facing workflow changed.",
-  "Portal renders traceability and links separately, so your output must be only the polished summary body.",
+  "The Discord bot renders traceability and links separately, so output only the polished summary body.",
   truncated ? `Note: this digest includes the newest ${MAX_COMMITS_PER_DIGEST} commits from a larger range.` : "",
   "Reader/admin-facing change hints:",
   ...commits.slice(-3).map((commit) => `- ${simplifyCommitTitleForPrompt(commit.title)}`)
 ].filter(Boolean).join("\n");
 
 const requestOracleSummary = async ({config, serviceJson, branch, baseSha, compareUrl, commits, truncated}) => {
+  let correction = "";
   for (let attempt = 0; attempt < 2; attempt++) {
   const result = await serviceJson(config.oracleBaseUrl, "/api/chat", {
     method: "POST",
       timeoutMs: 240000,
     body: {
-      message: buildOracleMessage({branch, baseSha, compareUrl, commits, truncated}) + (attempt ? "\nRequired layout (replace placeholders with supported facts):\nA short sentence.\n**What changed**\n- First reader benefit.\n- Second reader benefit." : ""),
+      message: buildOracleMessage({branch, baseSha, compareUrl, commits, truncated}) + correction,
       context: {
         source: "github-update-check",
         personaStyle: "Noona is warm, playful, specific, and clear. For update summaries, she translates commit titles into useful reader/admin outcomes and never repeats raw commit metadata or support-ticket closers.",
@@ -290,7 +312,12 @@ const requestOracleSummary = async ({config, serviceJson, branch, baseSha, compa
   }
   const validation = validateGithubUpdateSummary(reply, normalizeObject(result?.payload, {}) || {});
   if (!validation.ok) {
-    if (attempt === 0 && ["missing-sections", "too-many-bullets"].includes(validation.reason)) continue;
+    if (attempt === 0 && validation.reason !== "degraded-provider") {
+      correction = `\nThe previous draft was rejected (${validation.reason}). Rewrite it; do not repeat the rejected wording.\n`
+        + (validation.reason === "internal-codenames" ? "Replace every internal service name with its reader-facing purpose: website, downloads, request handling, catalogue storage, Discord, updates, or AI.\n" : "")
+        + "Required layout (replace placeholders with supported facts):\nA short sentence.\n**What changed**\n- First reader benefit.\n- Second reader benefit.";
+      continue;
+    }
     throw new Error(`Oracle update summary rejected: ${validation.reason}.`);
   }
   return reply.slice(0, 1800);
@@ -329,6 +356,7 @@ const toPendingDigest = ({
     summary,
     error,
     retryCount: error ? previousAttempts + 1 : previousAttempts,
+    nextRetryAt: error ? new Date(Date.now() + Math.min(30, 5 * 2 ** Math.min(previousAttempts, 3)) * 60 * 1000).toISOString() : "",
     createdAt,
     updatedAt: nowIso()
   };
@@ -345,7 +373,7 @@ const toPendingDigest = ({
  *   token?: string,
  *   logger?: {warn?: Function}
  * }} options
- * @returns {{checkForNewCommits: () => Promise<Record<string, unknown>>}}
+ * @returns {{checkForNewCommits: Function, retryPendingSummary: Function}} Serialized discovery and summary recovery.
  */
 export const createGithubUpdateDigestService = ({
   config,
@@ -355,25 +383,17 @@ export const createGithubUpdateDigestService = ({
   token = process.env.SCRIPTARR_GITHUB_TOKEN || process.env.GITHUB_TOKEN || "",
   logger
 }) => {
-  const checkForNewCommits = async () => {
+  let inFlight = null;
+  const checkForNewCommits = async ({retryOnly = false} = {}) => {
     const checkedAt = nowIso();
     const state = await readDigestState(vaultClient);
-    const branch = await fetchDefaultBranch({fetchImpl, token});
     const existingPending = normalizeObject(state.pending, null);
+    if (retryOnly && !githubAnnouncementStatus(state).retryDue) return {status: existingPending?.status || "current", retrySkipped: true};
     if (
       existingPending?.status === "ready"
       && normalizeString(existingPending.latestSha)
       && normalizeString(existingPending.summary)
     ) {
-      await writeDigestState(vaultClient, {
-        ...state,
-        repository: {
-          ...state.repository,
-          branch
-        },
-        lastCheckedAt: checkedAt,
-        pending: existingPending
-      });
       return {
         status: "ready",
         notificationId: existingPending.id,
@@ -381,6 +401,8 @@ export const createGithubUpdateDigestService = ({
         message: "Existing GitHub update digest is waiting for Discord delivery."
       };
     }
+    const branch = retryOnly ? normalizeString(existingPending?.branch, state.repository.branch)
+      : await fetchDefaultBranch({fetchImpl, token});
     const baselineSha = normalizeString(
       state.lastBaselineSha,
       normalizeString(
@@ -410,7 +432,7 @@ export const createGithubUpdateDigestService = ({
       };
     }
 
-    let comparison = baselineSha
+    let comparison = !retryOnly && baselineSha
       ? await fetchCommitsSince({fetchImpl, token, branch, baselineSha})
       : {
         commits: normalizeArray(state.pending?.commits),
@@ -519,7 +541,12 @@ export const createGithubUpdateDigestService = ({
     }
   };
 
-  return {checkForNewCommits};
+  // Share one attempt across scheduler ticks and manual checks; never replace a ready draft with an older failure.
+  const serialized = (options) => {
+    if (!inFlight) inFlight = checkForNewCommits(options).finally(() => {inFlight = null;});
+    return inFlight;
+  };
+  return {checkForNewCommits: () => serialized(), retryPendingSummary: () => serialized({retryOnly: true})};
 };
 
 export default {

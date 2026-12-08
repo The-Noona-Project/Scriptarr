@@ -292,3 +292,9 @@ Site news is limited to three benefit bullets; merge commits alone do not produc
 ## Library recovery
 
 Temporary library read failures return a retryable unavailable response with reader-friendly wording. Catalog cards retain type facets and bounded reading targets, so changing a type does not hide the other choices. Authentication and permissions continue to control access to saved results.
+
+## Update announcements
+
+Noona keeps update announcements pending until a real AI summary passes the public-copy checks. Rejected drafts get a
+corrective rewrite attempt, then retry after 5–30 minutes independently of image checks. In admin **System → Tasks**,
+Update check shows the blocked reason and next summary retry. Disabling Update check also disables automatic summary retries.

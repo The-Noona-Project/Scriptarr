@@ -8,9 +8,78 @@ import {
   GITHUB_UPDATE_DIGEST_SETTING_KEY,
   buildSkippedGithubUpdateDigestState,
   createGithubUpdateDigestService,
+  githubAnnouncementStatus,
   isUsableGithubUpdateSummary,
   validateGithubUpdateSummary
 } from "../lib/githubUpdateDigest.mjs";
+
+test("announcement rewrites internal names with corrective feedback and translated hints", async () => {
+  const vault = await createVault({[GITHUB_UPDATE_DIGEST_SETTING_KEY]: {lastPostedSha: "base-sha"}});
+  let calls = 0;
+  const service = createGithubUpdateDigestService({config: {}, vaultClient: vault,
+    fetchImpl: createGithubFetch({commits: [commit("abc123def4567890", "Repair Sage and Moon library refresh")]}),
+    serviceJson: async (_url, _path, {body}) => {
+      calls++;
+      assert.doesNotMatch(body.message, /\b(?:Sage|Moon|Portal)\b/);
+      if (calls === 2) assert.match(body.message, /previous draft was rejected \(internal-codenames\)/);
+      return {ok: true, payload: {reply: calls === 1
+        ? "Library browsing is steadier.\n**What changed**\n- Sage now handles refreshes."
+        : "Library browsing is steadier.\n**What changed**\n- Library refreshes preserve your place."}};
+    }});
+  assert.equal((await service.checkForNewCommits()).status, "ready");
+  assert.equal(calls, 2);
+  assert.equal(vault.read(GITHUB_UPDATE_DIGEST_SETTING_KEY).lastPostedSha, "base-sha");
+});
+
+test("pending announcement retries honor cooldown, survive restart, and coalesce with manual checks", async () => {
+  const pending = {id: "update:abc123def456", status: "pending-summary", latestSha: "abc123def456",
+    latestFullSha: "abc123def4567890", baseFullSha: "base-sha", branch: "main", retryCount: 6,
+    nextRetryAt: new Date(Date.now() + 60000).toISOString(), error: "Oracle update summary rejected: internal-codenames.",
+    commits: [{sha: "abc123def456", fullSha: "abc123def4567890", title: "Repair library refresh"}]};
+  const vault = await createVault({[GITHUB_UPDATE_DIGEST_SETTING_KEY]: {lastPostedSha: "base-sha", pending}});
+  let calls = 0, release;
+  const gate = new Promise(resolve => {release = resolve;});
+  const options = {config: {}, vaultClient: vault, fetchImpl: async () => {throw Error("Retry must not read GitHub");},
+    serviceJson: async () => {calls++; await gate; return {ok: true, payload: {reply:
+      "Library browsing is steadier.\n**What changed**\n- Library refreshes preserve your place."}};}};
+  assert.equal((await createGithubUpdateDigestService(options).retryPendingSummary()).retrySkipped, true);
+  assert.equal(calls, 0);
+  await vault.setSetting(GITHUB_UPDATE_DIGEST_SETTING_KEY, {lastPostedSha: "base-sha", pending: {...pending, nextRetryAt: "2000-01-01T00:00:00Z"}});
+  const service = createGithubUpdateDigestService(options);
+  const retry = service.retryPendingSummary(), manual = service.checkForNewCommits();
+  release();
+  assert.equal((await retry).status, "ready");
+  assert.equal((await manual).status, "ready");
+  assert.equal(calls, 1);
+  const state = vault.read(GITHUB_UPDATE_DIGEST_SETTING_KEY);
+  assert.equal(state.pending.id, pending.id);
+  assert.equal(state.pending.retryCount, 6);
+  assert.equal(state.lastPostedSha, "base-sha");
+  assert.equal((await service.retryPendingSummary()).retrySkipped, true);
+  assert.equal(calls, 1);
+  assert.equal(githubAnnouncementStatus(state).retryDue, false);
+  vault.setSetting = async () => {throw Error("Ready checks must not rewrite delivery state");};
+  assert.equal((await service.checkForNewCommits()).status, "ready");
+  assert.equal(calls, 1);
+});
+
+test("degraded summary attempts remain pending with a durable bounded retry time", async () => {
+  const vault = await createVault({[GITHUB_UPDATE_DIGEST_SETTING_KEY]: {lastPostedSha: "base-sha"}});
+  let calls = 0;
+  const service = createGithubUpdateDigestService({config: {}, vaultClient: vault,
+    fetchImpl: createGithubFetch({commits: [commit("abc123def4567890", "Repair library refresh")]}),
+    serviceJson: async () => {calls++; return {ok: true, payload: {degraded: true, reply: "Unavailable"}};}});
+  await service.checkForNewCommits();
+  const state = vault.read(GITHUB_UPDATE_DIGEST_SETTING_KEY);
+  assert.equal(calls, 1);
+  assert.equal(state.pending.summary, "");
+  assert.equal(state.pending.retryCount, 1);
+  assert.ok(Date.parse(state.pending.nextRetryAt) >= Date.now() + 4 * 60000);
+  assert.deepEqual(githubAnnouncementStatus(state), {status: "pending-summary", reason: "degraded-provider",
+    retryCount: 1, nextRetryAt: state.pending.nextRetryAt, retryDue: false});
+  await service.retryPendingSummary();
+  assert.equal(calls, 1);
+});
 
 const createVault = async (initial = {}) => {
   const settings = new Map(Object.entries(initial));
