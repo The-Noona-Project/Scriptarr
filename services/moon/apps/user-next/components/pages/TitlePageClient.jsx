@@ -1,6 +1,8 @@
 "use client";
 
-import {TitleSaveControl} from "../SavedTitles.jsx";
+import {TitleHero} from "../title/TitleHero.jsx";
+import {TitleChapterRow} from "../title/TitleChapterRow.jsx";
+import {TitleIcon} from "../title/TitleIcon.jsx";
 
 /**
  * @file Chunked series detail page for Moon's Next user app.
@@ -12,11 +14,9 @@ import dynamic from "next/dynamic";
 import {requestJson, useMoonJson} from "../../lib/api.js";
 import {clearPersistentMoonJsonCache} from "../../lib/persistentJsonCache.js";
 import {buildReaderPathForTitle, buildTitlePathForTitle} from "../../lib/titleRoutes.js";
-import {formatDate, formatProgress} from "../../lib/date.js";
-import {Button, Flex} from "../UiPrimitives.jsx";
+import {Flex} from "../UiPrimitives.jsx";
 import {useMoonChrome} from "../MoonChromeContext.jsx";
 import {AuthRequiredView, EmptyView, ErrorView} from "../StateView.jsx";
-import CoverImage from "../CoverImage.jsx";
 import {SourceMetadataDetails} from "../SourceMetadataDetails.jsx";
 
 const CHAPTER_PAGE_SIZE = 40;
@@ -43,60 +43,10 @@ const OnceInfiniteScroll = dynamic(
   }
 );
 
-const statePillCopy = (title, following) => {
-  const userState = title?.userState || {};
-  if (userState.completed) {
-    return "Completed";
-  }
-  if (userState.bookshelf) {
-    return "On bookshelf";
-  }
-  if (following) {
-    return "Following";
-  }
-  if (userState.started) {
-    return "In progress";
-  }
-  return "Unread";
-};
-
-const chapterLabel = (chapter) => chapter?.label || `Chapter ${chapter?.chapterNumber || "?"}`;
-
 const TitleHeroSkeleton = () => (
-  <section className="moon-title-detail-hero moon-title-skeleton" aria-busy="true" aria-label="Loading title summary">
-    <div className="moon-title-cover-column">
-      <div className="moon-title-cover moon-title-skeleton-cover">
-        <OnceSkeleton shape="block" width="xl" height="xl" />
-      </div>
-      <div className="moon-title-read-meter">
-        <OnceSkeleton shape="line" width="m" height="xs" />
-        <OnceSkeleton shape="line" width="xl" height="xs" />
-      </div>
-    </div>
-    <div className="moon-title-hero-copy">
-      <OnceSkeleton shape="line" width="s" height="xs" />
-      <div className="moon-title-skeleton-heading">
-        <OnceSkeleton shape="line" width="xl" height="l" />
-        <OnceSkeleton shape="line" width="l" height="l" delay={1} />
-      </div>
-      <div className="moon-title-skeleton-copy">
-        <OnceSkeleton shape="line" width="xl" height="s" delay={2} />
-        <OnceSkeleton shape="line" width="xl" height="s" delay={3} />
-        <OnceSkeleton shape="line" width="m" height="s" delay={4} />
-      </div>
-      <div className="moon-pill-row">
-        {Array.from({length: 6}).map((_, index) => (
-          <span className="moon-pill moon-title-skeleton-pill" key={index}>
-            <OnceSkeleton shape="line" width={index % 2 ? "s" : "m"} height="xs" delay={(index % 4) + 1} />
-          </span>
-        ))}
-      </div>
-      <div className="moon-title-action-strip">
-        <OnceSkeleton shape="block" width="m" height="m" />
-        <OnceSkeleton shape="block" width="m" height="m" delay={2} />
-        <OnceSkeleton shape="block" width="s" height="m" delay={3} />
-      </div>
-    </div>
+  <section className="moon-title-loading" aria-busy="true" aria-label="Loading title summary">
+    <div className="moon-title-loading-cover" />
+    <div className="moon-title-loading-copy"><span /><span /><span /><span /><div /></div>
   </section>
 );
 
@@ -145,7 +95,7 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
   const [chapterFilter, setChapterFilter] = useState("all");
   const [chapterSearch, setChapterSearch] = useState("");
   const [debouncedChapterSearch, setDebouncedChapterSearch] = useState("");
-  const [chapterSort, setChapterSort] = useState("newest");
+  const [chapterSort, setChapterSort] = useState("oldest");
   const [loadedChapters, setLoadedChapters] = useState([]);
   const [chapterPageInfo, setChapterPageInfo] = useState({
     cursor: "0",
@@ -157,23 +107,16 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
   const [chaptersLoading, setChaptersLoading] = useState(false);
   const [chaptersLoaded, setChaptersLoaded] = useState(false);
   const [chaptersError, setChaptersError] = useState("");
-  const [requestsData, setRequestsData] = useState({requests: []});
-  const [requestsLoading, setRequestsLoading] = useState(false);
-  const [requestsLoaded, setRequestsLoaded] = useState(false);
-  const [requestsError, setRequestsError] = useState("");
+  const [selecting, setSelecting] = useState(false);
   const [selectedChapterIds, setSelectedChapterIds] = useState(() => new Set());
   const [lastSelectedChapterId, setLastSelectedChapterId] = useState("");
   const [notice, setNotice] = useState("");
   const chapterRequestSeqRef = useRef(0);
-  const requestsSeqRef = useRef(0);
 
   const title = summaryData?.title || null;
   const following = Boolean(summaryData?.following);
   const latestChapter = summaryData?.latestChapter || null;
   const primaryChapter = summaryData?.primaryChapter || latestChapter;
-  const readRatio = title?.userState?.totalAvailableChapters
-    ? title.userState.readAvailableCount / Math.max(1, title.userState.totalAvailableChapters)
-    : 0;
   const selectedIds = useMemo(() => Array.from(selectedChapterIds), [selectedChapterIds]);
   const allLoadedSelected = loadedChapters.length > 0 && loadedChapters.every((chapter) => selectedChapterIds.has(chapter.id));
   const chapterQueryKey = [
@@ -238,7 +181,7 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
       total: nextRows.length
     };
     setLoadedChapters((current) => {
-      const merged = append ? [...current, ...nextRows] : nextRows;
+      const merged = Array.from(new Map((append ? [...current, ...nextRows] : nextRows).map(chapter => [chapter.id, chapter])).values());
       const validIds = new Set(merged.map((chapter) => chapter.id));
       setSelectedChapterIds((selected) => new Set(Array.from(selected).filter((chapterId) => validIds.has(chapterId))));
       return merged;
@@ -270,33 +213,6 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
       void fetchChapterPage({cursor: "", append: false});
     }
   }, [chapterQueryKey, fetchChapterPage, title?.id]);
-
-  const fetchRequests = useCallback(async () => {
-    if (!title?.id || requestsLoading || requestsLoaded) {
-      return;
-    }
-    const requestSeq = requestsSeqRef.current + 1;
-    requestsSeqRef.current = requestSeq;
-    setRequestsLoading(true);
-    setRequestsError("");
-    const result = await requestJson(`/api/moon-v3/user/title/${encodeURIComponent(title.id)}/requests`);
-    if (requestSeq !== requestsSeqRef.current) {
-      return;
-    }
-    setRequestsLoading(false);
-    setRequestsLoaded(true);
-    if (!result.ok) {
-      setRequestsError(result.payload?.error || `${siteName} could not load request history for this title.`);
-      return;
-    }
-    setRequestsData({requests: Array.isArray(result.payload?.requests) ? result.payload.requests : []});
-  }, [requestsLoaded, requestsLoading, siteName, title?.id]);
-
-  useEffect(() => {
-    if (activeTab === "requests") {
-      void fetchRequests();
-    }
-  }, [activeTab, fetchRequests]);
 
   if (!chromeLoaded) {
     return <div className="moon-title-page"><TitleHeroSkeleton /></div>;
@@ -342,6 +258,8 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
       void (async () => {
         try {
           await task();
+        } catch {
+          setNotice("Could not save this change. Please try again.");
         } finally {
           setBusy(false);
         }
@@ -410,6 +328,7 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
       if (result.ok) {
         await clearCachedCardPayloads();
       }
+      if (!result.ok) {setNotice(result.payload?.error || "Could not save reading state. Please try again."); return;}
       await syncSummaryFromPayload(result);
       await refreshLoadedChapters();
       setNotice(mode === "read" ? "Title marked read." : "Title reset off your bookshelf.");
@@ -435,6 +354,7 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
       if (result.ok) {
         await clearCachedCardPayloads();
       }
+      if (!result.ok) {setNotice(result.payload?.error || "Could not save reading state. Please try again."); return;}
       await syncSummaryFromPayload(result);
       await refreshLoadedChapters();
       setNotice(mode === "read" ? "Chapter marked read." : "Chapter marked unread.");
@@ -504,6 +424,7 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
       if (result.ok) {
         await clearCachedCardPayloads();
       }
+      if (!result.ok) {setNotice(result.payload?.error || "Could not save reading state. Please try again."); return;}
       await syncSummaryFromPayload(result);
       await refreshLoadedChapters();
       if (result.ok) {
@@ -516,128 +437,26 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
     });
   };
 
-  const renderChapterRow = (chapter) => (
-    <div key={chapter.id} className={`moon-title-chapter-row ${chapter.read ? "is-read" : "is-unread"}`}>
-      <input
-        aria-label={`Select ${chapterLabel(chapter)}`}
-        checked={selectedChapterIds.has(chapter.id)}
-        type="checkbox"
-        onChange={(event) => toggleChapterSelection(chapter.id, event.target.checked, event)}
-      />
-      <a className="moon-chapter-title-link moon-title-chapter-main" href={buildReaderPathForTitle(title, chapter.id)}>
-        <strong>{chapterLabel(chapter)}</strong>
-        <span>{chapter.id}</span>
-      </a>
-      <div className="moon-title-chapter-meta">
-        <span>{formatDate(chapter.releaseDate)}</span>
-        <span>{chapter.pageCount || 0} pages</span>
-      </div>
-      <span className={`moon-title-state-chip ${chapter.read ? "is-read" : "is-unread"}`}>
-        {chapter.read ? "Read" : "Unread"}
-      </span>
-      <div className="moon-chapter-actions">
-        <a className="moon-chapter-open-link" href={buildReaderPathForTitle(title, chapter.id)}>Open</a>
-        <button
-          type="button"
-          onClick={() => updateChapterReadState(chapter.id, chapter.read ? "unread" : "read")}
-          disabled={busy}
-        >
-          {chapter.read ? "Mark unread" : "Mark read"}
-        </button>
-      </div>
-    </div>
-  );
+  const renderChapterRow = (chapter) => <TitleChapterRow key={chapter.id} title={title} chapter={chapter} selecting={selecting} selected={selectedChapterIds.has(chapter.id)} busy={busy} onSelect={toggleChapterSelection} onReadState={updateChapterReadState} />;
 
   return (
     <div className="moon-title-page">
-      {title ? (
-        <section className="moon-title-detail-hero">
-          <div className="moon-title-cover-column">
-            <div className="moon-title-cover">
-              <CoverImage
-                title={title.title}
-                coverUrl={title.coverUrl || ""}
-                coverThumbUrl={title.coverThumbUrl || ""}
-                fallbackClassName="moon-title-card-fallback"
-              />
-            </div>
-            <div className="moon-title-read-meter">
-              <span>{formatProgress(readRatio)}</span>
-              <div><i style={{width: `${Math.round(readRatio * 100)}%`}} /></div>
-            </div>
-          </div>
+      {title && (title.coverThumbUrl || title.coverUrl) ? <div className="moon-title-backdrop" aria-hidden="true"><img src={title.coverThumbUrl || title.coverUrl} alt="" referrerPolicy="no-referrer" /></div> : null}
+      {title ? <>
+        <nav className="moon-title-breadcrumb" aria-label="Breadcrumb"><a href="/library">Library</a><span>/</span><a href={`/library?type=${encodeURIComponent(title.libraryTypeSlug || title.mediaType || "")}`}>{title.libraryTypeLabel || title.mediaType}</a></nav>
+        <TitleHero key={title.id} title={title} following={following} primaryChapter={primaryChapter} latestChapter={latestChapter} busy={busy} onFollow={toggleFollow} onRead={() => updateTitleReadState("read")} onReset={resetTitleOffShelf} onDetails={() => setActiveTab("details")} />
+        {notice ? <p className="moon-title-notice" role="status">{notice}</p> : null}
+      </> : <TitleHeroSkeleton />}
 
-          <div className="moon-title-hero-copy">
-            <span className="moon-kicker">{title.libraryTypeLabel || title.mediaType || "Title"}</span>
-            <h1>{title.title}</h1>
-            <p className="moon-support-copy">{title.summary || "A richer description has not been matched for this title yet."}</p>
-            <div className="moon-pill-row">
-              <span className="moon-pill is-strong">{statePillCopy(title, following)}</span>
-              <span className="moon-pill">{title.userState?.readAvailableCount || 0}/{title.userState?.totalAvailableChapters || 0} read</span>
-              <span className="moon-pill">{title.status || "active"}</span>
-              <span className="moon-pill">{title.metadataProvider || "Metadata gap"}</span>
-              <span className="moon-pill">{title.releaseLabel || "Release date unknown"}</span>
-              <span className="moon-pill">{title.latestChapter || "No chapter summary yet"}</span>
-            </div>
-
-            <div className="moon-title-action-strip">
-              {primaryChapter ? (
-                <Button href={buildReaderPathForTitle(title, primaryChapter.id)} variant="primary" size="l">
-                  {title.userState?.started && !title.userState?.completed ? "Continue" : "Read next"}
-                </Button>
-              ) : null}
-              {latestChapter && latestChapter.id !== primaryChapter?.id ? (
-                <Button href={buildReaderPathForTitle(title, latestChapter.id)} variant="secondary" size="l">
-                  Read latest
-                </Button>
-              ) : null}
-              <Button variant="secondary" size="l" onClick={toggleFollow} disabled={busy}>
-                {following ? "Unfollow" : "Follow"}
-              </Button>
-              <TitleSaveControl key={title.id} titleId={title.id} />
-              <Button
-                variant="secondary"
-                size="l"
-                onClick={() => updateTitleReadState("read")}
-                disabled={busy || title.userState?.completed}
-              >
-                Mark title read
-              </Button>
-              <button className="moon-title-danger-button" type="button" onClick={resetTitleOffShelf} disabled={busy || !title.userState?.started}>
-                Reset off shelf
-              </button>
-            </div>
-
-            <div className="moon-title-status-grid">
-              <div>
-                <span className="moon-kicker">Next up</span>
-                <strong>{primaryChapter?.label || title.userState?.chapterLabel || "No readable chapters"}</strong>
-              </div>
-              <div>
-                <span className="moon-kicker">Unread</span>
-                <strong>{title.userState?.unreadAvailableCount || 0}</strong>
-              </div>
-              <div>
-                <span className="moon-kicker">Following</span>
-                <strong>{following ? "Yes" : "No"}</strong>
-              </div>
-            </div>
-            {notice ? <p className="moon-title-notice">{notice}</p> : null}
-          </div>
-        </section>
-      ) : (
-        <TitleHeroSkeleton />
-      )}
-
-      <section className="moon-title-tabs">
+      <section className="moon-title-tabs" aria-label="Title sections">
         {[
           {id: "chapters", label: "Chapters"},
-          {id: "details", label: "Details"},
-          {id: "requests", label: `Requests ${requestsLoaded && requestsData.requests.length ? `(${requestsData.requests.length})` : ""}`}
+          {id: "details", label: "Details"}
         ].map((tab) => (
           <button
             className={activeTab === tab.id ? "is-active" : ""}
             key={tab.id}
+            aria-pressed={activeTab === tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
           >
@@ -648,50 +467,30 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
 
       {activeTab === "chapters" ? (
         <section className="moon-title-chapter-surface">
-          <div className="moon-title-chapter-tools">
-            <label>
-              <span>Search</span>
-              <input
-                value={chapterSearch}
-                placeholder="Chapter, number, date"
-                onChange={(event) => setChapterSearch(event.target.value)}
-              />
-            </label>
-            <label>
-              <span>Filter</span>
-              <select value={chapterFilter} onChange={(event) => setChapterFilter(event.target.value)}>
-                <option value="all">All</option>
-                <option value="unread">Unread</option>
-                <option value="read">Read</option>
-              </select>
-            </label>
-            <label>
-              <span>Sort</span>
-              <select value={chapterSort} onChange={(event) => setChapterSort(event.target.value)}>
-                <option value="newest">Newest</option>
-                <option value="oldest">Oldest</option>
-                <option value="number-desc">Chapter desc</option>
-                <option value="number-asc">Chapter asc</option>
-              </select>
-            </label>
-            <button type="button" onClick={toggleLoadedSelection} disabled={!loadedChapters.length}>
-              {allLoadedSelected ? "Clear loaded" : "Select loaded"}
-            </button>
+          <div className="moon-title-chapter-head">
+            <h2>Chapters <span>{title?.userState?.totalAvailableChapters ?? chapterPageInfo.total} available</span></h2>
+            <div className="moon-title-chapter-tools">
+              <label className="moon-title-search"><TitleIcon name="search" /><input aria-label="Find a chapter" value={chapterSearch} placeholder="Find a chapter…" onChange={event => setChapterSearch(event.target.value)} /></label>
+              <select aria-label="Filter chapters" value={chapterFilter} onChange={event => setChapterFilter(event.target.value)}><option value="all">All chapters</option><option value="unread">Unread</option><option value="read">Read</option></select>
+              <select aria-label="Sort chapters" value={chapterSort} onChange={event => setChapterSort(event.target.value)}><option value="oldest">Oldest first</option><option value="newest">Newest first</option><option value="number-asc">Chapter ascending</option><option value="number-desc">Chapter descending</option></select>
+              <button className="moon-title-select" type="button" aria-pressed={selecting} onClick={() => {setSelecting(value => !value); setSelectedChapterIds(new Set());}}><TitleIcon name="select" />{selecting ? "Done" : "Select"}</button>
+            </div>
           </div>
 
-          {selectedIds.length ? (
+          {selecting ? (
             <div className="moon-title-bulk-toolbar">
-              <strong>{selectedIds.length} loaded selected</strong>
+              <strong>{selectedIds.length} selected</strong>
               <Flex gap="8" wrap>
-                <button type="button" onClick={() => runBulkAction("read")} disabled={busy}>Mark read</button>
-                <button type="button" onClick={() => runBulkAction("unread")} disabled={busy}>Mark unread</button>
-                <button className="is-danger" type="button" onClick={() => runBulkAction("reset")} disabled={busy}>Reset selected</button>
+                <button type="button" onClick={toggleLoadedSelection} disabled={!loadedChapters.length}>{allLoadedSelected ? "Clear loaded" : "Select loaded"}</button>
+                <button type="button" onClick={() => runBulkAction("read")} disabled={busy || !selectedIds.length}>Mark read</button>
+                <button type="button" onClick={() => runBulkAction("unread")} disabled={busy || !selectedIds.length}>Mark unread</button>
+                <button className="is-danger" type="button" onClick={() => runBulkAction("reset")} disabled={busy || !selectedIds.length}>Reset selected</button>
                 <button type="button" onClick={() => setSelectedChapterIds(new Set())} disabled={busy}>Clear</button>
               </Flex>
             </div>
           ) : null}
 
-          {chaptersError ? <ErrorView detail={chaptersError} /> : null}
+          {chaptersError ? <div role="alert"><ErrorView detail={chaptersError} /><button type="button" onClick={() => fetchChapterPage({cursor: chapterPageInfo.nextCursor, append: loadedChapters.length > 0})} disabled={chaptersLoading}>Retry chapters</button></div> : null}
 
           {!chaptersLoaded && chaptersLoading ? (
             <ChapterRowsSkeleton />
@@ -703,23 +502,23 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
                   items={loadedChapters}
                   loading={chaptersLoading}
                   threshold={320}
-                  loadMore={() => fetchChapterPage({
+                  loadMore={() => !chaptersLoading && chapterPageInfo.hasMore ? fetchChapterPage({
                     cursor: chapterPageInfo.nextCursor,
                     append: true
-                  })}
+                  }) : Promise.resolve(false)}
                   renderItem={renderChapterRow}
                 />
               </div>
               <div className="moon-title-chapter-page-foot">
                 <span>{loadedChapters.length}/{chapterPageInfo.total || loadedChapters.length} loaded</span>
-                {chaptersLoading ? <span>Loading more...</span> : null}
+                {chapterPageInfo.hasMore ? <button type="button" disabled={chaptersLoading} onClick={() => fetchChapterPage({cursor: chapterPageInfo.nextCursor, append: true})}>{chaptersLoading ? "Loading more…" : "Load more chapters"}</button> : null}
               </div>
             </>
-          ) : chaptersLoaded ? (
+          ) : chaptersLoaded && !chaptersError ? (
             <EmptyView title="No chapters match" detail="Adjust the chapter filters or search." />
-          ) : (
+          ) : !chaptersError ? (
             <ChapterRowsSkeleton />
-          )}
+          ) : null}
         </section>
       ) : null}
 
@@ -759,36 +558,6 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
         </section>
       ) : null}
 
-      {activeTab === "requests" && title ? (
-        <section className="moon-title-detail-panel">
-          <span className="moon-kicker">Request history</span>
-          {requestsLoading ? (
-            <div className="moon-title-request-list" aria-busy="true">
-              {Array.from({length: 3}).map((_, index) => (
-                <div key={index} className="moon-title-request-row moon-title-request-row-skeleton">
-                  <OnceSkeleton shape="line" width="m" height="s" delay={index + 1} />
-                  <OnceSkeleton shape="line" width="s" height="xs" delay={index + 2} />
-                  <OnceSkeleton shape="line" width="xl" height="xs" delay={index + 3} />
-                </div>
-              ))}
-            </div>
-          ) : requestsError ? (
-            <ErrorView detail={requestsError} />
-          ) : requestsData.requests.length ? (
-            <div className="moon-title-request-list">
-              {requestsData.requests.map((request) => (
-                <div key={request.id || `${request.title}:${request.status}`} className="moon-title-request-row">
-                  <strong>{request.title || title.title}</strong>
-                  <span>{request.status || "unknown"}</span>
-                  <p>{request.notes || request.message || request.details?.query || "No request notes."}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="moon-muted">No {siteName} requests are tied to this title for your account.</p>
-          )}
-        </section>
-      ) : null}
     </div>
   );
 };

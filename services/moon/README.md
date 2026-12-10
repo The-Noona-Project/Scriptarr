@@ -1,5 +1,16 @@
 # Moon
 
+## Reading a title
+
+Title pages use a cover backdrop with layouts for phones, desktop, and ultrawide screens. Continue opens your
+saved reading target; Follow controls chapter notifications, and Save keeps a separate reading list. Read latest,
+Mark title read, and the confirmed reading-progress reset are under More. Series completion is separate from your
+chapters-read progress.
+
+Chapters open oldest first, with search, filters, alternate sorting, and Select mode for bulk reading-state changes.
+Names show the chapter number and genuine source subtitle without imported history timestamps or internal IDs.
+Details retains edition information, complete tags, and tag preferences. Requests remains in the main navigation.
+
 Download and metadata source links belong to the admin metadata and repair tools. Reader pages retain summaries,
 creators, edition details, tags and cover art; requests show their review state without exposing source links.
 

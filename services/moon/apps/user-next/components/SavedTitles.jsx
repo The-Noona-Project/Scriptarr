@@ -1,5 +1,6 @@
 "use client";
 
+import {TitleIcon} from "./title/TitleIcon.jsx";
 import {useState} from "react";
 import Link from "next/link";
 import {requestJson, useMoonJson} from "../lib/api.js";
@@ -39,10 +40,10 @@ export const SavedTitles = () => {
 };
 
 /** Save a canonical title without changing its follow or read state.
- * @param {{titleId: string}} props Canonical title identity.
+ * @param {{titleId: string, compact?: boolean}} props Canonical title identity.
  * @returns {import("react").ReactNode} Private save/remove control.
  */
-export const TitleSaveControl = ({titleId}) => {
+export const TitleSaveControl = ({titleId, compact = false}) => {
   const {data, loading, refreshing, error, setData, refresh} = useMoonJson(`/api/moon-v3/user/engagement/${encodeURIComponent(titleId)}`, {fallback: {saved: false}});
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState("");
   const toggle = async () => {
@@ -53,8 +54,8 @@ export const TitleSaveControl = ({titleId}) => {
     else setData(current => ({...current, saved: result.payload.saved}));
     setBusy(false);
   };
-  return <div>
-    <Button variant="secondary" size="l" disabled={busy || loading || refreshing || Boolean(error)} onClick={toggle}>{data?.saved ? "Remove saved title" : "Save for later"}</Button>
+  return <div className={compact ? "moon-title-save" : undefined}>
+    <Button variant="secondary" size="l" disabled={busy || loading || refreshing || Boolean(error)} aria-pressed={Boolean(data?.saved)} onClick={toggle}>{compact && <TitleIcon name="save" />}{compact ? data?.saved ? "Saved" : "Save" : data?.saved ? "Remove saved title" : "Save for later"}</Button>
     {(failure || error) && <p role="alert">{failure || error}</p>}
     {error && <Button variant="secondary" onClick={refresh}>Retry saved state</Button>}
   </div>;
