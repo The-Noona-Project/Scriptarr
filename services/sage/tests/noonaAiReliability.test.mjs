@@ -7,6 +7,7 @@ import {isNoonaPrivacyCommand} from "../lib/noonaChatMemory.mjs";
 import {createNoonaConversation} from "../lib/noonaConversation.mjs";
 import {recommendNoonaTitles, setNoonaPersonalization} from "../lib/noonaRecommendations.mjs";
 import {createDiscordModeration} from "../lib/discordModeration.mjs";
+const target = {discordUserId: "60000", guildId: "10000", roleIds: []};
 
 test("conversation isolates users and channels, expires and bounds turns", () => {
   let now = 0; const c = createNoonaConversation(() => now), p = {guildId: "1", channelId: "2", user: {discordUserId: "3"}};
@@ -40,19 +41,21 @@ test("moderation preserves cases and delivery claims across retries and restarts
   const m = createDiscordModeration({vault, config: {}, readSettings: async () => settings, serviceJson, clock: () => now});
   const input = id => ({guildId: "10000", channelId: "40000", messageId: id, message: "fixture", user: {discordUserId: "60000"}});
   const a = await m.assess(input("70000")); assert.equal((await m.assess(input("70000"))).caseId, a.caseId); assert.equal(calls, 1);
-  assert.equal((await m.plan(a.caseId)).strikes, 1);
-  now++; const b = await m.assess(input("70001")); assert.equal((await m.plan(b.caseId)).strikes, 2);
-  now++; const c = await m.assess(input("70002")); assert.ok((await m.plan(c.caseId)).actions.includes("timeout"));
-  for (const action of ["report", "remove", "warning-public"]) {await m.claim(c.caseId, action); await m.receipt(c.caseId, action, {phase: "accepted"});}
-  const claims = await Promise.all([m.claim(c.caseId, "warning-dm"), m.claim(c.caseId, "warning-dm")]); assert.equal(claims.filter(c => c.claimed).length, 1);
-  await m.receipt(c.caseId, "warning-dm", {phase: "ambiguous"}); assert.equal((await m.claim(c.caseId, "warning-dm")).claimed, false);
+  assert.equal((await m.plan(a.caseId, target)).strikes, 1);
+  now++; const b = await m.assess(input("70001")); assert.equal((await m.plan(b.caseId, target)).strikes, 2);
+  now++; const c = await m.assess(input("70002")); assert.ok((await m.plan(c.caseId, target)).actions.includes("timeout"));
+  for (const action of ["report", "remove", "warning-public"]) {await m.claim(c.caseId, action, target); await m.receipt(c.caseId, action, {phase: "accepted"});}
+  const claims = await Promise.all([m.claim(c.caseId, "warning-dm", target), m.claim(c.caseId, "warning-dm", target)]); assert.equal(claims.filter(c => c.claimed).length, 1);
+  await m.receipt(c.caseId, "warning-dm", {phase: "ambiguous"}); assert.equal((await m.claim(c.caseId, "warning-dm", target)).claimed, false);
   assert.ok((await m.pending()).cases.some(j => j.jobId === c.caseId));
   await m.receipt(c.caseId, "warning-dm", {phase: "accepted"});
   assert.ok((await m.pending()).cases.some(j => j.jobId === c.caseId), "Missing third-strike timeout remains pending after warning receipts");
   const restarted = createDiscordModeration({vault: {...vault}, config: {}, readSettings: async () => settings, serviceJson, clock: () => now});
-  assert.equal((await restarted.claim(c.caseId, "warning-dm")).claimed, false);
+  assert.equal((await restarted.claim(c.caseId, "warning-dm", target)).claimed, false);
   await assert.rejects(m.confirm(c.caseId, {discordUserId: "60000", guildId: "10000", roleIds: []}), {status: 403});
-  await m.confirm(c.caseId, {discordUserId: "20000", guildId: "10000"}, "undo-strike"); assert.deepEqual((await m.plan(c.caseId)).actions, []);
+  await m.claim(c.caseId, "timeout", target);
+  await m.receipt(c.caseId, "timeout", {phase: "accepted", timeoutUntil: now + 600000});
+  await m.confirm(c.caseId, {discordUserId: "20000", guildId: "10000"}, "undo-strike"); assert.deepEqual((await m.plan(c.caseId, target)).actions, []);
   await m.confirm(c.caseId, {discordUserId: "20000", guildId: "10000"}, "untimeout");
   assert.ok((await m.pending()).cases.some(j => j.jobId === c.caseId), "A web-approved reversal is picked up by reconciliation");
   now += 31 * 86400000; await m.pending(); assert.equal(jobs.get(a.caseId).payload.excerpt, "");
@@ -75,10 +78,10 @@ test("uncertain checks, output errors, observe mode and wrong channels never pun
   const settings = {guildId: "10000", appa: {moderation: {enabled: true, mode: "observe", channelIds: ["40000"]}}};
   const m = createDiscordModeration({vault, config: {}, readSettings: async () => settings, serviceJson: async () => {throw Error("offline");}});
   const result = await m.assess({guildId: "10000", channelId: "40000", messageId: "123456", user: {discordUserId: "543210"}});
-  assert.equal(result.decision.verdict, "review"); assert.deepEqual((await m.plan(result.caseId)).actions, []);
+  assert.equal(result.decision.verdict, "review"); assert.deepEqual((await m.plan(result.healthCaseId, target)).actions, []);
   assert.equal((await m.assess({guildId: "other", channelId: "40000"})).disabled, true);
   settings.appa.moderation.mode = "enforce";
-  assert.deepEqual((await m.plan(result.caseId)).actions, []);
+  assert.deepEqual((await m.plan(result.healthCaseId, target)).actions, []);
 });
 
 test("reader workflow answers never invent following or notification behavior", () => {
@@ -93,10 +96,10 @@ test("edited moderation cases supersede old decisions and fence stale approvals"
  let verdict="review";const m=createDiscordModeration({vault,config:{},readSettings:async()=>settings,serviceJson:async()=>({payload:{decision:{verdict,confidence:1}}})});
  const p={guildId:"10000",channelId:"40000",messageId:"70000",message:"initial",user:{discordUserId:"60000"}},actor={guildId:"10000",discordUserId:"20000"};
  const first=await m.assess(p);await m.confirm(first.caseId,actor,"dismiss");verdict="block";const edited=await m.assess({...p,message:"edited"});
- assert.notEqual(first.caseId,edited.caseId);assert.equal((await m.plan(edited.caseId)).strikes,1);assert.ok((await m.plan(edited.caseId)).actions.includes("remove"));
- assert.deepEqual((await m.plan(first.caseId)).actions,[]);await assert.rejects(m.confirm(first.caseId,actor),{status:409});
+ assert.notEqual(first.caseId,edited.caseId);assert.equal((await m.plan(edited.caseId, target)).strikes,1);assert.ok((await m.plan(edited.caseId, target)).actions.includes("remove"));
+ assert.deepEqual((await m.plan(first.caseId, target)).actions,[]);await assert.rejects(m.confirm(first.caseId,actor),{status:409});
  assert.equal((await m.assess({...p,message:"edited"})).caseId,edited.caseId);
- verdict="allow";const safe=await m.assess({...p,message:"now safe"});assert.deepEqual((await m.plan(edited.caseId)).actions,[]);assert.equal(safe.decision.verdict,"allow");
+ verdict="allow";const safe=await m.assess({...p,message:"now safe"});assert.deepEqual((await m.plan(edited.caseId, target)).actions,[]);assert.equal(safe.decision.verdict,"allow");
  const restarted=createDiscordModeration({vault:{...vault},config:{},readSettings:async()=>settings,serviceJson:async()=>({payload:{decision:{verdict:"block",confidence:1}}})});
- const again=await restarted.assess({...p,message:"edited again"});assert.equal((await restarted.plan(again.caseId)).strikes,1);assert.ok(jobs.get(first.caseId).result.dismissed);
+ const again=await restarted.assess({...p,message:"edited again"});assert.equal((await restarted.plan(again.caseId, target)).strikes,1);assert.ok(jobs.get(first.caseId).result.dismissed);
 });

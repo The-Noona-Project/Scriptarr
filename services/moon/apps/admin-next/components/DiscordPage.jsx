@@ -385,7 +385,12 @@ export const DiscordPage = ({user}) => {
         </article>
 
         <DiscordAiControls draft={draft} setNoonaChat={setNoonaChat} setAppa={setAppa} canWrite={canWrite}
-          cases={data?.moderationCases || []} decide={(caseId, action) => runAction("Update Appa case", "/api/moon/v3/admin/discord/ai/cases/action", {method: "POST", json: {caseId, action}})} />
+          cases={data?.moderationCases || []} decide={async body => {
+            const result = await requestJson("/api/moon/v3/admin/discord/ai/cases/action", {method: "POST", json: body});
+            if (!result.ok) throw new Error(result.payload?.error || "Case action unavailable.");
+            if (body.phase !== "preview") void refresh();
+            return result.payload;
+          }} />
         <article className="admin-panel">
           <div className="admin-section-heading">
             <div>

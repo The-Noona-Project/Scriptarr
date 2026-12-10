@@ -19,9 +19,13 @@ export const registerDiscordAiRoutes = (app, {moderation, requireService, config
   route("/assess", p => moderation.assess(p));
   route("/pending", () => moderation.pending());
   route("/cases", async p => ({cases: await moderation.cases(p.actor)}));
-  route("/decide", p => moderation.confirm(p.caseId, p.actor, p.action));
-  route("/plan", p => moderation.plan(p.caseId));
-  route("/claim", p => moderation.claim(p.caseId, p.action));
+  route("/preview", p => moderation.preview(p.caseId, p.actor, p.action, p));
+  route("/decide", p => moderation.confirm(p.caseId, p.actor, p.action, {...p, requireRequest: true}));
+  route("/snapshot", p => moderation.snapshot(p.caseId));
+  route("/rendered", p => moderation.rendered(p.caseId, p.revision));
+  route("/healthcheck", p => moderation.checkHealth(p.actor));
+  route("/plan", p => moderation.plan(p.caseId, p.target));
+  route("/claim", p => moderation.claim(p.caseId, p.action, p.target));
   route("/receipt", p => moderation.receipt(p.caseId, p.action, p));
   app.get(root + "/art/:id", auth, async (req, res) => {
     try {

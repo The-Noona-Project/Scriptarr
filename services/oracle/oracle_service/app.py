@@ -1,5 +1,5 @@
 from __future__ import annotations
-from .moderation import assess as assess_moderation, image_status
+from .moderation import bounded_assess, assessment_status, unavailable as moderation_unavailable
 
 """FastAPI entrypoint and route handlers for the Oracle service."""
 
@@ -524,18 +524,21 @@ def create_app(
 
     @app.get("/api/moderation/status")
     async def moderation_status():
-        return {"localOnly": True, "image": image_status()}
+        return assessment_status()
 
     @app.post("/api/moderate")
     async def moderate(request: Request):
-        runtime = await resolve_oracle_runtime_settings(config=active_config, sage_client=active_sage_client)
-        body = await request.json()
-        if not isinstance(body, dict):
-            return JSONResponse(status_code=400, content={"error": "An object is required."})
         try:
-            return await inference_gate.invoke(lambda: assess_moderation(runtime, body), priority=True)
-        except RuntimeError:
-            return {"decision": {"verdict": "review", "category": "busy", "confidence": 0, "reason": "Local checks are busy."}, "degraded": True}
+            async with asyncio.timeout(15):
+                runtime = await resolve_oracle_runtime_settings(config=active_config, sage_client=active_sage_client)
+                body = await request.json()
+                if not isinstance(body, dict):
+                    return JSONResponse(status_code=400, content={"error": "An object is required."})
+                return await bounded_assess(runtime, body, inference_gate)
+        except TimeoutError:
+            return moderation_unavailable("timeout")
+        except Exception:
+            return moderation_unavailable("unavailable")
 
     @app.post("/api/assist")
     async def assist(request: Request):

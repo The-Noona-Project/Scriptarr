@@ -1,5 +1,7 @@
 # Portal
 
+Appa staff reports show evidence, case state, strikes, and actual delivery results. Penalties use **Review & apply** followed by an expiring **Apply these actions** preview; Cancel leaves the member unchanged. Owner/configured staff messages require human approval. Failed checks produce a grouped health alert, never a violation or strike. Existing reports update in place, and dismissed cards lose penalty controls. Undo strike and Remove Appa timeout are separate actions.
+
 Release posts keep download and metadata source links private to website administrators. New-title cards show the
 available chapter ranges. Chapter updates and follow DMs show the exact new readable chapter count and ranges,
 with the title's total readable count separately. Reading links open the first chapter in the announced group.

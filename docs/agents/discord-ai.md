@@ -10,4 +10,10 @@ Run Portal, Sage, Oracle and Moon service tests, build Moon admin, then Docker h
 
 Explicit staff reapproval may retry definite Discord rejections while retaining previous attempt receipts. Accepted and ambiguous outcomes are never cleared by reapproval.
 
+Operational failures use one durable guild health case (`payload.caseType=health`) instead of message-linked violations. Legacy unavailable cases are also non-punitive. Recovery updates the same alert. `/api/moderation/status` reads recent text/image state without generating or loading weights. Container health is not classifier readiness. The full request, queue included, has a 15-second deadline; local text calls use 12 seconds and no SDK retries. Human input is preserved on outages; unverified AI output is withheld.
+
+Sage exposes preview, snapshot, rendered and healthcheck alongside existing moderation actions. Previews bind actor, case revision, policy and fresh target roles for five minutes. Production decisions require requestId and expectedRevision; replay receipts survive restarts. Previews and report acknowledgments do not change case revisions. Owner/configured staff messages cannot be automatically confirmed or claimed. Portal supplies fresh roles before planning and each action; Sage rechecks membership when applying previews. Moon admin uses the same rules.
+
+Reports edit their durable Discord message when state or outcomes change. Buttons are versioned and state-dependent; legacy buttons only refresh. Undo-strike changes only that case. Remove-timeout requires an accepted, active Appa receipt and matching live timeout. Definite and uncertain delivery failures remain distinct. Punitive fault injection belongs in isolation, never against real members.
+
 Moderation case revisions are serialized by original message identity. Superseded decisions cannot be approved or claimed and do not add duplicate strikes. Keep previous cases and delivery receipts for their retention period. Update digest formatting may be normalized or retried once, but degraded-provider and metadata guards remain authoritative.
