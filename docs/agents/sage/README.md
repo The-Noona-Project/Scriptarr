@@ -1,5 +1,14 @@
 # Sage AI Notes
 
+## Reader display text
+
+Reader source privacy applies readerChapterLabel and readerSynopsis helpers only at the reader/public JSON boundary.
+Chapter display names use the saved number and real subtitle; timestamp removal is anchored to a recognizable ISO
+Last Read trailer. Preserve zero, fractional chapters, specials, volume labels, and conflicting source-number evidence.
+Do not rewrite Vault records, chapter IDs, archive names, or actual readAt/progress fields. Admin/internal payloads
+retain their original metadata. Synopsis cleanup removes explicit link-directory appendices, preserves prose wording,
+and remains plain text rather than trusting source HTML. Public response shapes stay unchanged.
+
 - Authentication middleware must return the result of its continuation. Moon wrappers pass async callbacks;
   dropping that promise turns a recoverable downstream timeout into an unhandled rejection and interrupts downloads.
 

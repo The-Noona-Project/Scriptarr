@@ -1,4 +1,5 @@
 /** @file Reader response boundary: download and metadata origins remain admin-only. */
+import {readerChapterLabel, readerSynopsis} from "./readerChapterLabel.mjs";
 const sourceKeys = new Set(["sourceurl", "currentsourceurl", "workkey", "requestworkkey"]);
 const artworkKeys = new Set(["coverurl", "coverthumburl", "thumbnailurl", "imageurl", "avatarurl", "logourl"]);
 
@@ -14,10 +15,10 @@ export const withoutReaderSources = (value, publicBaseUrl) => {
     try {const parsed = new URL(url, origin); return parsed.origin === origin && !parsed.username && !parsed.password;}
     catch {return false;}
   };
-  const synopsis = value => value
+  const synopsis = value => readerSynopsis(value
     .replace(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (link, url, label) => firstParty(url) ? link : label)
     .replace(/\[([^\]]*)\]\((https?:\/\/[^)]+)\)/gi, (link, label, url) => firstParty(url) ? link : label)
-    .replace(/https?:\/\/[^\s<>"')]+/gi, url => firstParty(url) ? url : "");
+    .replace(/https?:\/\/[^\s<>"')]+/gi, url => firstParty(url) ? url : ""));
   const project = entry => {
     if (Array.isArray(entry)) return entry.map(project);
     if (!entry || typeof entry !== "object") return entry;
@@ -29,8 +30,10 @@ export const withoutReaderSources = (value, publicBaseUrl) => {
       const normalized = key.replace(/[_-]/g, "").toLowerCase();
       if (sourceKeys.has(normalized)) continue;
       if (/(?:url|uri|href)$/i.test(key) && !artworkKeys.has(normalized) && !firstParty(child)) continue;
-      result[key] = typeof child === "string" && /^(?:summary|synopsis|description)$/i.test(key) ? synopsis(child) : project(child);
+      result[key] = typeof child === "string" && /^(?:summary|synopsis|description)$/i.test(key) ? synopsis(child)
+        : key === "chapterLabel" && typeof child === "string" ? readerChapterLabel({label: child}) : project(child);
     }
+    if (Object.hasOwn(entry, "label") && Object.hasOwn(entry, "chapterNumber")) result.label = readerChapterLabel(entry);
     return result;
   };
   return project(value);

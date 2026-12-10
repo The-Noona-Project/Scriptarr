@@ -1,5 +1,9 @@
 # Sage
 
+Reader-facing chapter names show the saved number and genuine subtitle, without imported reading-history timestamps.
+Title synopses retain source prose while hiding provider link directories and formatting debris. Original metadata,
+chapter identities, and reading history remain intact for administration and recovery.
+
 Download and metadata source links are available through permission-protected admin tools. Reader and automation
 responses omit those links while retaining artwork, metadata facts, tags and first-party reading links.
 

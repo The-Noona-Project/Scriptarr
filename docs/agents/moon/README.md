@@ -1,5 +1,17 @@
 # Moon AI Notes
 
+## Cover-led title pages
+
+- TitlePageClient owns summary/paged-chapter coordination; focused components under components/title own the hero,
+  native action disclosure, icons, and chapter rows. Styling lives in app/title-page.css, after the shared styles.
+- At ultrawide sizes the backdrop fills the viewport while title content/header alignment caps at 1840px. Mobile
+  uses the same data and controls without changing global navigation. Use the brokered cover image and fallback chain.
+- Default sort is oldest. Never call pagination past hasMore; deduplicate accepted pages by chapter ID, preserve
+  request-sequence guards, and keep the manual Load more/Retry fallback. Selection applies only to loaded chapters.
+- The title Requests tab and its fetch lifecycle are removed; keep the global requester/moderation routes.
+- Reading state is mutated only through existing Moon/Sage APIs. Reset needs confirmation; failed writes must not
+  claim success. Save, follow, and reading state remain independent.
+
 - Reader source URLs are filtered by Sage, including metadata/request snapshots. User request UI must not render
   metadata-source links or depend on source URLs for status copy; use `hasDownloadSelection`. Admin source evidence
   remains on its existing grant-protected routes. Bump persistent JSON cache versions when reader privacy changes.

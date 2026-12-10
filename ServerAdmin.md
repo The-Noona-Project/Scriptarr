@@ -1,5 +1,16 @@
 # Scriptarr Server Admin Guide
 
+## Title pages and chapter display names
+
+The reader title page has Chapters and Details sections; request history stays in the separate Requests workflow.
+Chapter lists default to oldest first and retain paginated search/filter controls. Continue uses existing reading
+progress; reset actions require confirmation and never delete downloaded books.
+
+Reader responses format numbered chapters with real source subtitles and remove recognized imported Last Read
+timestamp suffixes. Stored source labels, canonical chapter IDs, files, and actual reading history remain intact.
+Provider link directories and formatting debris are removed from reader synopses; original metadata remains available
+to authorized admins. A completed series does not mean every chapter is downloaded or personally read.
+
 ## Source visibility and chapter announcements
 
 Download and metadata source URLs are available only through the existing grant-protected admin interfaces.
