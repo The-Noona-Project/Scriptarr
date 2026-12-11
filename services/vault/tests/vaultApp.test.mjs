@@ -244,11 +244,16 @@ test("vault deletes persisted Raven download tasks", async () => {
     })
   });
 
+  const selected = await fetch(`${baseUrl}/api/service/raven/download-tasks?taskId=task-remove-1`, {headers}).then(response => response.json());
+  assert.deepEqual(selected.map(task => task.taskId), ["task-remove-1"]);
+  assert.deepEqual(await fetch(`${baseUrl}/api/service/raven/download-tasks?taskId=missing`, {headers}).then(response => response.json()), []);
+
   const removed = await fetch(`${baseUrl}/api/service/raven/download-tasks/task-remove-1`, {
     method: "DELETE",
     headers
   }).then((response) => response.json());
   assert.equal(removed.removed, 1);
+  assert.deepEqual(await fetch(`${baseUrl}/api/service/raven/download-tasks?taskId=task-remove-1`, {headers}).then(response => response.json()), []);
 
   const tasks = await fetch(`${baseUrl}/api/service/raven/download-tasks`, {
     headers

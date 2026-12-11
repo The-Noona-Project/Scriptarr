@@ -310,3 +310,5 @@ Update check shows the blocked reason and next summary retry. Disabling Update c
 ### Session availability
 
 Temporary session-verification failures are reported separately from expired sessions. The website can recover without forcing a new Discord login. Administrators can correlate redacted request IDs, slow-request timings, and transport failure categories when investigating an interruption.
+
+Download progress checkpoints read only the affected task, keeping large download histories off the shared authentication workload.

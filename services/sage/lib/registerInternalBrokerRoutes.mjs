@@ -1681,7 +1681,7 @@ export const registerInternalBrokerRoutes = (app, {
   }));
 
   app.put("/api/internal/vault/raven/download-tasks/:taskId", withService(requireService, ["scriptarr-raven"], async (req, res) => {
-    const previous = normalizeArray(await vaultClient.listRavenDownloadTasks())
+    const previous = normalizeArray(await vaultClient.listRavenDownloadTasks({taskId: req.params.taskId}))
       .find((task) => normalizeString(task.taskId) === normalizeString(req.params.taskId)) || null;
     const task = await vaultClient.upsertRavenDownloadTask(req.params.taskId, {
       ...req.body,
@@ -1692,7 +1692,7 @@ export const registerInternalBrokerRoutes = (app, {
   }));
 
   app.delete("/api/internal/vault/raven/download-tasks/:taskId", withService(requireService, ["scriptarr-raven"], async (req, res) => {
-    const previous = normalizeArray(await vaultClient.listRavenDownloadTasks())
+    const previous = normalizeArray(await vaultClient.listRavenDownloadTasks({taskId: req.params.taskId}))
       .find((task) => normalizeString(task.taskId) === normalizeString(req.params.taskId)) || null;
     const result = await vaultClient.deleteRavenDownloadTask(req.params.taskId);
     if (previous) {

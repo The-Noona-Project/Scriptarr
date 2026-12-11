@@ -6320,7 +6320,9 @@ test("sage brokers Portal library ingest preview and run creation through Raven"
 });
 
 test("sage brokers service-to-service routes with internal service auth", async () => {
-  const {app: vaultApp} = await createVaultApp();
+  const {app: vaultApp, store: vaultStore} = await createVaultApp();
+  const taskReads = [], listTasks = vaultStore.listRavenDownloadTasks.bind(vaultStore);
+  vaultStore.listRavenDownloadTasks = filters => {taskReads.push(filters); return listTasks(filters);};
   const vaultServer = vaultApp.listen(0);
   const vaultPort = vaultServer.address().port;
 
@@ -6606,6 +6608,7 @@ test("sage brokers service-to-service routes with internal service auth", async 
     })
   }).then((response) => response.json());
   assert.equal(ravenTask.taskId, "task-broker-1");
+  assert.deepEqual(taskReads.at(-1), {taskId: "task-broker-1"});
 
   const durableEvents = await fetch(`http://127.0.0.1:${vaultPort}/api/service/events?domain=requests&domain=activity&domain=system`, {
     headers: vaultHeaders
@@ -6631,6 +6634,7 @@ test("sage brokers service-to-service routes with internal service auth", async 
     headers: ravenHeaders
   }).then((response) => response.json());
   assert.equal(removedRavenTask.removed, 1);
+  assert.deepEqual(taskReads.at(-1), {taskId: "task-broker-1"});
 
   const removalEvents = await fetch(`http://127.0.0.1:${vaultPort}/api/service/events?domain=activity`, {
     headers: vaultHeaders

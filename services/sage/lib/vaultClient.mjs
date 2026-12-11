@@ -656,8 +656,9 @@ export const createVaultClient = (config) => {
         context: "Failed to upsert a Raven chapter in Vault"
       })).payload;
     },
-    async listRavenDownloadTasks() {
-      return (await requestJson(baseUrl, headers, "/api/service/raven/download-tasks", {
+    async listRavenDownloadTasks({taskId} = {}) {
+      const suffix = taskId ? `?${new URLSearchParams({taskId})}` : "";
+      return (await requestJson(baseUrl, headers, `/api/service/raven/download-tasks${suffix}`, {
         context: "Failed to list Raven download tasks from Vault"
       })).payload;
     },
