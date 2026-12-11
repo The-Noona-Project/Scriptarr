@@ -6,6 +6,8 @@ Appa uses preview-first staff controls in Discord reports and **Admin → Discor
 
 An unavailable check produces one editable health alert per guild, never a member violation. **Recheck health** tests a fixed benign phrase. Text and image readiness are separate from container health and model installation. During outages, human messages remain and unverified generated replies are withheld. Old controls cannot apply dismissed or edited cases. Undo strike affects only that case; Remove Appa timeout verifies that the live timeout matches Appa’s recorded action. Permission failures, closed DMs and ambiguous sends remain visible.
 
+An approved penalty cannot silently adopt a later policy or longer timeout. Changes to policy or target roles before delivery require a fresh preview; an edit detected during message removal also stops remaining warnings and timeout.
+
 ## Title pages and chapter display names
 
 The reader title page has Chapters and Details sections; request history stays in the separate Requests workflow.

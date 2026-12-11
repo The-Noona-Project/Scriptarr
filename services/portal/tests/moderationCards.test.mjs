@@ -31,3 +31,13 @@ test("edited source is fenced before automatic planning or sending", async () =>
   const runtime = createModerationRuntime({getSettings: () => settings, getDiscord: () => ({client: {isReady: () => true, channels: {async fetch() {return channel;}}, guilds: {async fetch() {return guild;}}}}), sage: {async moderation(action) {calls.push(action); return {ok: true, payload: action === "pending" ? {cases: [job]} : {job}};}}});
   await runtime.reconcile(); assert.equal(calls.includes("plan"), false); assert.equal(calls.includes("claim"), false);
 });
+
+test("a source edit during removal stops the remaining warning and timeout actions", async () => {
+  let reads = 0, effects = 0;
+  const job = {jobId: id, createdAt: "2026-12-10T00:00:00Z", payload: {guildId: "10000", channelId: "40000", messageId: "70000", discordUserId: "60000"}, result: {actions: {report: {phase: "accepted"}}}};
+  const member = {id: "60000", roles: {cache: new Map()}, moderatable: true, async timeout() {effects++; return {};}};
+  const channel = {permissionsFor: () => ({has: () => false}), messages: {async fetch() {return {editedTimestamp: reads++ ? Date.parse("2026-12-10T01:00:00Z") : 0};}}};
+  const guild = {id: "10000", roles: {everyone: {}}, channels: {async fetch() {return channel;}}, members: {async fetch() {return member;}}}; channel.guild = guild;
+  const runtime = createModerationRuntime({getSettings: () => settings, getDiscord: () => ({client: {isReady: () => true, channels: {async fetch() {return channel;}}, guilds: {async fetch() {return guild;}}}, async sendChannelMessage() {effects++; return {};}}), sage: {async moderation(action) {return {ok: true, payload: action === "pending" ? {cases: [job]} : action === "claim" ? {claimed: true} : action === "plan" ? {job, actions: ["remove", "warning-public", "timeout"], timeoutMinutes: 10} : {job}};}}});
+  await runtime.reconcile(); assert.equal(effects, 0);
+});

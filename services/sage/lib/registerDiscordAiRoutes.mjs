@@ -22,6 +22,7 @@ export const registerDiscordAiRoutes = (app, {moderation, requireService, config
   route("/preview", p => moderation.preview(p.caseId, p.actor, p.action, p));
   route("/decide", p => moderation.confirm(p.caseId, p.actor, p.action, {...p, requireRequest: true}));
   route("/snapshot", p => moderation.snapshot(p.caseId));
+  route("/changed", p => moderation.sourceChanged(p.caseId));
   route("/rendered", p => moderation.rendered(p.caseId, p.revision));
   route("/healthcheck", p => moderation.checkHealth(p.actor));
   route("/plan", p => moderation.plan(p.caseId, p.target));

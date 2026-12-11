@@ -10,8 +10,9 @@ const actionNames = {remove: "Remove the message", "warning-dm": "Send a private
 export const moderationCard = (job, settings) => {
   const r = job.result || {}, v = job.view || {}, p = job.payload || {}, health = v.health;
   const closed = Boolean(r.dismissed || r.supersededBy), fields = [];
+  if (r.executionBlocked && !closed) fields.push({name: "Execution paused", value: escape(r.executionBlocked)});
   if (p.discordUserId) fields.push({name: "Member / channel", value: `<@${p.discordUserId}> · <#${p.channelId}>`});
-  fields.push({name: "Status", value: closed ? r.supersededBy ? "Superseded by an edited message" : "Dismissed · no active strike from this case" : health ? "Check unavailable · no violation established" : r.confirmed ? "Confirmed" : "Needs staff review"});
+  fields.push({name: "Status", value: r.sourceChanged ? "Source changed · new assessment required; no active strike from this case" : closed ? r.supersededBy ? "Superseded by an edited message" : "Dismissed · no active strike from this case" : health ? "Check unavailable · no violation established" : r.confirmed ? "Confirmed" : "Needs staff review"});
   if (!health) fields.push({name: "Policy", value: `${r.targetStaff || p.targetStaff ? "Staff message: human approval required. " : ""}${settings.appa?.moderation?.mode === "enforce" ? "Automatic action for clear violations" : "Report only"}`},
     {name: "Strikes", value: `${v.strikes || 0}/${settings.appa?.moderation?.strikesBeforeTimeout || 3} within 24 hours`});
   const effects = Object.entries(r.actions || {}).filter(([name]) => actionNames[name]).map(([name, receipt]) => `${actionNames[name]}: ${receipt.phase}${receipt.reason ? ` — ${escape(receipt.reason)}` : ""}`).join("\n");

@@ -2,6 +2,8 @@
 
 Appa moderation decisions are shared by Discord and **Admin → Discord**. Staff preview penalties before Apply; stale previews and repeated requests cannot apply a second decision. Owner/configured staff messages require explicit approval. Check outages produce a grouped, recoverable health alert without member strikes. Case history preserves permission failures, closed DMs and uncertain sends.
 
+Queued staff actions retain the reviewed penalties and timeout duration. A policy or member-role change before delivery pauses execution for a fresh preview.
+
 Reader-facing chapter names show the saved number and genuine subtitle, without imported reading-history timestamps.
 Title synopses retain source prose while hiding provider link directories and formatting debris. Original metadata,
 chapter identities, and reading history remain intact for administration and recovery.

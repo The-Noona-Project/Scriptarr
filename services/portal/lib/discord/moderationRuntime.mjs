@@ -56,9 +56,10 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
     if (source.payload.caseType === "health" || source.view?.health) return {};
     if (source.payload.guildId !== guild.id || !settings.appa.moderation.channelIds.includes(source.payload.channelId) && !settings.appa.moderation.channelIds.includes(source.payload.parentChannelId)) return {note: "The source channel is no longer moderated."};
     // Do not auto-confirm or warn from an assessment of an older message version.
-    if (!source.result.dismissed && !source.result.actions?.remove) {
+    if (!source.result.dismissed && source.result.manualTimeout !== "untimeout" && !source.result.actions?.remove) {
       const channel = await guild.channels.fetch(source.payload.channelId);
       const original = await channel.messages.fetch(source.payload.messageId).catch(error => error.code === 10008 ? null : Promise.reject(error));
+      if (original?.editedTimestamp && original.editedTimestamp > Date.parse(source.createdAt)) await request("changed", {caseId: id});
       if (!original || original.editedTimestamp && original.editedTimestamp > Date.parse(source.createdAt)) return {note: "The source message is missing or changed. Review its current version; no new penalties were applied."};
     }
     let member = await guild.members.fetch({user: source.payload.discordUserId, force: true}).catch(() => null);
@@ -66,17 +67,18 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
     const target = {discordUserId: member.id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]};
     const plan = await request("plan", {caseId: id, target}); if (!plan.job) return {};
     const {job} = plan;
+    let sourceChanged = false;
     for (const action of plan.actions) {
       member = await guild.members.fetch({user: job.payload.discordUserId, force: true});
       const currentTarget = {discordUserId: member.id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]};
       await deliver(job, action, async () => {
         const latest = getSettings(); if (latest.appa?.moderation?.mode !== "enforce") return {skipped: true, reason: "Report-only mode is active."};
-        if (isDiscordAiStaff(currentTarget, latest) && job.result.confirmationSource !== "staff") return {skipped: true, reason: "Staff messages require human approval."};
+        if (action !== "untimeout" && isDiscordAiStaff(currentTarget, latest) && job.result.confirmationSource !== "staff") return {skipped: true, reason: "Staff messages require human approval."};
         const channel = await guild.channels.fetch(job.payload.channelId);
         if (action === "remove") {
           const message = await channel.messages.fetch(job.payload.messageId).catch(error => error.code === 10008 ? null : Promise.reject(error));
           if (!message) return {skipped: true, reason: "The message is already absent."};
-          if (message.editedTimestamp && message.editedTimestamp > Date.parse(job.createdAt)) return {skipped: true, reason: "The message changed after assessment; review it again."};
+          if (message.editedTimestamp && message.editedTimestamp > Date.parse(job.createdAt)) {sourceChanged = true; await request("changed", {caseId: id}); return {skipped: true, reason: "The message changed after assessment; review it again."};}
           await message.delete(); return {};
         }
         if (action === "warning-dm") return discord.sendDirectMessage(job.payload.discordUserId, {content: "A message was reviewed for the server’s SFW or respectful-conduct rules. Please contact a Pax-Kun moderator if you think this was a mistake.", nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
@@ -86,6 +88,7 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
         const updated = await member.timeout(action === "untimeout" ? null : plan.timeoutMinutes * 60000, "Appa: confirmed moderation case");
         return {timeoutUntil: updated.communicationDisabledUntilTimestamp};
       }, currentTarget);
+      if (sourceChanged) return {note: "The source message changed. Remaining warnings and timeout were stopped."};
     }
     return {};
   };
