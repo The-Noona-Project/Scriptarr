@@ -1301,4 +1301,6 @@ The title page and reader retry transient read failures up to three times within
 
 Sage session verification uses a four-second total downstream budget inside Moon's five-second auth proxy deadline. For diagnosis, correlate the safe request ID with `Session verification unavailable`, `Service request timing`, and `Database operation timing` logs. These distinguish allowlisted transport causes, request duration, event-loop delay, database acquisition delay, and query delay. Do not increase timeouts or reset downloads as a first response.
 
+Download-task checkpoint comparisons use Vault's exact `taskId` filter rather than loading the full history per write. Deploy Vault before Sage when introducing this additive filter. Startup restoration still reads the complete durable snapshot and keeps bulk execution behind its restoration barrier.
+
 Vault and Sage support exact job-task reads and a `taskKey` list filter; deploy those compatible interfaces before Raven's filtered batch reader. Unfiltered discovery and recovery reads retain their existing shape. Preserve active run IDs, downloaded files, service credentials, worker limits, and runtime settings during rollout.

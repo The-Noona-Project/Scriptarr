@@ -468,7 +468,7 @@ export const createCachedStore = (
         "raven-title-chapters:",
         "raven-title-cards:",
         "raven-titles:list",
-        "raven-download-tasks:list",
+        "raven-download-tasks:",
         "raven-metadata:",
         "jobs:",
         "job:",
@@ -540,17 +540,18 @@ export const createCachedStore = (
       invalidate("raven-titles:list", `raven-title:${titleId}`);
       return upserted;
     },
-    async listRavenDownloadTasks() {
-      return readThrough("raven-download-tasks:list", () => baseStore.listRavenDownloadTasks());
+    async listRavenDownloadTasks({taskId} = {}) {
+      const filters = taskId ? {taskId} : {};
+      return readThrough(makeListKey("raven-download-tasks", filters), () => baseStore.listRavenDownloadTasks(filters));
     },
     async upsertRavenDownloadTask(payload) {
       const task = await baseStore.upsertRavenDownloadTask(payload);
-      invalidate("raven-download-tasks:list");
+      invalidatePrefix("raven-download-tasks:");
       return task;
     },
     async deleteRavenDownloadTask(taskId) {
       const result = await baseStore.deleteRavenDownloadTask(taskId);
-      invalidate("raven-download-tasks:list");
+      invalidatePrefix("raven-download-tasks:");
       return result;
     },
     async getRavenMetadataMatch(titleId) {

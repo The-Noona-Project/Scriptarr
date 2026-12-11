@@ -143,4 +143,6 @@ Cache misses coalesce per key. Invalidating a key/prefix or writing an authorita
 
 GET `/api/service/jobs/:jobId/tasks/:taskId` matches both identifiers and returns 404 for a task belonging to another job. GET task lists accept an exact optional taskKey filter. Keep memory/MySQL semantics identical and invalidate point caches after writes.
 
+GET `/api/service/raven/download-tasks?taskId=...` returns at most one exact row using the task primary key. Missing IDs return an empty array. Writes, deletes, and content reset invalidate both scoped and complete task-list caches, including pending reads. Unfiltered startup restoration retains its complete snapshot.
+
 Session and session-user reads share pending work through the generation-fenced cache helper, with expiry bounded by original session creation time. Logout, deletion, group/permission updates and pruning invalidate affected pending reads. Do not extend a session by retrying or by caching its user. Database timing diagnostics contain phases and safe error codes, never SQL parameters or credentials.

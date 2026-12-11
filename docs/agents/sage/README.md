@@ -371,3 +371,5 @@ project the reason and deadline; they do not generate drafts. Ready drafts stay 
 Session verification has one retry for transport/502/503/504 failures within a four-second total budget; invalid sessions are never retried. Preserve SESSION_UNAVAILABLE, retryable, requestId, and Retry-After on 503/504; never send raw exception details. Vault session reads carry the same safe request ID.
 
 GET `/api/internal/jobs/:jobId/tasks/:taskId` resolves an exact job/task pair. Task lists accept optional taskKey alongside status. Checkpoint event comparison must use getJobTask rather than downloading every discovery plan. Unfiltered task arrays remain compatible.
+
+Raven download-task PUT/DELETE comparisons pass exact `taskId` to Vault's download-task list. Never hydrate the complete download history for a single checkpoint; unfiltered restoration remains unchanged.

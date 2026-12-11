@@ -649,8 +649,8 @@ export const createVaultApp = async ({
     }));
   });
 
-  app.get("/api/service/raven/download-tasks", async (_req, res) => {
-    res.json(await store.listRavenDownloadTasks());
+  app.get("/api/service/raven/download-tasks", async (req, res) => {
+    res.json(await store.listRavenDownloadTasks({taskId: typeof req.query.taskId === "string" ? req.query.taskId.trim() : ""}));
   });
 
   app.put("/api/service/raven/download-tasks/:taskId", requireJson, async (req, res) => {

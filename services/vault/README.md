@@ -116,3 +116,5 @@ Library pages use compact title projections and calculate chapter readiness only
 ### Session and workload reliability
 
 Concurrent session checks share pending reads while retaining session expiry, logout, and permission-change invalidation. Slow database operations and failed HTTP requests produce redacted timing diagnostics so administrators can distinguish database delays from connection failures.
+
+Download checkpoint comparisons use exact task lookups. Full history remains available for recovery; task writes invalidate both scoped reads and history caches.

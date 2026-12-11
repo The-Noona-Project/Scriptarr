@@ -2263,7 +2263,11 @@ const createMemoryStore = (options = {}) => {
         duplicateTitleCount: mergedGroups.reduce((sum, group) => sum + group.duplicateIds.length, 0)
       };
     },
-    async listRavenDownloadTasks() {
+    async listRavenDownloadTasks({taskId} = {}) {
+      if (taskId) {
+        const task = state.ravenDownloadTasks.get(taskId);
+        return task ? [task] : [];
+      }
       return Array.from(state.ravenDownloadTasks.values()).sort((left, right) =>
         String(right.queuedAt || right.updatedAt || "").localeCompare(String(left.queuedAt || left.updatedAt || ""))
       );
@@ -4872,8 +4876,10 @@ const createMysqlStore = (config) => {
       });
       return result;
     },
-    async listRavenDownloadTasks() {
-      const [rows] = await pool.query("SELECT * FROM raven_download_tasks ORDER BY queued_at DESC");
+    async listRavenDownloadTasks({taskId} = {}) {
+      const [rows] = taskId
+        ? await pool.query("SELECT * FROM raven_download_tasks WHERE task_id = ? LIMIT 1", [taskId])
+        : await pool.query("SELECT * FROM raven_download_tasks ORDER BY queued_at DESC");
       return rows.map((row) => ({
         taskId: row.task_id,
         titleId: row.title_id,
