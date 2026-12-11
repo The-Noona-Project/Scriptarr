@@ -72,3 +72,40 @@ test("owner protection uses current identity, failed receipts remain truthful an
   assert.match(dismissed.outcome, /failed.*DMs are closed/); assert.equal(dismissed.job.view.strikes, 0);
   await assert.rejects(f.m.confirm(caseId, f.target, "untimeout"), {status: 409});
 });
+
+test("a queued staff approval cannot adopt a longer timeout or changed target roles", async () => {
+  for (const change of ["policy", "roles"]) {
+    const f = fixture(); f.decision({verdict: "review", category: "uncertain", confidence: 0.5});
+    const {caseId} = await f.m.assess(input), expectedRevision = await version(f.m, caseId);
+    const {preview} = await f.m.preview(caseId, actor, "timeout", {requestId: "p", expectedRevision});
+    assert.equal(preview.timeoutMinutes, 10);
+    await f.m.confirm(caseId, actor, "timeout", {requireRequest: true, requestId: "apply", expectedRevision, previewId: preview.previewId});
+    if (change === "policy") f.settings.appa.moderation.timeoutMinutes = 60;
+    else f.target.roleIds = ["30000"];
+    assert.deepEqual((await f.m.plan(caseId, f.target)).actions, []);
+    await assert.rejects(f.m.claim(caseId, "timeout", f.target), {status: 409});
+    const current = (await f.m.snapshot(caseId)).job;
+    assert.match(current.result.executionBlocked, /preview/i); assert.ok(current.view.controls.includes("confirm"));
+  }
+});
+
+test("a detected source edit remains fenced through restart and can receive a fresh assessment", async () => {
+  const f = fixture(), {caseId} = await f.m.assess(input);
+  await f.m.plan(caseId, f.target); await f.m.sourceChanged(caseId);
+  const restarted = createDiscordModeration({...f.options, vault: {...f.options.vault}});
+  assert.deepEqual((await restarted.plan(caseId, f.target)).actions, []);
+  assert.deepEqual((await restarted.snapshot(caseId)).job.view.controls, []);
+  await assert.rejects(restarted.claim(caseId, "warning-public", f.target), {status: 409});
+  const next = await restarted.assess(input); assert.notEqual(next.caseId, caseId);
+});
+
+test("superseding a case still permits verified removal of its Appa-owned timeout", async () => {
+  const f = fixture(), {caseId} = await f.m.assess(input), expectedRevision = await version(f.m, caseId);
+  const {preview} = await f.m.preview(caseId, actor, "timeout", {requestId: "p", expectedRevision});
+  await f.m.confirm(caseId, actor, "timeout", {requestId: "apply", requireRequest: true, expectedRevision, previewId: preview.previewId});
+  await f.m.claim(caseId, "timeout", f.target); await f.m.receipt(caseId, "timeout", {phase: "accepted", timeoutUntil: Date.parse("2026-12-10T20:10:00Z")});
+  await f.m.assess({...input, message: "Edited source"});
+  await f.m.confirm(caseId, actor, "untimeout", {requestId: "reverse", requireRequest: true, expectedRevision: await version(f.m, caseId)});
+  assert.deepEqual((await f.m.plan(caseId, f.target)).actions, ["untimeout"]);
+  assert.equal((await f.m.claim(caseId, "untimeout", f.target)).claimed, true);
+});

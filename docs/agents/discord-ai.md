@@ -16,4 +16,6 @@ Sage exposes preview, snapshot, rendered and healthcheck alongside existing mode
 
 Reports edit their durable Discord message when state or outcomes change. Buttons are versioned and state-dependent; legacy buttons only refresh. Undo-strike changes only that case. Remove-timeout requires an accepted, active Appa receipt and matching live timeout. Definite and uncertain delivery failures remain distinct. Punitive fault injection belongs in isolation, never against real members.
 
+Staff confirmations persist an `executionApproval` snapshot. Plan and claim both fence its policy, target roles and allowed actions; delivery uses the reviewed timeout duration. Mark mismatches `executionBlocked` and expose a fresh preview control. Portal's internal `changed` action durably fences an edited source, removes its active strike and requires a fresh assessment. Superseding a case still permits separately approved removal of its verified Appa-owned timeout.
+
 Moderation case revisions are serialized by original message identity. Superseded decisions cannot be approved or claimed and do not add duplicate strikes. Keep previous cases and delivery receipts for their retention period. Update digest formatting may be normalized or retried once, but degraded-provider and metadata guards remain authoritative.
