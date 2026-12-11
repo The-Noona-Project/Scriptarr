@@ -1,5 +1,7 @@
 # Moon
 
+**Admin → Discord** shows Appa case state, redacted evidence, strikes and delivery outcomes. Controls follow the current case state. Penalties require an expiring preview and explicit Apply; Cancel leaves the member unchanged. Check failures offer health rechecks instead of punishment controls. Discord staff membership is verified for decisions, and previews must be renewed after policy, role or case changes.
+
 ## Reading a title
 
 Title pages use a cover backdrop with layouts for phones, desktop, and ultrawide screens. Continue opens your

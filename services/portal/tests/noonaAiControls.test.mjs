@@ -51,13 +51,13 @@ test("recommendation cards hide private reasons and withhold unverified artwork"
 test("a lost accepted-warning acknowledgment retries the receipt, never the Discord send", async () => {
   let sends = 0, receipts = 0;
   const job = {jobId: "fixture-case", payload: {guildId: "guild", channelId: "chat", messageId: "message", discordUserId: "reader"}, result: {actions: {report: {phase: "accepted"}}}};
-  const guild = {id: "guild", roles: {everyone: {id: "everyone"}}, members: {async fetch() {return {};}}};
-  const channel = {guild, permissionsFor: () => ({has: () => false})}; guild.channels = {async fetch() {return channel;}};
+  const guild = {id: "guild", roles: {everyone: {id: "everyone"}}, members: {async fetch() {return {id: "reader", roles: {cache: new Map()}};}}};
+  const channel = {guild, messages: {async fetch() {return {}; }}, permissionsFor: () => ({has: () => false})}; guild.channels = {async fetch() {return channel;}};
   const discord = {client: {isReady: () => true, guilds: {async fetch() {return guild;}}, channels: {async fetch() {return channel;}}},
     async sendChannelMessage() {sends++; return {id: "accepted-message", channelId: "chat"};}};
   const sage = {async moderation(action, body) {
     if (action === "receipt") {receipts++; if (receipts === 1) throw Error("lost ACK"); assert.equal(body.messageId, "accepted-message");}
-    return {ok: true, payload: action === "pending" ? {cases: [job]} : action === "plan" ? {job, actions: ["warning-public"]} : action === "claim" ? {claimed: true} : {}};
+    return {ok: true, payload: action === "pending" ? {cases: [job]} : action === "snapshot" ? {job} : action === "plan" ? {job, actions: ["warning-public"]} : action === "claim" ? {claimed: true} : {}};
   }};
   const runtime = createModerationRuntime({sage, getDiscord: () => discord, getSettings: () => ({guildId: "guild", appa: {moderation: {enabled: true, mode: "enforce", channelIds: ["chat"], reportChannelId: "staff"}}})});
   await runtime.reconcile(); assert.equal(sends, 1); assert.equal(receipts, 2);

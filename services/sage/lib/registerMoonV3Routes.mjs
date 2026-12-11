@@ -3467,7 +3467,9 @@ export const registerMoonV3Routes = (app, {
   };
   app.post("/api/moon-v3/admin/discord/ai/cases/action", requireSettingsWrite(async (req, res) => {
     const actor = await discordAiActor(req.user);
-    res.json(await aiModeration.confirm(req.body.caseId, actor, req.body.action));
+    if (req.body.phase === "preview") res.json(await aiModeration.preview(req.body.caseId, actor, req.body.action, req.body));
+    else if (req.body.phase === "healthcheck") res.json(await aiModeration.checkHealth(actor));
+    else res.json(await aiModeration.confirm(req.body.caseId, actor, req.body.action, {...req.body, requireRequest: true}));
   }));
   const buildDiscordPayload = async (adminUser = null) => {
     const settings = normalizePortalDiscordSettings(await readPortalDiscordSettings());

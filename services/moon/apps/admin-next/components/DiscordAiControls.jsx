@@ -1,5 +1,6 @@
 "use client";
 /** @file Conversation access and Appa moderation settings. */
+import ModerationCaseList from "./ModerationCaseList.jsx";
 const ids = v => String(v || "").split(/[\s,]+/).filter(Boolean);
 /** Render brokered AI controls without exposing internal endpoints to readers.
  * @param {object} props Settings, mutation callbacks, access and redacted cases.
@@ -23,10 +24,6 @@ export default function DiscordAiControls({draft, setNoonaChat, setAppa, canWrit
     <div className="admin-checkbox-grid"><label><input type="checkbox" disabled={!canWrite} checked={m.enabled === true} onChange={e => setModeration({enabled: e.target.checked})} /> Enable local moderation</label></div>
     <p className="admin-muted">Normal swearing, friendly teasing and non-graphic mature discussion are allowed. Uncertain content and unsupported media require moderator review. Case evidence expires after 30 days. Failed checks do not create strikes.</p>
     <h3>Recent cases</h3>
-    {!cases.length && <p className="admin-muted">No cases available. Current Discord staff membership is required to review cases.</p>}
-    {cases.slice(0, 30).map(row => <div key={row.jobId} className="admin-panel"><p><strong>{row.result?.decision?.category || "Review"}</strong> · {row.result?.dismissed ? "dismissed" : row.result?.confirmed ? "confirmed" : "pending"}</p>
-      <p>{row.payload.direction === "output" ? "Generated reply — no user strikes. " : ""}{row.result?.decision?.reason}</p><p className="admin-muted">{Object.entries(row.result?.actions || {}).map(([name, receipt]) => `${name}: ${receipt.phase}`).join(" · ")}</p><a href={`https://discord.com/channels/${row.payload.guildId}/${row.payload.channelId}/${row.payload.messageId}`} target="_blank" rel="noreferrer">Open original message</a>
-      <div className="admin-action-row">{["confirm", "dismiss", "undo-strike", "timeout", "untimeout"].map((action, i) => <button className="admin-button ghost" type="button" disabled={!canWrite || row.payload.direction === "output" && ["timeout", "untimeout"].includes(action)} key={action} onClick={() => decide(row.jobId, action)}>{["Confirm violation", "Dismiss", "Undo strike", "Timeout", "Remove timeout"][i]}</button>)}</div>
-    </div>)}
+    <ModerationCaseList cases={cases} canWrite={canWrite} decide={decide} />
   </article>;
 }

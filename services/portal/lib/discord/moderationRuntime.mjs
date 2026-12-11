@@ -1,7 +1,8 @@
 /** @file Appa moderation gateway. Sage owns policy, decisions and delivery receipts. */
+import {moderationCard, moderationPreview, moderationActionOutcome} from "./moderationCards.mjs";
 import {createHash} from "node:crypto";
 import {isDiscordAiStaff} from "@scriptarr/access";
-const checked = r => {if (!r?.ok) throw new Error("Moderation broker unavailable."); return r.payload;};
+const checked = r => {if (!r?.ok) throw Object.assign(new Error(r?.status < 500 ? r.payload?.error || "Case action unavailable." : "Moderation broker unavailable. No action was confirmed."), {status: r?.status}); return r.payload;};
 const nonce = (id, action) => createHash("sha256").update(`${id}:${action}`).digest("hex").slice(0, 25);
 const actorFor = async (user, guild) => {const member = await guild.members.fetch({user: user.id, force: true});
   return {discordUserId: user.id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]};};
@@ -37,34 +38,56 @@ export const moderationMedia = async message => {
 export const createModerationRuntime = ({sage, getSettings, getDiscord, logger}) => {
   let timer = null, busy = false;
   const request = async (action, body) => checked(await sage.moderation(action, body));
-  const deliver = async (job, action, work) => {
-    const claim = await request("claim", {caseId: job.jobId, action});
+  const deliver = async (job, action, work, target) => {
+    const claim = await request("claim", {caseId: job.jobId, action, target});
     if (!claim.claimed) return;
     let result, accepted = false;
-    const record = () => request("receipt", {caseId: job.jobId, action, phase: result?.skipped ? "skipped" : "accepted", messageId: result?.id || "", channelId: result?.channelId || "", timeoutUntil: result?.timeoutUntil});
+    const record = () => request("receipt", {caseId: job.jobId, action, phase: result?.skipped ? "skipped" : "accepted", messageId: result?.id || "", channelId: result?.channelId || "", timeoutUntil: result?.timeoutUntil, reason: result?.reason});
     try {result = await work(); accepted = true; await record();}
     catch (error) {
       if (accepted) {try {await record();} catch {logger?.warn?.("Appa accepted-action receipt needs reconciliation.");}}
-      else await request("receipt", {caseId: job.jobId, action, phase: [403, 404, 50007, 50013, 10008].includes(error.status || error.code) ? "failed" : "ambiguous", reason: "Discord action was not confirmed."});
+      else await request("receipt", {caseId: job.jobId, action, phase: [403, 404, 50007, 50013, 10008].includes(error.status || error.code) ? "failed" : "ambiguous", reason: [403, 50013].includes(error.status || error.code) ? "Appa lacks the required Discord permission." : error.code === 50007 ? "Member DMs are closed." : "Discord action was not confirmed."});
     }
   };
   const process = async id => {
-    const discord = getDiscord(); if (!discord?.client?.isReady?.()) return;
-    const plan = await request("plan", {caseId: id}); if (!plan.job) return;
-    const {job} = plan, settings = getSettings(), guild = await discord.client.guilds.fetch(settings.guildId);
-    if (job.payload.guildId !== guild.id || !settings.appa.moderation.channelIds.includes(job.payload.channelId) && !job.payload.parentChannelId) return;
-    const member = await guild.members.fetch({user: job.payload.discordUserId, force: true}).catch(() => null);
-    for (const action of plan.actions) await deliver(job, action, async () => {
-      const latest = getSettings(); if (latest.appa?.moderation?.mode !== "enforce") return {skipped: true};
-      const channel = await guild.channels.fetch(job.payload.channelId);
-      if (action === "remove") {const m = await channel.messages.fetch(job.payload.messageId).catch(e => e.code === 10008 ? null : Promise.reject(e)); if (m) await m.delete(); return {};}
-      if (action === "warning-dm") return discord.sendDirectMessage(job.payload.discordUserId, {content: "Please keep the server SFW and treat others respectfully. A message was removed. Contact a Pax-Kun moderator if you think this was a mistake.", nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
-      if (action === "warning-public") return discord.sendChannelMessage(job.payload.channelId, {content: "A message was removed for breaking the server’s SFW or respectful-conduct rules. Moderators have been notified.", nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
-      if (!member?.moderatable || isDiscordAiStaff({discordUserId: member.id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]}, settings)) return {skipped: true};
-      if (action === "untimeout" && (!job.result.actions?.timeout?.timeoutUntil || Math.abs(member.communicationDisabledUntilTimestamp - job.result.actions.timeout.timeoutUntil) > 1000)) return {skipped: true};
-      const updated = await member.timeout(action === "untimeout" ? null : plan.timeoutMinutes * 60000, "Appa: confirmed moderation case");
-      return {timeoutUntil: updated.communicationDisabledUntilTimestamp};
-    });
+    const discord = getDiscord(); if (!discord?.client?.isReady?.()) return {note: "Appa is disconnected; no action was applied."};
+    const snapshot = await request("snapshot", {caseId: id}), settings = getSettings(), guild = await discord.client.guilds.fetch(settings.guildId);
+    const source = snapshot.job;
+    if (source.payload.caseType === "health" || source.view?.health) return {};
+    if (source.payload.guildId !== guild.id || !settings.appa.moderation.channelIds.includes(source.payload.channelId) && !settings.appa.moderation.channelIds.includes(source.payload.parentChannelId)) return {note: "The source channel is no longer moderated."};
+    // Do not auto-confirm or warn from an assessment of an older message version.
+    if (!source.result.dismissed && !source.result.actions?.remove) {
+      const channel = await guild.channels.fetch(source.payload.channelId);
+      const original = await channel.messages.fetch(source.payload.messageId).catch(error => error.code === 10008 ? null : Promise.reject(error));
+      if (!original || original.editedTimestamp && original.editedTimestamp > Date.parse(source.createdAt)) return {note: "The source message is missing or changed. Review its current version; no new penalties were applied."};
+    }
+    let member = await guild.members.fetch({user: source.payload.discordUserId, force: true}).catch(() => null);
+    if (!member) return {note: "Current member roles are unavailable. No penalties were applied."};
+    const target = {discordUserId: member.id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]};
+    const plan = await request("plan", {caseId: id, target}); if (!plan.job) return {};
+    const {job} = plan;
+    for (const action of plan.actions) {
+      member = await guild.members.fetch({user: job.payload.discordUserId, force: true});
+      const currentTarget = {discordUserId: member.id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]};
+      await deliver(job, action, async () => {
+        const latest = getSettings(); if (latest.appa?.moderation?.mode !== "enforce") return {skipped: true, reason: "Report-only mode is active."};
+        if (isDiscordAiStaff(currentTarget, latest) && job.result.confirmationSource !== "staff") return {skipped: true, reason: "Staff messages require human approval."};
+        const channel = await guild.channels.fetch(job.payload.channelId);
+        if (action === "remove") {
+          const message = await channel.messages.fetch(job.payload.messageId).catch(error => error.code === 10008 ? null : Promise.reject(error));
+          if (!message) return {skipped: true, reason: "The message is already absent."};
+          if (message.editedTimestamp && message.editedTimestamp > Date.parse(job.createdAt)) return {skipped: true, reason: "The message changed after assessment; review it again."};
+          await message.delete(); return {};
+        }
+        if (action === "warning-dm") return discord.sendDirectMessage(job.payload.discordUserId, {content: "A message was reviewed for the server’s SFW or respectful-conduct rules. Please contact a Pax-Kun moderator if you think this was a mistake.", nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
+        if (action === "warning-public") return discord.sendChannelMessage(job.payload.channelId, {content: "Moderators reviewed a message for the server’s SFW or respectful-conduct rules. Please keep the conversation considerate.", nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
+        if (!member.moderatable) return {skipped: true, reason: "Discord role hierarchy prevents this timeout action."};
+        if (action === "untimeout" && (!job.result.actions?.timeout?.timeoutUntil || Math.abs(member.communicationDisabledUntilTimestamp - job.result.actions.timeout.timeoutUntil) > 1000)) return {skipped: true, reason: "The timeout changed or belongs to another moderator."};
+        const updated = await member.timeout(action === "untimeout" ? null : plan.timeoutMinutes * 60000, "Appa: confirmed moderation case");
+        return {timeoutUntil: updated.communicationDisabledUntilTimestamp};
+      }, currentTarget);
+    }
+    return {};
   };
   const report = async job => {
     const discord = getDiscord(), settings = getSettings(), channelId = settings.appa?.moderation?.reportChannelId;
@@ -73,18 +96,24 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
     const everyone = guild.roles.everyone, readers = settings.noonaChat?.readerRoleIds || [];
     if (channel.permissionsFor(everyone)?.has("ViewChannel") || readers.some(id => channel.permissionsFor(id)?.has("ViewChannel"))) throw new Error("Moderation reports require a private staff channel.");
     const receipt = job.result.actions?.report;
+    if (receipt?.phase === "skipped") {
+      if (job.view?.revision) await request("rendered", {caseId: job.jobId, revision: job.view.revision});
+      return;
+    }
     if (receipt && receipt.phase !== "accepted") {
-      // An old unknown send is reconciled, never blindly resent.
-      const found = [...(await channel.messages.fetch({limit: 100})).values()].find(m => m.author.id === discord.client.user.id && m.embeds?.some(e => e.footer?.text === job.jobId));
+      const found = [...(await channel.messages.fetch({limit: 100})).values()].find(message => message.author.id === discord.client.user.id && message.embeds?.some(embed => embed.footer?.text === job.jobId));
       if (found) await request("receipt", {caseId: job.jobId, action: "report", phase: "accepted", messageId: found.id, channelId});
       return;
     }
-    if (receipt) return;
-    await deliver(job, "report", () => discord.sendChannelMessage(channelId, {content: "", allowedMentions: {parse: []}, nonce: nonce(job.jobId, "report"), enforceNonce: true,
-      embeds: [{title: `Appa: ${job.result.decision.verdict === "block" ? "violation detected" : "review needed"}`, color: 0xc88932,
-        description: `[Open message](https://discord.com/channels/${job.payload.guildId}/${job.payload.channelId}/${job.payload.messageId})\n${job.result.decision.reason || "Review the original context."}`,
-        fields: [{name: "Mode", value: job.result.mode}, {name: "Category", value: job.result.decision.category || "review"}], footer: {text: job.jobId}}],
-      components: [{type: 1, components: ["confirm", "dismiss", "undo-strike", "timeout", "untimeout"].map((a, i) => ({type: 2, style: i === 0 ? 4 : 2, label: ["Confirm violation", "Dismiss", "Undo strike", "Timeout", "Remove timeout"][i], custom_id: `appa:${a}:${job.jobId}`}))}]}));
+    if (receipt) {
+      if (!job.view?.revision || job.result.renderedRevision === job.view.revision) return;
+      const original = await discord.fetchChannelMessage(receipt.channelId || channelId, receipt.messageId);
+      if (original.author.id !== discord.client.user.id || original.channelId !== channelId) throw new Error("The saved report no longer belongs to this staff channel.");
+      await original.edit(moderationCard(job, settings));
+      await request("rendered", {caseId: job.jobId, revision: job.view.revision}); return;
+    }
+    await deliver(job, "report", () => discord.sendChannelMessage(channelId, {...moderationCard(job, settings), nonce: nonce(job.jobId, "report"), enforceNonce: true}));
+    if (job.view?.revision) await request("rendered", {caseId: job.jobId, revision: job.view.revision});
   };
   const reconcileUnknown = async job => {
     const discord = getDiscord();
@@ -110,22 +139,48 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
       const settings = getSettings(), m = settings.appa?.moderation;
       if (!m?.enabled || message.guildId !== settings.guildId || !m.channelIds.includes(message.channel?.parentId) && !m.channelIds.includes(message.channelId) || message.author?.bot && output == null) return {allowed: true};
       const media = output == null ? await moderationMedia(message) : {};
-      const result = await request("assess", {guildId: message.guildId, channelId: message.channelId,
+      const roleIds = [...(message.member?.roles?.cache?.keys?.() || [])];
+      let result;
+      try {result = await request("assess", {guildId: message.guildId, channelId: message.channelId,
         parentChannelId: m.channelIds.includes(message.channelId) ? "" : message.channel?.parentId,
-        messageId: message.id, message: output ?? message.content, direction: output == null ? "input" : "output", user: {discordUserId: message.author.id}, ...media});
-      if (result.caseId) {void reconcile();}
-      return {allowed: result.decision?.verdict === "allow", verdict: result.decision?.verdict};
+        messageId: message.id, message: output ?? message.content, direction: output == null ? "input" : "output", user: {discordUserId: message.author.id, roleIds}, ...media});}
+      catch {logger?.warn?.("Appa checks unavailable; human input preserved and unverified generated replies withheld."); return {allowed: output == null, degraded: true};}
+      if (result.caseId || result.healthCaseId) {void reconcile();}
+      return {allowed: result.decision?.verdict === "allow" || output == null && result.degraded === true, verdict: result.decision?.verdict};
     },
     async component(interaction) {
       if (!interaction.customId?.startsWith("appa:")) return false;
       await interaction.deferReply({flags: 64});
-      const settings = getSettings(), discord = getDiscord();
-      if (interaction.guildId !== settings.guildId || interaction.channelId !== settings.appa?.moderation?.reportChannelId || interaction.message?.author?.id !== discord?.client?.user?.id || interaction.user.bot) throw new Error("Invalid staff control.");
-      const actor = await actorFor(interaction.user, interaction.guild);
-      if (!isDiscordAiStaff(actor, settings)) {await interaction.editReply({content: "Appa is restricted to Pax-Kun staff."}); return true;}
-      const [, action, caseId] = interaction.customId.split(":");
-      await request("decide", {caseId, action, actor}); await process(caseId);
-      await interaction.editReply({content: "Case decision saved. Enforcement uses the current policy and Discord permissions."}); return true;
+      try {
+        const settings = getSettings(), discord = getDiscord();
+        if (interaction.guildId !== settings.guildId || interaction.channelId !== settings.appa?.moderation?.reportChannelId || interaction.message?.author?.id !== discord?.client?.user?.id || interaction.user.bot) throw new Error("Invalid staff control.");
+        const actor = await actorFor(interaction.user, interaction.guild);
+        if (!isDiscordAiStaff(actor, settings)) throw new Error("Appa is restricted to configured staff.");
+        const [, action, caseId, version] = interaction.customId.split(":");
+        if (action === "cancel-preview") {await interaction.editReply({content: "Preview cancelled. No actions applied.", components: []}); return true;}
+        if (action === "health") {
+          const result = await request("healthcheck", {actor}); await reconcile();
+          await interaction.editReply({content: result.degraded ? "Checks are still unavailable. No member penalty was created." : "Local checks passed. The health alert has been updated."}); return true;
+        }
+        const current = (await request("snapshot", {caseId})).job;
+        if (!version) {await report(current); await interaction.editReply({content: "This older card was refreshed. Review its current controls; no action was applied."}); return true;}
+        if (action.startsWith("apply-")) {
+          const decision = action.slice(6);
+          const result = await request("decide", {caseId, actor, action: decision, previewId: version, expectedRevision: current.view.revision, requestId: interaction.id});
+          const processed = await process(caseId), latest = (await request("snapshot", {caseId})).job;
+          await report(latest); await interaction.editReply({content: `${result.replayed ? "Already handled.\n" : ""}${moderationActionOutcome(latest, decision)}${processed.note ? "\n" + processed.note : ""}`, components: []}); return true;
+        }
+        if (["confirm", "timeout"].includes(action)) {
+          const result = await request("preview", {caseId, actor, action, expectedRevision: version, requestId: interaction.id});
+          await interaction.editReply(moderationPreview(caseId, result.preview)); return true;
+        }
+        const result = await request("decide", {caseId, actor, action, expectedRevision: version, requestId: interaction.id});
+        const processed = await process(caseId), latest = (await request("snapshot", {caseId})).job;
+        await report(latest); await interaction.editReply({content: `${result.replayed ? "Already handled.\n" : ""}${moderationActionOutcome(latest, action)}${processed.note ? "\n" + processed.note : ""}`});
+      } catch (error) {
+        await interaction.editReply({content: `${error.message || "Could not confirm this action."} No additional action was confirmed.`, components: []});
+      }
+      return true;
     },
     start() {if (!timer) {timer = setInterval(reconcile, 30000); timer.unref?.(); void reconcile();}},
     stop() {clearInterval(timer); timer = null;}, reconcile
