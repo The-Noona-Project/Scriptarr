@@ -1,4 +1,5 @@
 import {Chalk} from "chalk";
+export {requestDiagnostics, transportFailureCode} from "./runtimeDiagnostics.mjs";
 
 const LEVELS = Object.freeze({
   debug: 10,

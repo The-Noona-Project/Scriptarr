@@ -6580,6 +6580,15 @@ test("sage brokers service-to-service routes with internal service auth", async 
   }).then((response) => response.json());
   assert.equal(ravenJob.jobId, "raven-job-1");
 
+  const checkpointUrl = `${baseUrl}/api/internal/jobs/raven-job-1/tasks/batch-a`;
+  const checkpoint = await fetch(checkpointUrl, {method: "PUT", headers: ravenHeaders, body: JSON.stringify({taskKey: "bulk-batch", status: "running"})});
+  assert.equal(checkpoint.status, 200);
+  assert.equal((await fetch(checkpointUrl, {headers: ravenHeaders}).then(r => r.json())).taskId, "batch-a");
+  assert.equal((await fetch(`${baseUrl}/api/internal/jobs/wrong-job/tasks/batch-a`, {headers: ravenHeaders})).status, 404);
+  assert.equal((await fetch(checkpointUrl, {headers: portalHeaders})).status, 403);
+  const batches = await fetch(`${baseUrl}/api/internal/jobs/raven-job-1/tasks?taskKey=bulk-batch`, {headers: ravenHeaders}).then(r => r.json());
+  assert.equal(batches.length, 1);
+
   const ravenTask = await fetch(`${baseUrl}/api/internal/vault/raven/download-tasks/task-broker-1`, {
     method: "PUT",
     headers: ravenHeaders,

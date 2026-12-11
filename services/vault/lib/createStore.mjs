@@ -2316,7 +2316,12 @@ const createMemoryStore = (options = {}) => {
       return sortVaultJobTasks(Array.from(state.jobTasks.values()).filter((task) =>
         (!filters.jobId || task.jobId === filters.jobId)
         && (!filters.status || task.status === filters.status)
+        && (!filters.taskKey || task.taskKey === filters.taskKey)
       ));
+    },
+    async getJobTask(jobId, taskId) {
+      const task = state.jobTasks.get(taskId);
+      return task?.jobId === jobId ? task : null;
     },
     async upsertJobTask(jobId, task) {
       const normalized = normalizeVaultJobTask(jobId, {
@@ -2346,7 +2351,7 @@ const createMysqlStore = (config) => {
     connectTimeout: 5000,
     waitForConnections: true,
     queueLimit: 100
-  }));
+  }), {onTiming: timing => config.logger?.warn?.("Database operation timing.", timing)});
   const conversionRepository = createMysqlConversionRepository(pool);
 
   const init = async () => {
@@ -5051,12 +5056,20 @@ const createMysqlStore = (config) => {
         clauses.push("status_name = ?");
         params.push(filters.status);
       }
+      if (filters.taskKey) {
+        clauses.push("task_key = ?");
+        params.push(filters.taskKey);
+      }
       const whereSql = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
       const [rows] = await pool.query(
         `SELECT * FROM vault_job_tasks${whereSql} ORDER BY sort_order ASC, updated_at ASC, created_at ASC`,
         params
       );
       return rows.map(toVaultJobTask);
+    },
+    async getJobTask(jobId, taskId) {
+      const [rows] = await pool.query("SELECT * FROM vault_job_tasks WHERE job_id = ? AND task_id = ? LIMIT 1", [jobId, taskId]);
+      return rows[0] ? toVaultJobTask(rows[0]) : null;
     },
     async upsertJobTask(jobId, task) {
       const normalized = normalizeVaultJobTask(jobId, task);

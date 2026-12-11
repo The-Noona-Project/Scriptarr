@@ -2,6 +2,7 @@
  * @file Scriptarr Sage module: services/sage/lib/vaultClient.mjs.
  */
 import {sageFetch as fetch} from "./httpTransport.mjs";
+import {lookupSession} from "./sessionLookup.mjs";
 const withBearer = (token) => ({
   "Authorization": `Bearer ${token}`,
   "Content-Type": "application/json"
@@ -54,7 +55,8 @@ const requestJson = async (
     context = "Vault request failed",
     timeoutMs,
     retries = 1,
-    retryDelayMs = 0
+    retryDelayMs = 0,
+    requestId
   } = {}
 ) => {
   const attempts = Number.isInteger(retries) ? Math.max(1, retries) : 1;
@@ -65,7 +67,7 @@ const requestJson = async (
     try {
       const response = await fetch(`${baseUrl}${path}`, {
         method,
-        headers,
+        headers: requestId ? {...headers, "X-Request-Id": requestId} : headers,
         body: body == null ? undefined : JSON.stringify(body),
         ...withTimeoutSignal(timeoutMs)
       });
@@ -79,7 +81,7 @@ const requestJson = async (
       };
     } catch (error) {
       lastError = error?.name === "AbortError" || error?.name === "TimeoutError"
-        ? new Error(`Request timed out after ${timeoutMs}ms`)
+        ? Object.assign(new Error(`Request timed out after ${timeoutMs}ms`, {cause: error}), {name: "TimeoutError"})
         : error;
       if (attempt >= attempts || !isRetryableVaultError(lastError)) {
         throw lastError;
@@ -336,12 +338,13 @@ export const createVaultClient = (config) => {
         context: "Failed to clear user sessions in Vault"
       })).payload;
     },
-    async getSessionUser(token, {timeoutMs = authTimeoutMs} = {}) {
-      const {status, payload} = await requestJson(baseUrl, headers, `/api/service/sessions/${encodeURIComponent(token)}`, {
+    async getSessionUser(token, {timeoutMs = authTimeoutMs, requestId} = {}) {
+      const {status, payload} = await lookupSession(attemptTimeoutMs => requestJson(baseUrl, headers, `/api/service/sessions/${encodeURIComponent(token)}`, {
         allowStatuses: [404],
-        timeoutMs,
+        timeoutMs: attemptTimeoutMs,
+        requestId,
         context: "Failed to load session user from Vault"
-      });
+      }), Math.min(timeoutMs, 4000));
       return status === 404 ? null : payload;
     },
     async listEvents(filters = {}) {
@@ -727,6 +730,12 @@ export const createVaultClient = (config) => {
         body: payload,
         context: "Failed to upsert a broker job task in Vault"
       })).payload;
+    },
+    async getJobTask(jobId, taskId) {
+      const {status, payload} = await requestJson(baseUrl, headers, `/api/service/jobs/${encodeURIComponent(jobId)}/tasks/${encodeURIComponent(taskId)}`, {
+        allowStatuses: [404], context: "Failed to load a broker job task from Vault"
+      });
+      return status === 404 ? null : payload;
     }
   };
 };

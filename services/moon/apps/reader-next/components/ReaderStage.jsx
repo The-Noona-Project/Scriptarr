@@ -12,7 +12,7 @@ import {ReaderPageSkeletons} from "./ReaderSkeleton.jsx";
 /**
  * Render the active reader page stage.
  *
- * @param {{title: any, layoutMode: string, pageFit: string, spreadDirection: string, isPaged: boolean, spreadPages: any[], pagedChapterId: string, webtoonChapters: any[], showPageNumbers: boolean, loadingPages?: boolean, loadMoreReady?: boolean, loadMoreKey?: string, loadMore: () => Promise<boolean | null | undefined>}} props
+ * @param {{title: any, layoutMode: string, pageFit: string, spreadDirection: string, isPaged: boolean, spreadPages: any[], pagedChapterId: string, webtoonChapters: any[], showPageNumbers: boolean, loadingPages?: boolean, pageError?: string, onRetryPages?: Function, loadMoreReady?: boolean, loadMoreKey?: string, loadMore: () => Promise<boolean | null | undefined>}} props
  * @returns {import("react").ReactNode}
  */
 export const ReaderStage = ({
@@ -26,11 +26,14 @@ export const ReaderStage = ({
   webtoonChapters,
   showPageNumbers,
   loadingPages = false,
+  pageError = "",
+  onRetryPages,
   loadMoreReady = true,
   loadMoreKey = "",
   loadMore
 }) => (
   <section className="reader-stage" aria-label={`${title.title} reader`} data-fit={pageFit} data-layout={layoutMode}>
+    {isPaged && pageError ? <div className="reader-empty-panel" role="alert"><p>{pageError}</p><button type="button" disabled={loadingPages} onClick={() => onRetryPages(pagedChapterId)}>Retry pages</button></div> : null}
     {isPaged ? (
       <div className="reader-spread" data-direction={spreadDirection}>
         {spreadPages.length ? spreadPages.map((page, index) => (
@@ -69,7 +72,7 @@ export const ReaderStage = ({
               />
             )) : <ReaderPageSkeletons count={2} />}
             {chapterPayload.loading ? <ReaderPageSkeletons count={1} /> : null}
-            {chapterPayload.error ? <div className="reader-loading-next"><p>{chapterPayload.error}</p></div> : null}
+            {chapterPayload.error ? <div className="reader-loading-next" role="alert"><p>{chapterPayload.error}</p><button type="button" disabled={chapterPayload.loading} onClick={() => onRetryPages(chapterPayload.chapter.id)}>Retry pages</button></div> : null}
           </section>
         ))}
         <ReaderLoadMore loadMore={loadMore} label="Load next pages" ready={loadMoreReady} resetKey={loadMoreKey} />

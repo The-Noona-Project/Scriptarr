@@ -365,3 +365,9 @@ and supplies rejection-specific feedback for one corrective AI attempt. Pending 
 baseline, cumulative retry count, and durable `nextRetryAt` (5–30 minute backoff). The system scheduler retries only due
 pending summaries, under the existing Update check lock and enabled flag, without Warden/GitHub calls. Status GETs only
 project the reason and deadline; they do not generate drafts. Ready drafts stay unchanged until Portal acknowledges delivery.
+
+### Session and checkpoint read reliability
+
+Session verification has one retry for transport/502/503/504 failures within a four-second total budget; invalid sessions are never retried. Preserve SESSION_UNAVAILABLE, retryable, requestId, and Retry-After on 503/504; never send raw exception details. Vault session reads carry the same safe request ID.
+
+GET `/api/internal/jobs/:jobId/tasks/:taskId` resolves an exact job/task pair. Task lists accept optional taskKey alongside status. Checkpoint event comparison must use getJobTask rather than downloading every discovery plan. Unfiltered task arrays remain compatible.

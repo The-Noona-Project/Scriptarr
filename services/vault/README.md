@@ -112,3 +112,7 @@ Reader onboarding and trivia keep durable revisioned state. Concurrent game deci
 ## Library availability
 
 Library pages use compact title projections and calculate chapter readiness only for the requested page and duplicate candidates. Concurrent identical reads share one lookup, while successful writes invalidate affected cached reads. Existing chapter and reader-readiness checks remain authoritative.
+
+### Session and workload reliability
+
+Concurrent session checks share pending reads while retaining session expiry, logout, and permission-change invalidation. Slow database operations and failed HTTP requests produce redacted timing diagnostics so administrators can distinguish database delays from connection failures.

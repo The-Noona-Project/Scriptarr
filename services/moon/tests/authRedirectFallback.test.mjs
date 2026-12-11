@@ -21,7 +21,8 @@ test("protected signed-out user views redirect instead of rendering a login card
   assert.match(shell, /window\.location\.replace\(buildMoonLoginHref\(`\$\{window\.location\.pathname\}\$\{window\.location\.search\}`\)\)/);
   assert.match(shell, /moon-auth-resolving/);
   assert.doesNotMatch(shell, /chrome\.authError \|\|/);
-  assert.match(shell, /Session check is delayed/);
+  assert.match(shell, /Session check delayed/);
+  assert.match(shell, /retrySession/);
   assert.match(stateView, /window\.location\.replace\(loginUrl \|\| buildMoonLoginHref\(returnTo\)\)/);
   assert.doesNotMatch(`${stateView}\n${protectedPages}`, /Sign in to keep reading/);
   assert.doesNotMatch(`${stateView}\n${protectedPages}`, /Continue with Discord/);

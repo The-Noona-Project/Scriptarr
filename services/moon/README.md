@@ -312,3 +312,7 @@ Appa is the staff assistant and moderation bot. Configure staff roles, monitored
 The library keeps search and type choices visible on phones, with A–Z choices under **Filters**. Choose **A–Z** or **Recently updated**, switch between Grid and Rows, or reset the filters. URLs retain your selections.
 
 While loading, totals remain unknown rather than showing zero. Temporary failures keep your filters and previously loaded results, with Retry available. **Retry loading more** retries only the next page. New download activity shows **Library updated**; refresh when ready without losing your place unexpectedly.
+
+### Temporary connection recovery
+
+Title pages and the reader retry brief session or data interruptions before offering **Retry** and **Back to library**. Already displayed reading content and position stay visible while reconnecting. A confirmed expired session still opens Discord login at the original page, and denied access remains blocked. Reading actions and progress writes are never automatically replayed by this recovery flow.

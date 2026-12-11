@@ -138,3 +138,9 @@
 `mysqlCatalogue.mjs` owns lightweight metadata candidates, batched alias resolution, and page-scoped readiness statistics. Duplicate candidate groups resolve current readiness before canonical choice; off-page unique titles never load chapter stats. Filtering searches complete aliases/tags before compacting output. `facets.byType` ignores selected type/letter while following search; existing counts and numeric cursors retain their contracts.
 
 Cache misses coalesce per key. Invalidating a key/prefix or writing an authoritative cached row fences any older in-flight fill. Do not reinsert old snapshots after ingest checkpoints. Preserve segmented WebP readiness and the memory/MySQL projection parity.
+
+### Scoped task reads and coalesced sessions
+
+GET `/api/service/jobs/:jobId/tasks/:taskId` matches both identifiers and returns 404 for a task belonging to another job. GET task lists accept an exact optional taskKey filter. Keep memory/MySQL semantics identical and invalidate point caches after writes.
+
+Session and session-user reads share pending work through the generation-fenced cache helper, with expiry bounded by original session creation time. Logout, deletion, group/permission updates and pruning invalidate affected pending reads. Do not extend a session by retrying or by caching its user. Database timing diagnostics contain phases and safe error codes, never SQL parameters or credentials.

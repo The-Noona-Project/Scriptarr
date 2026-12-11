@@ -433,3 +433,7 @@ See [mass-download operations](../mass-download-operations.md) for storage admis
 `DownloadConnectivity` owns protected transport checks and reconnect pacing. A queued title `networkWait` retains its execution receipt. The parent `networkRecovery` intent is fenced by approval token and generation; the restore-gated lifecycle repairs executor attachment without a new attempt and resumes `activeBatchWindow`. Cancellation or explicit decisions remove the intent. Ordinary owner pauses never recover automatically. HTTP access errors and TLS authentication failures are not WAN outages. Status reads expose cached diagnostics only.
 
 Broker-restored retries and network waits retain their queue order from the durable task details. Accepted retries are reattached before restored batch lanes admit later queued titles.
+
+### Selective bulk batch reads
+
+BulkRunService.loadBatchTasks requests taskKey=bulk-batch through Sage. Full plan enumeration remains unfiltered for discovery, metadata rechecks and recovery. RavenBrokerClient retains the original two-argument contract and a filtering default for test/legacy implementations; RavenSageClient sends the filter server-side. Deploy the compatible Vault/Sage task filter first.

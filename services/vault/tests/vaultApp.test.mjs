@@ -537,6 +537,11 @@ test("vault persists generic jobs and job tasks through the service API", async 
   }).then((response) => response.json());
   assert.equal(listedTasks.length, 1);
   assert.equal(listedTasks[0].taskKey, "pull-images");
+  const pointTask = await fetch(`${baseUrl}/api/service/jobs/job-1/tasks/task-1`, {headers});
+  assert.equal(pointTask.status, 200);
+  assert.equal((await pointTask.json()).taskId, "task-1");
+  assert.equal((await fetch(`${baseUrl}/api/service/jobs/other/tasks/task-1`, {headers})).status, 404);
+  assert.deepEqual(await fetch(`${baseUrl}/api/service/jobs/job-1/tasks?taskKey=bulk-batch`, {headers}).then(r => r.json()), []);
 
   server.close();
 });

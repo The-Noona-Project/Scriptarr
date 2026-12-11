@@ -1294,3 +1294,11 @@ rejection reason and next retry time; blocked runs are recorded as failed rather
 the saved summary after 5–30 minutes without checking images again. A manual Update check can retry immediately. Keep
 Update check enabled for automatic recovery. Drafts remain private until validation passes, and the posted baseline advances
 only after Discord delivery is acknowledged.
+
+## Recovering temporary title and reader session checks
+
+The title page and reader retry transient read failures up to three times within 20 seconds, then offer **Retry** and **Back to library**. A temporary verification outage must not log readers out, authorize new protected content from stale data, or replay follow/progress mutations. Confirmed expired sessions return to Discord login with their reading route retained; permission denials remain blocked.
+
+Sage session verification uses a four-second total downstream budget inside Moon's five-second auth proxy deadline. For diagnosis, correlate the safe request ID with `Session verification unavailable`, `Service request timing`, and `Database operation timing` logs. These distinguish allowlisted transport causes, request duration, event-loop delay, database acquisition delay, and query delay. Do not increase timeouts or reset downloads as a first response.
+
+Vault and Sage support exact job-task reads and a `taskKey` list filter; deploy those compatible interfaces before Raven's filtered batch reader. Unfiltered discovery and recovery reads retain their existing shape. Preserve active run IDs, downloaded files, service credentials, worker limits, and runtime settings during rollout.

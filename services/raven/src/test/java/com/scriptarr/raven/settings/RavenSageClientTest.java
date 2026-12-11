@@ -177,6 +177,29 @@ class RavenSageClientTest {
         assertEquals(HttpClient.Version.HTTP_1_1, httpClient.version());
     }
 
+    /**
+     * Verify batch-only reads reach Sage without losing legacy unfiltered task access.
+     * @throws Exception when the HTTP fixture fails
+     */
+    @Test
+    void batchTaskFilterIsSentToSage() throws Exception {
+        AtomicReference<String> query = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/api/internal/jobs/run-1/tasks", exchange -> {
+            query.set(exchange.getRequestURI().getRawQuery());
+            byte[] body = "[]".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length); exchange.getResponseBody().write(body); exchange.close();
+        });
+        server.start();
+        try {
+            RavenSageClient client = testClient(server, Duration.ofSeconds(2));
+            assertTrue(client.listJobTasks("run-1", "", "bulk-batch").isArray());
+            assertEquals("status=&taskKey=bulk-batch", query.get());
+            client.listJobTasks("run-1", "");
+            assertEquals(null, query.get());
+        } finally { server.stop(0); }
+    }
+
     private static RavenSageClient testClient(HttpServer server, Duration timeout) {
         return new RavenSageClient(
             "http://127.0.0.1:" + server.getAddress().getPort(),
