@@ -1758,7 +1758,7 @@ public class BulkRunService {
 
     private List<Map<String, Object>> loadBatchTasks(String runId) {
         try {
-            JsonNode payload = brokerClient.listJobTasks(runId, "");
+            JsonNode payload = brokerClient.listJobTasks(runId, "", "bulk-batch");
             if (payload == null || !payload.isArray()) {
                 return List.of();
             }

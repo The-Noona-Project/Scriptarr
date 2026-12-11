@@ -434,6 +434,10 @@ export const registerAuthRoutes = (app, {config, getSessionToken, logger}) => {
       branding: branding.status >= 200 && branding.status < 400 ? branding.payload : {siteName: "Scriptarr"},
       auth: authPayload,
       user,
+      authFailure: auth.status >= 400 ? {
+        status: auth.status, code: auth.payload?.code || (auth.status >= 500 ? "SESSION_UNAVAILABLE" : ""),
+        retryable: auth.status >= 500, requestId: auth.payload?.requestId || ""
+      } : null,
       bootstrap: bootstrap.status >= 200 && bootstrap.status < 400 ? bootstrap.payload : null,
       errors: {
         branding: branding.status >= 500 ? branding.payload?.error || "Branding broker unavailable." : "",

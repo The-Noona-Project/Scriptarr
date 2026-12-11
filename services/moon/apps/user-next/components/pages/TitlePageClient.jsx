@@ -76,10 +76,11 @@ const ChapterRowsSkeleton = () => (
  */
 export const TitlePageClient = ({titleId, typeSlug = ""}) => {
   const router = useRouter();
-  const {auth, authError, branding, loaded: chromeLoaded = false, loginUrl} = useMoonChrome();
+  const {auth, authError, authFailure, recovering: chromeRecovering, retrySession, branding, loaded: chromeLoaded = false, loginUrl} = useMoonChrome();
   const siteName = branding?.siteName || "Scriptarr";
   const {
     loading: summaryLoading,
+    recovering: summaryRecovering,
     error: summaryError,
     status: summaryStatus,
     data: summaryData,
@@ -215,21 +216,25 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
   }, [chapterQueryKey, fetchChapterPage, title?.id]);
 
   if (!chromeLoaded) {
-    return <div className="moon-title-page"><TitleHeroSkeleton /></div>;
+    return <div className="moon-title-page"><p role="status">Checking your session…</p><TitleHeroSkeleton /></div>;
   }
 
-  if (authError) {
-    return <ErrorView detail={authError} />;
+  if (authFailure?.status === 403 || summaryStatus === 403) {
+    return <ErrorView title="Access denied" detail="You do not have permission to open this title." />;
   }
 
-  if (!auth || (summaryStatus === 401 && !auth)) {
+  if (authError && !title) {
+    return chromeRecovering ? <p role="status">Checking your session…</p> : <ErrorView title="Session check delayed" detail="We could not verify your session. Please try again." onRetry={retrySession} />;
+  }
+
+  if (!auth || summaryStatus === 401) {
     return (
       <AuthRequiredView loginUrl={loginUrl} />
     );
   }
 
-  if (summaryError) {
-    return <ErrorView detail={summaryError} />;
+  if (summaryError && !title) {
+    return <ErrorView detail={summaryError} onRetry={refreshSummary} />;
   }
 
   if (!title && !summaryLoading) {
@@ -441,6 +446,7 @@ export const TitlePageClient = ({titleId, typeSlug = ""}) => {
 
   return (
     <div className="moon-title-page">
+      {summaryRecovering || authError ? <p role="status">Checking your session…</p> : summaryError ? <p role="status">Connection delayed. <button onClick={refreshSummary}>Retry</button></p> : null}
       {title && (title.coverThumbUrl || title.coverUrl) ? <div className="moon-title-backdrop" aria-hidden="true"><img src={title.coverThumbUrl || title.coverUrl} alt="" referrerPolicy="no-referrer" /></div> : null}
       {title ? <>
         <nav className="moon-title-breadcrumb" aria-label="Breadcrumb"><a href="/library">Library</a><span>/</span><a href={`/library?type=${encodeURIComponent(title.libraryTypeSlug || title.mediaType || "")}`}>{title.libraryTypeLabel || title.mediaType}</a></nav>

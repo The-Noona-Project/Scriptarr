@@ -53,7 +53,6 @@ const IMAGE_WARM_ERROR_TTL_MS = 60_000;
 const DEFAULT_PRELOAD_CONFIG = resolveReaderPreloadConfig();
 const PAGE_FITS = ["width", "height", "contain"];
 const DIRECTIONS = ["ltr", "rtl"];
-const CHROME_RETRY_DELAYS_MS = [1000, 2500, 5000, 10000];
 
 const normalizeArray = (value) => Array.isArray(value) ? value : [];
 const normalizeLayoutMode = (value) => ["single", "double", "manga-double", "webtoon"].includes(value) ? value : "webtoon";
@@ -66,7 +65,8 @@ const sessionUrlFor = (titleId, chapterId) =>
   `/api/moon-v3/user/reader/title/${encodeURIComponent(titleId)}/chapter/${encodeURIComponent(chapterId)}/session`;
 
 const mergeReaderChromeResult = (current, nextValue) => {
-  const auth = nextValue.auth || (nextValue.authError ? current.auth : null);
+  const denied = [401, 403].includes(nextValue.authFailure?.status);
+  const auth = denied ? null : nextValue.auth || (nextValue.authError ? current.auth : null);
   return {
     ...current,
     ...nextValue,
@@ -204,8 +204,9 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
   const {
     loading,
     refreshing,
+    recovering,
     error,
-    status,
+    status: sessionStatus,
     data: initialSession,
     refresh: refreshInitialSession
   } = useMoonJson(chrome.loaded && chrome.auth ? sessionUrlFor(titleId, chapterId) : null, {
@@ -215,6 +216,9 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     keepPreviousData: true,
     telemetry: {type: "session-fetch", titleId, chapterId}
   });
+  const [accessStatus, setAccessStatus] = useState(0);
+  const status = accessStatus || sessionStatus;
+  useEffect(() => {setAccessStatus(0);}, [titleId, chapterId, chrome.auth?.discordUserId]);
   const [layoutMode, setLayoutMode] = useState(bootLayoutMode);
   const [readingDirection, setReadingDirection] = useState(DIRECTIONS.includes(bootSession?.preferences?.readingDirection) ? bootSession.preferences.readingDirection : "ltr");
   const [pageFit, setPageFit] = useState(PAGE_FITS.includes(bootSession?.preferences?.pageFit) ? bootSession.preferences.pageFit : "width");
@@ -266,7 +270,6 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
   const activeWebtoonPageRef = useRef({chapterId: bootChapterId, pageIndex: bootBookmarkPage});
   const bootPagesPendingRef = useRef(bootPageState.size > 0);
   const loginRedirectingRef = useRef(false);
-  const chromeRetryCountRef = useRef(0);
 
   const title = initialSession?.title || null;
   const isPaged = layoutMode !== "webtoon";
@@ -375,6 +378,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     }).then((result) => {
       if (sessionCache.current.get(key) !== promise) return null;
       if (!result.ok) {
+        if ([401, 403].includes(result.status)) setAccessStatus(result.status);
         throw new Error(result.payload?.error || "Could not load that chapter.");
       }
       sessionVersionsRef.current.set(result.payload.chapter.id, readerSessionContentKey(result.payload));
@@ -382,6 +386,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
       return result.payload;
     });
     sessionCache.current.set(key, promise);
+    promise.catch(() => {if (sessionCache.current.get(key) === promise) sessionCache.current.delete(key);});
     return promise;
   }, [sessionMap, setSession, titleId]);
 
@@ -431,10 +436,11 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
       chapterId: key
     });
     if (!result.ok) {
+      if ([401, 403].includes(result.status)) setAccessStatus(result.status);
       setReaderPageState((current) => {
         const next = new Map(current);
         const entry = next.get(key) || {pages: [], pageInfo: null, loading: false, error: ""};
-        next.set(key, {...entry, loading: stillLoading, error: result.payload?.error || "Could not load these pages."});
+        next.set(key, {...entry, loading: stillLoading, errorCursor: cursor, errorPageSize: pageSize, error: result.payload?.error || "Could not load these pages."});
         return next;
       });
       return null;
@@ -626,68 +632,28 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     }
   }, [ensurePageWindow, layoutMode, title?.id, waitForPageImageMetadata, warmPageImages]);
 
-  useEffect(() => {
-    let active = true;
-    const returnTo = typeof window === "undefined" ? "/reader" : `${window.location.pathname}${window.location.search}`;
-    void loadMoonChromeContext(returnTo).then((nextValue) => {
-      if (!active) {
-        return;
-      }
-      if (!nextValue.authError) {
-        chromeRetryCountRef.current = 0;
-      }
-      setChrome((current) => mergeReaderChromeResult(current, nextValue));
-      if (!nextValue.auth && !nextValue.authError) {
-        void loadMoonLoginUrl(returnTo).then((loginUrl) => {
-          if (active && loginUrl) {
-            setChrome((current) => ({...current, loginUrl}));
-          }
-        });
-      }
-    });
-    return () => {
-      active = false;
-    };
+  const chromeRequestRef = useRef(null);
+  const retrySession = useCallback(async () => {
+    chromeRequestRef.current?.abort();
+    const controller = new AbortController();
+    chromeRequestRef.current = controller;
+    const signal = controller.signal;
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    setChrome(current => ({...current, recovering: true}));
+    const nextValue = await loadMoonChromeContext(returnTo, {signal});
+    if (!signal?.aborted) setChrome(current => ({...mergeReaderChromeResult(current, nextValue), recovering: false}));
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !chrome.loaded || !chrome.authError) {
-      return undefined;
-    }
-    let cancelled = false;
-    let timer = 0;
-    const retryChrome = () => {
-      const returnTo = `${window.location.pathname}${window.location.search}`;
-      void loadMoonChromeContext(returnTo).then((nextValue) => {
-        if (cancelled) {
-          return;
-        }
-        if (!nextValue.authError) {
-          chromeRetryCountRef.current = 0;
-        }
-        setChrome((current) => mergeReaderChromeResult(current, nextValue));
-        if (nextValue.authError) {
-          scheduleRetry();
-        }
-      });
-    };
-    const scheduleRetry = () => {
-      const delay = CHROME_RETRY_DELAYS_MS[Math.min(chromeRetryCountRef.current, CHROME_RETRY_DELAYS_MS.length - 1)];
-      chromeRetryCountRef.current += 1;
-      timer = window.setTimeout(retryChrome, delay);
-    };
-    scheduleRetry();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [chrome.authError, chrome.loaded]);
+    void retrySession();
+    return () => chromeRequestRef.current?.abort();
+  }, [retrySession]);
 
   useEffect(() => {
     if (typeof window === "undefined" || loginRedirectingRef.current) {
       return;
     }
-    const shouldRedirectForChrome = chrome.loaded && !chrome.auth && !chrome.authError;
+    const shouldRedirectForChrome = chrome.authFailure?.status === 401 || (chrome.loaded && !chrome.auth && !chrome.authError && chrome.authFailure?.status !== 403);
     const shouldRedirectForApi = status === 401;
     if (!shouldRedirectForChrome && !shouldRedirectForApi) {
       return;
@@ -728,10 +694,19 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
   }, []);
 
   useEffect(() => {
+    if ([401, 403].includes(status) || [401, 403].includes(chrome.authFailure?.status)) {
+      sessionCache.current.clear(); clearImageWarmState(imageWarmStateRef.current);
+      sessionVersionsRef.current.clear(); pageRequestTokensRef.current.clear(); pageLoadEpochRef.current += 1;
+      setSessionMap(new Map()); setReaderPageState(() => new Map());
+    }
+  }, [status, chrome.authFailure?.status, setReaderPageState]);
+
+  useEffect(() => {
     if (!initialSession?.chapter?.id) {
       return;
     }
     const denied = status === 401 || status === 403;
+    if (denied) return;
     if (status && status !== 200 && !denied) return;
     const position = readingPositionRef.current;
     const plan = planReaderSessionRefresh({previous: sessionRefreshRef.current, routeKey, session: initialSession, ...position});
@@ -1173,7 +1148,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
       if (action.cursor === "" || action.cursor == null) {
         return null;
       }
-      await loadPages(lastSession, {cursor: action.cursor, replace: action.replace === true});
+      if (!await loadPages(lastSession, {cursor: action.cursor, replace: action.replace === true})) throw new Error("Connection delayed. Retry loading these pages.");
       return true;
     }
     const nextSession = await fetchSession(action.nextChapterId);
@@ -1181,7 +1156,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
       return null;
     }
     setWebtoonChapterIds((currentIds) => currentIds.includes(nextSession.chapter.id) ? currentIds : [...currentIds, nextSession.chapter.id]);
-    await loadPages(nextSession, {cursor: 0, replace: true});
+    if (!await loadPages(nextSession, {cursor: 0, replace: true})) throw new Error("Connection delayed. Retry loading these pages.");
     return true;
   }, [activePageIndex, fetchSession, layoutMode, loadPages, pageState, sessionMap, title?.id, webtoonChapterIds]);
 
@@ -1343,8 +1318,12 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     }
   };
 
+  if (status === 403 || chrome.authFailure?.status === 403) {
+    return <main className="reader-app"><div className="reader-empty-panel"><h2>Access denied</h2><p>You do not have permission to read this title.</p><a href="/library">Back to library</a></div></main>;
+  }
+
   if (!chrome.loaded || (loading && !initialSession)) {
-    return <ReaderInitialSkeleton />;
+    return <><p role="status">{recovering || chrome.recovering ? "Checking your session…" : "Opening reader…"}</p><ReaderInitialSkeleton /></>;
   }
 
   if (chrome.loaded && chrome.authError && !chrome.auth) {
@@ -1353,8 +1332,8 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     return (
       <main className="reader-app">
         <div className="reader-empty-panel">
-          <p>Session check is delayed. Retrying.</p>
-          <a href={loginHref}>Open login</a>
+          <p role="status">{chrome.recovering ? "Checking your session…" : "Session check delayed. Please try again."}</p>
+          <button type="button" disabled={chrome.recovering} onClick={() => retrySession()}>Retry</button> <a href="/library">Back to library</a>
         </div>
       </main>
     );
@@ -1365,7 +1344,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
   }
 
   if (error && !initialSession) {
-    return <main className="reader-app"><div className="reader-empty-panel">{error}</div></main>;
+    return <main className="reader-app"><div className="reader-empty-panel"><p>{error}</p><button type="button" onClick={refreshInitialSession}>Retry</button> <a href="/library">Back to library</a></div></main>;
   }
 
   if (!title || !initialSession) {
@@ -1382,6 +1361,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
     >
+      {recovering || chrome.authError ? <div role="status">Checking your session…</div> : error ? <div role="status">Connection delayed. <button type="button" onClick={refreshInitialSession}>Retry</button></div> : null}
       <GlobalLoadingOverlay
         active={loadingActivity.active || chapterRowsLoading || pageMetadataLoading}
         label={loadingActivity.active ? loadingActivity.label : chapterRowsLoading ? "Loading chapters." : "Loading pages."}
@@ -1413,6 +1393,11 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
         webtoonChapters={webtoonChapters}
         showPageNumbers={showPageNumbers}
         loadingPages={currentPageEntry.loading}
+        pageError={currentPageEntry.error}
+        onRetryPages={id => {
+          const session = sessionMap.get(id), entry = pageState.get(id);
+          return loadPages(session, {cursor: entry?.errorCursor ?? 0, pageSize: entry?.errorPageSize ?? PAGE_CHUNK_SIZE, replace: !entry?.pages?.length});
+        }}
         loadMoreReady={webtoonLoadMoreReady && !pendingScroll}
         loadMoreKey={webtoonLoadMoreKey}
         loadMore={loadMoreWebtoon}

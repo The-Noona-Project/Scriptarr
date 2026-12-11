@@ -313,3 +313,7 @@ Started bulk downloads wait when a source transport failure is confirmed by a pr
 Broker-restored retries and network waits retain their queue order from the durable task details. Accepted retries are reattached before restored batch lanes admit later queued titles.
 
 VPN health snapshots remain available while a connection is being replaced.
+
+### Browsing during bulk downloads
+
+Bulk checkpoint coordination uses selective record reads to reduce background load on sign-in and reading. Existing discovery evidence, queue order, retry approvals, and completed archives remain available for recovery.

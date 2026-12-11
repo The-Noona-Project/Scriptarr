@@ -29,10 +29,10 @@ export const LoadingView = ({label = ""}) => {
 /**
  * Render a compact error state.
  *
- * @param {{title?: string, detail?: string}} props
+ * @param {{title?: string, detail?: string, onRetry?: Function}} props
  * @returns {import("react").ReactNode}
  */
-export const ErrorView = ({title = "", detail = "Refresh the page or try again in a moment."}) => {
+export const ErrorView = ({title = "", detail = "Refresh the page or try again in a moment.", onRetry}) => {
   const {branding} = useMoonChrome();
   const siteName = branding?.siteName || "Scriptarr";
   return (
@@ -40,6 +40,7 @@ export const ErrorView = ({title = "", detail = "Refresh the page or try again i
       <div className="moon-kicker">Error</div>
       <h2>{title || `${siteName} could not finish loading this page.`}</h2>
       <p>{detail}</p>
+      {onRetry ? <div className="moon-button-row"><button type="button" onClick={onRetry}>Retry</button><a href="/library">Back to library</a></div> : null}
     </section>
   );
 };

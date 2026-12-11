@@ -202,6 +202,23 @@ public interface RavenBrokerClient {
     JsonNode listJobTasks(String jobId, String status) throws IOException, InterruptedException;
 
     /**
+     * List one task kind without hydrating unrelated recovery plans.
+     * @param jobId parent job identity
+     * @param status optional status filter
+     * @param taskKey exact task kind
+     * @return matching durable tasks
+     * @throws IOException when the response cannot be read
+     * @throws InterruptedException when interrupted
+     */
+    default JsonNode listJobTasks(String jobId, String status, String taskKey) throws IOException, InterruptedException {
+        JsonNode tasks = listJobTasks(jobId, status);
+        if (tasks == null || !tasks.isArray() || taskKey == null || taskKey.isBlank()) return tasks;
+        var selected = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
+        tasks.forEach(task -> { if (taskKey.equals(task.path("taskKey").asText())) selected.add(task); });
+        return selected;
+    }
+
+    /**
      * Persist a durable generic task for a job.
      *
      * @param jobId stable job id

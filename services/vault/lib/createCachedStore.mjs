@@ -126,7 +126,7 @@ export const createCachedStore = (
     }
   };
 
-  const readThrough = async (key, loader) => {
+  const readThrough = async (key, loader, expiration = null) => {
     const cached = readEntry(key);
     if (cached !== undefined) {
       return cached;
@@ -136,7 +136,7 @@ export const createCachedStore = (
     if (!pending?.current) {
       pending = {current: true};
       pending.promise = Promise.resolve().then(loader).then(value => {
-        if (pending.current) writeEntry(key, value, {fromRead: true});
+        if (pending.current) writeEntry(key, value, {fromRead: true, ...(expiration ? {expiresAt: expiration(value)} : {})});
         return value;
       }).finally(() => {if (pendingReads.get(key) === pending) pendingReads.delete(key);});
       pendingReads.set(key, pending);
@@ -302,26 +302,15 @@ export const createCachedStore = (
       return result;
     },
     async getSession(token) {
-      const key = `session:${token}`;
-      const cached = readEntry(key);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const session = await baseStore.getSession(token);
-      return writeEntry(key, session, {expiresAt: getSessionExpiresAt(session)});
+      return readThrough(`session:${token}`, () => baseStore.getSession(token), getSessionExpiresAt);
     },
     async getUserForSession(token) {
-      const key = `session-user:${token}`;
-      const cached = readEntry(key);
-      if (cached !== undefined) {
-        return cached;
-      }
-      const session = await cachedStore.getSession(token);
-      if (!session) {
-        return writeEntry(key, null);
-      }
-      const user = await cachedStore.getUserByDiscordId(session.discordUserId);
-      return writeEntry(key, user, {expiresAt: getSessionExpiresAt(session)});
+      let expiresAt = now() + ttlMs;
+      return readThrough(`session-user:${token}`, async () => {
+        const session = await cachedStore.getSession(token);
+        expiresAt = getSessionExpiresAt(session);
+        return session ? cachedStore.getUserByDiscordId(session.discordUserId) : null;
+      }, () => expiresAt);
     },
     async commitPortalState(key, expectedRevision, value) {
       const result = await baseStore.commitPortalState(key, expectedRevision, value);
@@ -587,10 +576,14 @@ export const createCachedStore = (
     async listJobTasks(filters = {}) {
       return readThrough(makeListKey("job-tasks", filters), () => baseStore.listJobTasks(filters));
     },
+    async getJobTask(jobId, taskId) {
+      return readThrough(makeListKey("job-task", {jobId, taskId}), () => baseStore.getJobTask(jobId, taskId));
+    },
     async upsertJobTask(jobId, payload) {
       const task = await baseStore.upsertJobTask(jobId, payload);
       invalidatePrefix("job-tasks:");
-      writeEntry(`job-task:${task.taskId}`, task);
+      invalidatePrefix("job-task:");
+      writeEntry(makeListKey("job-task", {jobId, taskId: task.taskId}), task);
       invalidate(`job:${jobId}`);
       return task;
     }

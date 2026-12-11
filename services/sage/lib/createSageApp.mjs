@@ -4,7 +4,7 @@
 import {sageFetch as fetch} from "./httpTransport.mjs";
 import {createHash, randomBytes, timingSafeEqual} from "node:crypto";
 import express from "express";
-import {createLogger} from "@scriptarr/logging";
+import {createLogger, requestDiagnostics, transportFailureCode} from "@scriptarr/logging";
 import {resolveSageConfig} from "./config.mjs";
 import {createServiceJson} from "./serviceRequest.mjs";
 import {createVaultClient} from "./vaultClient.mjs";
@@ -568,6 +568,8 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   const vaultClient = createVaultClient(config);
   const liveEventHub = createLiveEventHub({vaultClient, logger});
   const app = express();
+  app.locals.logger = logger;
+  app.use(requestDiagnostics(logger));
   const requireUser = requireSession(vaultClient);
   const requireService = createServiceAuth(config);
   const publicSelectionTokens = new Map();
@@ -1920,9 +1922,10 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
     })
   });
 
-  app.use((error, _req, res, _next) => {
+  app.use((error, req, res, _next) => {
     logger.error("Sage request failed.", {
-      error
+      error, causeCode: transportFailureCode(error), requestId: res.locals.requestId,
+      route: req.route?.path || "unmatched"
     });
     if (res.headersSent) {
       return;

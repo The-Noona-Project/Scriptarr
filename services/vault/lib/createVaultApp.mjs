@@ -1,5 +1,5 @@
 import express from "express";
-import {createLogger} from "@scriptarr/logging";
+import {createLogger, requestDiagnostics} from "@scriptarr/logging";
 import {resolveVaultConfig} from "./config.mjs";
 import {serviceAuth} from "./serviceAuth.mjs";
 import {createStore} from "./createStore.mjs";
@@ -86,7 +86,7 @@ export const createVaultApp = async ({
   storeFactory = createStore
 } = {}) => {
   const config = configOverride || resolveVaultConfig();
-  const store = storeFactory(config);
+  const store = storeFactory({...config, logger});
   await store.init();
   const pruneExpiredSessions = async (reason) => {
     if (typeof store.pruneExpiredSessions !== "function") {
@@ -141,6 +141,7 @@ export const createVaultApp = async ({
   mysqlKeepAliveTimer?.unref?.();
 
   const app = express();
+  app.use(requestDiagnostics(logger));
   const auth = serviceAuth(config);
 
   app.get("/health", async (_req, res) => {
@@ -701,8 +702,15 @@ export const createVaultApp = async ({
   app.get("/api/service/jobs/:jobId/tasks", async (req, res) => {
     res.json(await store.listJobTasks({
       jobId: req.params.jobId,
-      status: req.query.status ? String(req.query.status) : undefined
+      status: req.query.status ? String(req.query.status) : undefined,
+      taskKey: req.query.taskKey ? String(req.query.taskKey) : undefined
     }));
+  });
+
+  app.get("/api/service/jobs/:jobId/tasks/:taskId", async (req, res) => {
+    const task = await store.getJobTask(req.params.jobId, req.params.taskId);
+    if (!task) {res.status(404).json({error: "Job task not found."}); return;}
+    res.json(task);
   });
 
   app.put("/api/service/jobs/:jobId/tasks/:taskId", requireJson, async (req, res) => {

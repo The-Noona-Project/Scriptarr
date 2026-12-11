@@ -7,6 +7,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {beginGlobalLoadingActivity} from "./loadingActivity.js";
 import {readerTelemetryNow, recordReaderTelemetry} from "./readerTelemetry.js";
+import {requestWithReadRecovery} from "../../shared/readRecovery.js";
 
 /**
  * Perform a same-origin JSON request through Moon.
@@ -15,7 +16,7 @@ import {readerTelemetryNow, recordReaderTelemetry} from "./readerTelemetry.js";
  * @param {RequestInit & {json?: unknown, telemetry?: Record<string, unknown>}} [options]
  * @returns {Promise<{ok: boolean, status: number, payload: any}>}
  */
-export const requestJson = async (url, options = {}) => {
+const requestOnce = async (url, options = {}) => {
   const startedAt = readerTelemetryNow();
   const telemetry = options.telemetry || null;
   try {
@@ -84,6 +85,13 @@ export const requestJson = async (url, options = {}) => {
   }
 };
 
+/** Recover supported read-only requests without replaying progress writes.
+ * @param {string} url Same-origin URL.
+ * @param {object} [options] Fetch options.
+ * @returns {Promise<object>} Parsed response.
+ */
+export const requestJson = (url, options = {}) => requestWithReadRecovery(requestOnce, url, options);
+
 /**
  * Fetch a Moon JSON endpoint whenever dependencies change.
  *
@@ -105,6 +113,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState(0);
+  const [recovering, setRecovering] = useState(false);
   const [data, setData] = useState(fallback);
   const fallbackRef = useRef(fallback);
   const telemetryRef = useRef(telemetry);
@@ -115,6 +124,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
   telemetryRef.current = telemetry;
 
   const fetchValue = useCallback(async () => {
+    setRecovering(false);
     requestSeqRef.current += 1;
     const requestSeq = requestSeqRef.current;
     controllerRef.current?.abort?.();
@@ -137,7 +147,9 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
     setRefreshing(shouldRefresh);
     const endLoadingActivity = shouldRefresh ? () => {} : beginGlobalLoadingActivity("Loading reader state.");
     try {
-      const result = await requestJson(url, {signal: controller.signal, telemetry: telemetryRef.current});
+      const result = await requestJson(url, {signal: controller.signal, telemetry: telemetryRef.current, onRecovery: value => {
+        if (requestSeq === requestSeqRef.current && !controller.signal.aborted) setRecovering(Boolean(value));
+      }});
       if (requestSeq !== requestSeqRef.current) {
         return;
       }
@@ -150,7 +162,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
         setError(result.payload?.error || "Scriptarr could not finish loading the reader.");
         setStatus(result.status);
         if ([401, 403].includes(result.status)) {
-          setData(fallbackRef.current);
+          setData(null);
           hasLoadedRef.current = false;
         }
         setLoading(false);
@@ -176,7 +188,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
     };
   }, [fetchValue, ...deps]);
 
-  return {loading, refreshing, error, status, data, refresh: fetchValue, setData};
+  return {loading, refreshing, recovering, error, status, data, refresh: fetchValue, setData};
 };
 
 const normalizeReturnTo = (returnTo = "/reader") => {
@@ -209,8 +221,8 @@ const normalizeReturnTo = (returnTo = "/reader") => {
  * @param {string} [returnTo]
  * @returns {Promise<{branding: any, auth: any, bootstrap: any, loginUrl: string}>}
  */
-export const loadMoonChromeContext = async (returnTo = "/reader") => {
-  const chrome = await requestJson(`/api/moon/chrome/bootstrap?returnTo=${encodeURIComponent(normalizeReturnTo(returnTo))}`);
+export const loadMoonChromeContext = async (returnTo = "/reader", options = {}) => {
+  const chrome = await requestJson(`/api/moon/chrome/bootstrap?returnTo=${encodeURIComponent(normalizeReturnTo(returnTo))}`, options);
   const payload = chrome.ok ? chrome.payload || {} : {};
   const user = payload.user || payload.auth?.user || (payload.auth?.authenticated ? payload.auth : null);
 
@@ -219,7 +231,8 @@ export const loadMoonChromeContext = async (returnTo = "/reader") => {
     auth: user,
     loaded: true,
     bootstrap: payload.bootstrap || null,
-    authError: payload.errors?.auth || payload.errors?.bootstrap || "",
+    authError: payload.errors?.auth || payload.errors?.bootstrap || (!chrome.ok && ![401, 403].includes(chrome.status) ? "Session verification is temporarily unavailable." : ""),
+    authFailure: payload.authFailure || (!chrome.ok ? {status: chrome.status || 503, code: "SESSION_UNAVAILABLE", retryable: ![401, 403].includes(chrome.status)} : null),
     loginUrl: ""
   };
 };

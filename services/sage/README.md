@@ -306,3 +306,7 @@ Temporary library read failures return a retryable unavailable response with rea
 Noona keeps update announcements pending until a real AI summary passes the public-copy checks. Rejected drafts get a
 corrective rewrite attempt, then retry after 5–30 minutes independently of image checks. In admin **System → Tasks**,
 Update check shows the blocked reason and next summary retry. Disabling Update check also disables automatic summary retries.
+
+### Session availability
+
+Temporary session-verification failures are reported separately from expired sessions. The website can recover without forcing a new Discord login. Administrators can correlate redacted request IDs, slow-request timings, and transport failure categories when investigating an interruption.

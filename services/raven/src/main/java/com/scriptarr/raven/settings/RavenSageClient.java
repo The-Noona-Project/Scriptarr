@@ -203,6 +203,12 @@ public class RavenSageClient implements RavenBrokerClient {
     }
 
     @Override
+    public JsonNode listJobTasks(String jobId, String status, String taskKey) throws IOException, InterruptedException {
+        return get("/api/internal/jobs/" + encode(jobId) + "/tasks?status=" + encode(status == null ? "" : status)
+            + "&taskKey=" + encode(taskKey == null ? "" : taskKey));
+    }
+
+    @Override
     public JsonNode putJobTask(String jobId, String taskId, Map<String, Object> payload) throws IOException, InterruptedException {
         return put("/api/internal/jobs/" + encode(jobId) + "/tasks/" + encode(taskId), payload);
     }

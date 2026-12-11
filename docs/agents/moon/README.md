@@ -391,3 +391,7 @@ Missing Content art must use coverThumbUrl before raw provider artwork so the au
 `CataloguePageClient` debounces requests by 250 ms and owns URL `q`, `type`, `letter`, `sort`, `view`, and `pageSize`. Grid/row changes preserve loaded cards. `useMoonJson` supports opt-in payload validation, a 15-second catalogue deadline, and manual live invalidation. Data URL/user ownership fences persistent cache writes. Only successful complete pages can produce an empty state.
 
 Catalogue live events set a dirty indicator; explicit Refresh replaces the first page. Appends require an exact current request and advancing matching cursor, and cannot reset the accepted prefix on failure. Authentication/permission failures clear protected results. Keep the mobile A–Z panel inline and keyboard-accessible.
+
+### Bounded read recovery
+
+`apps/shared/readRecovery.js` owns a maximum of three attempts within 20 seconds for chrome bootstrap, title summary/chapters, and reader session/page-metadata GETs. Abort old requests on navigation; preserve request epochs and chapter revisions. Never retry mutations or image-byte authorization through this policy. Bootstrap HTTP failures must remain unavailable, not signed out. HTTP 401 and 403 (including bootstrap authFailure envelopes) are terminal; only 401 starts login. Failed chapter-session promises are evicted so an explicit retry can succeed. Visible content may remain during transient refresh failure, but no cache entry substitutes for current server authorization.

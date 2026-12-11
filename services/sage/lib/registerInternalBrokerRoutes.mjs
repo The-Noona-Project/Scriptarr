@@ -1738,13 +1738,19 @@ export const registerInternalBrokerRoutes = (app, {
 
   app.get("/api/internal/jobs/:jobId/tasks", withService(requireService, ["scriptarr-raven", "scriptarr-warden"], async (req, res) => {
     res.json(await vaultClient.listJobTasks(req.params.jobId, {
-      status: normalizeString(req.query.status)
+      status: normalizeString(req.query.status),
+      taskKey: normalizeString(req.query.taskKey)
     }));
   }));
 
+  app.get("/api/internal/jobs/:jobId/tasks/:taskId", withService(requireService, ["scriptarr-raven", "scriptarr-warden"], async (req, res) => {
+    const task = await vaultClient.getJobTask(req.params.jobId, req.params.taskId);
+    if (!task) {res.status(404).json({error: "Job task not found."}); return;}
+    res.json(task);
+  }));
+
   app.put("/api/internal/jobs/:jobId/tasks/:taskId", withService(requireService, ["scriptarr-raven", "scriptarr-warden"], async (req, res) => {
-    const previous = normalizeArray(await vaultClient.listJobTasks(req.params.jobId))
-      .find((task) => normalizeString(task.taskId) === normalizeString(req.params.taskId)) || null;
+    const previous = await vaultClient.getJobTask(req.params.jobId, req.params.taskId);
     const task = await vaultClient.upsertJobTask(req.params.jobId, req.params.taskId, {
       ...req.body,
       taskId: req.params.taskId

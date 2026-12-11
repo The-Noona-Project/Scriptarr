@@ -71,7 +71,6 @@ const AuthResolvingSurface = ({label = "Checking session."}) => (
   </div>
 );
 
-const CHROME_RETRY_DELAYS_MS = [1000, 2500, 5000, 10000];
 
 const UserLiveSync = ({enabled}) => {
   useEffect(() => {
@@ -85,7 +84,8 @@ const UserLiveSync = ({enabled}) => {
 
 const mergeMoonChromeResult = (current, nextValue, localLoginUrl) => {
   const brokerDelayed = Boolean(nextValue.authError || nextValue.bootstrapError);
-  const auth = nextValue.auth || (brokerDelayed ? current.auth : null);
+  const denied = [401, 403].includes(nextValue.authFailure?.status);
+  const auth = denied ? null : nextValue.auth || (brokerDelayed ? current.auth : null);
   return {
     ...current,
     ...nextValue,
@@ -124,7 +124,6 @@ export const MoonShell = ({children}) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
   const libraryTypesLoadingRef = useRef(false);
-  const chromeRetryCountRef = useRef(0);
   const sessionDelayed = Boolean(chrome.authError) || Boolean(chrome.bootstrapError);
   const syncQueryTypeFromLocation = useCallback(() => {
     try {
@@ -135,67 +134,30 @@ export const MoonShell = ({children}) => {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const currentRoute = typeof window === "undefined"
-      ? publicPathname
-      : `${window.location.pathname}${window.location.search}`;
-    const localLoginUrl = buildMoonLoginHref(currentRoute);
-    setChrome((current) => current.auth ? current : {...current, loginUrl: localLoginUrl});
-    void loadMoonChromeContext(currentRoute).then((nextValue) => {
-      if (active) {
-        if (!nextValue.authError && !nextValue.bootstrapError) {
-          chromeRetryCountRef.current = 0;
-        }
-        setChrome((current) => mergeMoonChromeResult(current, nextValue, localLoginUrl));
-      }
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [publicPathname]);
+  const chromeRequestRef = useRef(null);
+  const retrySession = useCallback(async () => {
+    chromeRequestRef.current?.abort();
+    const controller = new AbortController();
+    chromeRequestRef.current = controller;
+    const signal = controller.signal;
+    const currentRoute = `${window.location.pathname}${window.location.search}`;
+    const loginUrl = buildMoonLoginHref(currentRoute);
+    setChrome(current => ({...current, recovering: true}));
+    const nextValue = await loadMoonChromeContext(currentRoute, {signal});
+    if (!signal?.aborted) setChrome(current => ({...mergeMoonChromeResult(current, nextValue, loginUrl), recovering: false}));
+  }, []);
 
   useEffect(() => {
-    if (!chrome.loaded || !sessionDelayed) {
-      return undefined;
-    }
-    let cancelled = false;
-    let timer = 0;
-    const retryChrome = () => {
-      const currentRoute = `${window.location.pathname}${window.location.search}`;
-      const localLoginUrl = buildMoonLoginHref(currentRoute);
-      void loadMoonChromeContext(currentRoute).then((nextValue) => {
-        if (cancelled) {
-          return;
-        }
-        if (!nextValue.authError && !nextValue.bootstrapError) {
-          chromeRetryCountRef.current = 0;
-        }
-        setChrome((current) => mergeMoonChromeResult(current, nextValue, localLoginUrl));
-        if (nextValue.authError || nextValue.bootstrapError) {
-          scheduleRetry();
-        }
-      });
-    };
-    const scheduleRetry = () => {
-      const delay = CHROME_RETRY_DELAYS_MS[Math.min(chromeRetryCountRef.current, CHROME_RETRY_DELAYS_MS.length - 1)];
-      chromeRetryCountRef.current += 1;
-      timer = window.setTimeout(retryChrome, delay);
-    };
-    scheduleRetry();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [chrome.authError, chrome.bootstrapError, chrome.loaded, isLoginRoute, sessionDelayed]);
+    void retrySession();
+    return () => chromeRequestRef.current?.abort();
+  }, [publicPathname, retrySession]);
 
   useEffect(() => {
-    if (isLoginRoute || !chrome.loaded || chrome.auth || sessionDelayed) {
+    if (isLoginRoute || !chrome.loaded || chrome.auth || (sessionDelayed && chrome.authFailure?.status !== 401) || chrome.authFailure?.status === 403) {
       return;
     }
     window.location.replace(buildMoonLoginHref(`${window.location.pathname}${window.location.search}`));
-  }, [chrome.auth, chrome.loaded, isLoginRoute, sessionDelayed]);
+  }, [chrome.auth, chrome.authFailure?.status, chrome.loaded, isLoginRoute, sessionDelayed]);
 
   useEffect(() => {
     syncQueryTypeFromLocation();
@@ -258,9 +220,10 @@ export const MoonShell = ({children}) => {
   }, [installPrompt]);
   const chromeContextValue = useMemo(() => ({
     ...chrome,
+    retrySession: () => retrySession(),
     installAvailable: Boolean(installPrompt),
     promptInstall
-  }), [chrome, installPrompt, promptInstall]);
+  }), [chrome, installPrompt, promptInstall, retrySession]);
   const loadingActivity = useGlobalLoadingActivity();
 
   return (
@@ -272,7 +235,9 @@ export const MoonShell = ({children}) => {
           <main className="moon-login-stage">{children}</main>
         </div>
       ) : !chrome.loaded || !chrome.auth ? (
-        <AuthResolvingSurface label={sessionDelayed ? "Session check is delayed. Retrying." : chrome.loaded ? "Opening login." : "Checking session."} />
+        chrome.authFailure?.status === 403 ? <section className="moon-panel moon-state-panel"><h2>Access denied</h2><a href="/library">Back to library</a></section>
+          : sessionDelayed && !chrome.recovering ? <section className="moon-panel moon-state-panel"><h2>Session check delayed</h2><p>We could not verify your session. Please try again.</p><button type="button" onClick={() => retrySession()}>Retry</button> <a href="/library">Back to library</a></section>
+          : <AuthResolvingSurface label={chrome.loaded && !sessionDelayed ? "Opening login." : "Checking your session…"} />
       ) : (
         <div className="moon-app-shell">
           <GlobalLoadingOverlay active={loadingActivity.active} label={loadingActivity.label} />

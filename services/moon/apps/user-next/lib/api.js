@@ -15,6 +15,7 @@ import {
 import {buildMoonLoginPageHref, normalizeLoginReturnTo} from "./loginReturnTo.js";
 import {LIVE_INVALIDATE_EVENT, shouldRefreshUrlForLiveDomains} from "./live.js";
 import {beginGlobalLoadingActivity} from "./loadingActivity.js";
+import {requestWithReadRecovery} from "../../shared/readRecovery.js";
 
 /**
  * Perform a same-origin JSON request against Moon.
@@ -23,7 +24,7 @@ import {beginGlobalLoadingActivity} from "./loadingActivity.js";
  * @param {RequestInit & {json?: unknown}} [options]
  * @returns {Promise<{ok: boolean, status: number, payload: any}>}
  */
-export const requestJson = async (url, options = {}) => {
+const requestOnce = async (url, options = {}) => {
   try {
     const {json, ...fetchOptions} = options;
     const response = await fetch(url, {
@@ -71,6 +72,13 @@ export const requestJson = async (url, options = {}) => {
     };
   }
 };
+
+/** Recover supported read-only requests without replaying mutations.
+ * @param {string} url Same-origin URL.
+ * @param {object} [options] Fetch options.
+ * @returns {Promise<object>} Parsed response.
+ */
+export const requestJson = (url, options = {}) => requestWithReadRecovery(requestOnce, url, options);
 
 /**
  * Normalize a user-facing return path before sending it to Moon auth routes.
@@ -131,10 +139,12 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
   const [dataUrl, setDataUrl] = useState("");
   const [dataUserKey, setDataUserKey] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const fallbackRef = useRef(fallback);
   const controllerRef = useRef(null);
   const requestSeqRef = useRef(0);
   const hasLoadedRef = useRef(false);
+  const loadedUrlRef = useRef(url);
   const persistentUserKey = persistentCache && typeof persistentCache === "object"
     ? String(persistentCache.userKey || "")
     : "";
@@ -159,6 +169,11 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
   }, [url]);
 
   const fetchValue = useCallback(async () => {
+    setRecovering(false);
+    if (loadedUrlRef.current !== url) {
+      loadedUrlRef.current = url; hasLoadedRef.current = false;
+      setData(fallbackRef.current); setDataUrl(""); setError(""); setStatus(0);
+    }
     requestSeqRef.current += 1;
     const requestSeq = requestSeqRef.current;
     controllerRef.current?.abort?.();
@@ -204,7 +219,9 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
     let timedOut = false;
     const deadline = timeoutMs > 0 ? setTimeout(() => {timedOut = true; controller.abort();}, timeoutMs) : null;
     try {
-      let result = await requestJson(url, {signal: controller.signal});
+      let result = await requestJson(url, {signal: controller.signal, onRecovery: value => {
+        if (requestSeq === requestSeqRef.current && !controller.signal.aborted) setRecovering(Boolean(value));
+      }});
       if (timedOut) result = {ok: false, status: 503, payload: {error: "The request took too long. Please try again."}};
       if (result.ok && validatePayload && !validatePayload(result.payload)) result = {ok: false, status: 503, payload: {error: "The library is temporarily unavailable. Please try again."}};
       if (requestSeq !== requestSeqRef.current || initialPersistentCache.userKey !== persistentUserKeyRef.current) {
@@ -284,7 +301,7 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
     });
   }, [data, dataUrl, dataUserKey, persistentEnabled, persistentScope, persistentUserKey, url]);
 
-  return {loading, refreshing, error, status, data: persistentEnabled && dataUserKey !== persistentUserKey ? fallback : data, dataUrl, dirty, refresh: fetchValue, setData};
+  return {loading, refreshing, recovering, error, status, data: persistentEnabled && dataUserKey !== persistentUserKey ? fallback : data, dataUrl, dirty, refresh: fetchValue, setData};
 };
 
 /**
@@ -301,9 +318,9 @@ export const useMoonJson = (url, {enabled = true, fallback = /** @type {T} */ (n
  *   loginUrl: string
  * }>}
  */
-export const loadMoonChromeContext = async (returnTo = "/") => {
+export const loadMoonChromeContext = async (returnTo = "/", options = {}) => {
   const normalizedReturnTo = normalizeMoonReturnTo(returnTo);
-  const chrome = await requestJson(`/api/moon/chrome/bootstrap?returnTo=${encodeURIComponent(normalizedReturnTo)}`);
+  const chrome = await requestJson(`/api/moon/chrome/bootstrap?returnTo=${encodeURIComponent(normalizedReturnTo)}`, options);
   const payload = chrome.ok ? chrome.payload || {} : {};
   const user = payload.user || payload.auth?.user || (payload.auth?.authenticated ? payload.auth : null);
 
@@ -313,7 +330,8 @@ export const loadMoonChromeContext = async (returnTo = "/") => {
     loaded: true,
     bootstrap: payload.bootstrap || null,
     libraryTypes: [],
-    authError: payload.errors?.auth || "",
+    authError: payload.errors?.auth || (!chrome.ok && ![401, 403].includes(chrome.status) ? "Session verification is temporarily unavailable." : ""),
+    authFailure: payload.authFailure || (!chrome.ok ? {status: chrome.status || 503, code: "SESSION_UNAVAILABLE", retryable: ![401, 403].includes(chrome.status)} : null),
     bootstrapError: payload.errors?.bootstrap || "",
     loginUrl: user ? "" : buildMoonLoginHref(normalizedReturnTo)
   };

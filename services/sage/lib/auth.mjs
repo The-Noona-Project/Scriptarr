@@ -1,7 +1,8 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/auth.mjs.
  */
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
+import {transportFailureCode} from "@scriptarr/logging";
 import {
   canAccessAdmin,
   deriveLegacyPermissions,
@@ -37,8 +38,13 @@ const isTimeoutLikeError = (error) => {
 };
 
 const sendAuthUnavailable = (res, error) => {
+  const requestId = res.locals?.requestId || randomUUID();
+  res.app?.locals?.logger?.warn?.("Session verification unavailable.", {requestId, causeCode: transportFailureCode(error)});
+  res.setHeader("Retry-After", "1");
+  res.setHeader("X-Request-Id", requestId);
   res.status(isTimeoutLikeError(error) ? 504 : 503).json({
-    error: "Session verification is temporarily unavailable."
+    error: "Session verification is temporarily unavailable.",
+    code: "SESSION_UNAVAILABLE", retryable: true, requestId
   });
 };
 
@@ -227,7 +233,7 @@ export const requireSession = (vaultClient) => async (req, res, next) => {
   }
   let user = null;
   try {
-    user = await vaultClient.getSessionUser(token);
+    user = await vaultClient.getSessionUser(token, {requestId: res.locals?.requestId});
   } catch (error) {
     sendAuthUnavailable(res, error);
     return;

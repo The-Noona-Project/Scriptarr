@@ -44,7 +44,7 @@ export const ReaderLoadMore = ({loadMore, label = "Load next", ready = true, res
 
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!ready || !node || typeof IntersectionObserver === "undefined") {
+    if (!ready || error || !node || typeof IntersectionObserver === "undefined") {
       return undefined;
     }
     const observer = new IntersectionObserver((entries) => {
@@ -55,7 +55,7 @@ export const ReaderLoadMore = ({loadMore, label = "Load next", ready = true, res
     }, {rootMargin: "1200px 0px", threshold: 0.01});
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, pending, ready]);
+  }, [hasMore, pending, ready, error]);
 
   if (!ready || !hasMore) {
     return null;
