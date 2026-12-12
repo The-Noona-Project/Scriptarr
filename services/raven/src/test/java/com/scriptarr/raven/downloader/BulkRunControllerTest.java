@@ -19,6 +19,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** HTTP contract coverage for additive approval bodies and conflict responses. */
 class BulkRunControllerTest {
+    /** Explicit source holds travel with the same captured decision identity. */
+    @Test void continueForwardsHeldSourceOptions() throws Exception {
+        BulkRunService service = mock(BulkRunService.class);
+        when(service.resumeRun("run", "window", "owner:hold", List.of("failed"), "Missing chapter"))
+            .thenReturn(Map.of("status", "running"));
+        mvc(service).perform(post("/v1/downloads/bulk-runs/run/continue").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"approvalId\":\"window\",\"requestId\":\"owner:hold\",\"deferTaskIds\":[\"failed\"],\"deferReason\":\"Missing chapter\"}"))
+            .andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("running"));
+        verify(service).resumeRun("run", "window", "owner:hold", List.of("failed"), "Missing chapter");
+    }
     /** Captured approval and request identities reach the durable decision method unchanged. */
     @Test
     void continueForwardsTheCapturedDecisionBody() throws Exception {

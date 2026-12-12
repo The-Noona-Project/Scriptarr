@@ -29,6 +29,7 @@ final class TitleTaskScheduler {
     private final ExecutorService workers = Executors.newCachedThreadPool();
     private int limit;
     private int active;
+    private int perTypeLimit = 1;
     private boolean stopped;
 
     /** @param limit global active-title bound */
@@ -53,6 +54,9 @@ final class TitleTaskScheduler {
     /** @param limit new global bound; active work drains on reductions */
     synchronized void resize(int limit) { this.limit = limit; dispatch(); }
 
+    /** Apply the bulk type cap live; reductions drain existing titles. @param value normalized type cap */
+    synchronized void resizePerType(int value) { perTypeLimit = Math.max(1, Math.min(2, value)); dispatch(); }
+
     /** @param task queued execution @return whether it was removed before dispatch */
     synchronized boolean remove(Task task) { return pending.remove(task); }
 
@@ -71,7 +75,7 @@ final class TitleTaskScheduler {
             for (Task task : pending) {
                 Admission admission = admissions.get(task.runId());
                 if (!task.runId().isBlank() && (admission == null || !admission.batches().contains(task.batchId()))) continue;
-                if (admission != null && admission.onePerType() && activeTypes.getOrDefault(task.type(), 0) > 0) continue;
+                if (admission != null && admission.onePerType() && activeTypes.getOrDefault(task.type(), 0) >= perTypeLimit) continue;
                 next = task;
                 break;
             }

@@ -41,10 +41,11 @@ class DownloaderServiceRuntimeSettingsTest {
         FakeRavenBrokerClient brokerClient = new FakeRavenBrokerClient();
         DownloaderService service = createService(brokerClient);
         try {
-            brokerClient.setSetting("raven.download.runtime", Map.of("activeTitleDownloads", 4));
+            brokerClient.setSetting("raven.download.runtime", Map.of("activeTitleDownloads", 8, "activeTitleDownloadsPerType", 2));
             Map<String, Object> expanded = service.reloadDownloadRuntimeSettings();
-            assertEquals(4, expanded.get("activeTitleDownloads"));
-            assertEquals(4, service.stats().get("activeSlots"));
+            assertEquals(8, expanded.get("activeTitleDownloads"));
+            assertEquals(2, expanded.get("activeTitleDownloadsPerType"));
+            assertEquals(8, service.stats().get("activeSlots"));
 
             brokerClient.setSetting("raven.download.runtime", Map.of("activeTitleDownloads", 1));
             Map<String, Object> reduced = service.reloadDownloadRuntimeSettings();

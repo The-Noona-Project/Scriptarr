@@ -1326,3 +1326,12 @@ whole first readable page, leaving the original reader output unchanged. Each ca
 Owned bulk checkpoints commit their download task and job projections in one transaction. Retry the same
 checkpoint after uncertain HTTP outcomes; sequence, frozen selection, attempt and cancellation checks prevent
 stale writes. Persistent infrastructure failures and genuine source gaps remain diagnosed recovery conditions.
+
+
+### Bulk concurrency and held source failures
+
+Admin download settings own the shared active-title limit (1–8, default 2) and `activeTitleDownloadsPerType` (1–2, default 1 for compatibility). A setting of 8 total and 2 per type permits eight titles across four types, but only two when a single type remains. Changes apply live and reductions drain active work; encoder slots, page concurrency, VPN rules and download files remain unchanged.
+
+The owner-only **Continue other titles** queue action captures the current approval and persists the exact failed execution plus a reason before dispatch. The admin endpoint is `POST /api/moon-v3/admin/downloads/bulk-runs/:runId/continue`, with `approvalId`, stable `requestId`, `deferTaskIds`, and `deferReason`. GET on the run path is observational. Only owned terminal source failures may be held; missing identities and infrastructure faults cannot be bypassed. Changed options or stale approvals return 409. Lost responses replay the same request and token.
+
+Holds survive restart and never count as successful or policy-skipped work. Once other approved titles finish, the run pauses with the held titles still failed; later letters cannot overtake them. An explicit Continue when only held work remains retries those titles under the existing approval allowance. Discord command syntax stays unchanged. No content cleanup, source replacement or re-download is part of deferral.

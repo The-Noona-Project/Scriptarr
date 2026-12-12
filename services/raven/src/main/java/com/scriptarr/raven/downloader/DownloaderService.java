@@ -117,6 +117,7 @@ public class DownloaderService {
     private final Map<String, Object> checkpointLocks = new ConcurrentHashMap<>();
     private final Map<String, Long> checkpointSequences = new ConcurrentHashMap<>();
     private volatile int configuredActiveTitleDownloads = RavenDownloadRuntimeSettings.DEFAULT_ACTIVE_TITLE_DOWNLOADS;
+    private volatile int configuredActiveTitleDownloadsPerType = 1;
     private TitleTaskScheduler queueWorker = createQueueWorker(configuredActiveTitleDownloads);
     private java.util.concurrent.ExecutorService pageDownloadWorker = createPageDownloadWorker();
     private final ScheduledExecutorService persistedTaskRestoreWorker =
@@ -241,11 +242,13 @@ public class DownloaderService {
             }
 
             List<Map<String, Object>> restoredTasks = new ArrayList<>();
+            Map<String, String> durableStatuses = new LinkedHashMap<>();
             Map<String, Map<String, Object>> activeByKey = new LinkedHashMap<>();
 
             payload.forEach((node) -> {
                 Map<String, Object> task = new ConcurrentHashMap<>();
                 task.put("taskId", node.path("taskId").asText(""));
+                durableStatuses.put(node.path("taskId").asText(""), node.path("status").asText("queued"));
                 task.put("jobId", node.path("jobId").asText(node.path("taskId").asText("")));
                 task.put("titleId", node.path("titleId").asText(""));
                 task.put("titleName", node.path("titleName").asText(""));
@@ -335,6 +338,12 @@ public class DownloaderService {
             for (Map<String, Object> task : restoredTasks) {
                 String taskId = String.valueOf(task.get("taskId"));
                 if (queuedTasks.containsKey(taskId) || runningTaskThreads.containsKey(taskId)) continue;
+                // Terminal history is already durable. Rewriting it can violate a cancelled parent's fence
+                // and must never hold the global restore barrier behind unrelated historical jobs.
+                if (isTerminalStatus(String.valueOf(task.get("status")))
+                    && !normalizeString(task.get("bulkRunId")).isBlank()
+                    && normalizeString(task.get("persistenceError")).isBlank()
+                    && task.get("status").equals(durableStatuses.get(taskId))) { tasks.put(taskId, task); continue; }
                 if (isIngestTask(task)) {
                     if ("queued".equals(task.get("status")) || "running".equals(task.get("status"))) {
                         task.put("status", "failed");
@@ -896,9 +905,12 @@ public class DownloaderService {
         RavenDownloadRuntimeSettings settings = settingsService == null
             ? RavenDownloadRuntimeSettings.defaults()
             : settingsService.getDownloadRuntimeSettings();
+        configuredActiveTitleDownloadsPerType = settings.activeTitleDownloadsPerType();
         resizeQueueWorker(settings.activeTitleDownloads());
+        queueWorker.resizePerType(configuredActiveTitleDownloadsPerType);
         Map<String, Object> runtime = new LinkedHashMap<>();
         runtime.put("activeTitleDownloads", configuredActiveTitleDownloads);
+        runtime.put("activeTitleDownloadsPerType", settings.activeTitleDownloadsPerType());
         runtime.put("minActiveTitleDownloads", RavenDownloadRuntimeSettings.MIN_ACTIVE_TITLE_DOWNLOADS);
         runtime.put("maxActiveTitleDownloads", RavenDownloadRuntimeSettings.MAX_ACTIVE_TITLE_DOWNLOADS);
         runtime.put("pageDownloadsPerTitle", PAGE_DOWNLOAD_WORKER_COUNT);
@@ -2006,7 +2018,7 @@ public class DownloaderService {
             if (!normalizeString(task.get("bulkRunId")).isBlank() || task.containsKey("chapterRepair")
                 || ChapterSelection.explicit(normalizeMap(task.get("selectedDownload")))) {
                 task.put("persistenceError", "Could not persist the owned download state.");
-                throw new IllegalStateException("Could not persist an owned download task.", error);
+                throw new IllegalStateException("Could not persist owned task " + taskId + ": " + normalizeString(error.getMessage(), "checkpoint unavailable"), error);
             }
             logger.warn("DOWNLOAD", "Failed to persist a Raven task snapshot.", error.getMessage());
         }
@@ -2701,7 +2713,9 @@ public class DownloaderService {
 
     private TitleTaskScheduler createQueueWorker(int activeTitleDownloads) {
         int safeActiveTitleDownloads = RavenDownloadRuntimeSettings.normalizeActiveTitleDownloads(activeTitleDownloads);
-        return new TitleTaskScheduler(safeActiveTitleDownloads);
+        TitleTaskScheduler scheduler = new TitleTaskScheduler(safeActiveTitleDownloads);
+        scheduler.resizePerType(configuredActiveTitleDownloadsPerType);
+        return scheduler;
     }
 
     private void resizeQueueWorker(int requestedActiveTitleDownloads) {

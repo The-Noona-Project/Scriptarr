@@ -163,5 +163,9 @@ prompt, reset a handled decision or send another notification.
 
 Automatic downloadall network waits and recovery events use the existing durable message/nonce/ack phases with `requiresApproval: false`. Do not register prompts, expose Continue copy, or add decision reactions for those notices. Cancellation remains available through the existing slash command.
 
+Owner-approved source-failure holds have separate stable continuation notification IDs. Report held failures within the
+failed total, never as completions or policy skips. Healthy work may continue while a held failure remains unresolved;
+the final summary remains paused and needs recovery.
+
 
 See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, moderation and delivery invariants.

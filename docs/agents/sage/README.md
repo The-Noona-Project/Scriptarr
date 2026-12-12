@@ -373,3 +373,7 @@ Session verification has one retry for transport/502/503/504 failures within a f
 GET `/api/internal/jobs/:jobId/tasks/:taskId` resolves an exact job/task pair. Task lists accept optional taskKey alongside status. Checkpoint event comparison must use getJobTask rather than downloading every discovery plan. Unfiltered task arrays remain compatible.
 
 Raven download-task PUT/DELETE comparisons pass exact `taskId` to Vault's download-task list. Never hydrate the complete download history for a single checkpoint; unfiltered restoration remains unchanged.
+
+Owner-only bulk continuation uses the shared downloadall decision broker. Persist canonical held-task IDs, reason,
+actor and captured approval with the stable request ID before forwarding. Unknown responses retry that same decision;
+changed options or stale approvals conflict. Held failures remain failures and use durable notification tombstones.

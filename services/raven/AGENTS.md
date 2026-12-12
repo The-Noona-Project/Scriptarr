@@ -110,3 +110,5 @@ Raven is Scriptarr's Java download, library, metadata, and VPN-aware download en
 - VPN behavior lives under `vpn` and should fail closed whenever VPN is enabled but tunnel setup or verification is
   unsafe.
 - Prove Raven changes with `npm run test:raven`; add focused Java tests near the changed package.
+
+- Owner-approved source-failure holds may let other approved same-letter titles continue. Preserve failed records, exact execution fences and files; never treat holds as completion or policy skips. Pause after healthy work drains and do not advance later letters. Infrastructure failures cannot be deferred.

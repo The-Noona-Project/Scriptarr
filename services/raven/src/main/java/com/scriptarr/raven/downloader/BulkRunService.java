@@ -159,7 +159,7 @@ public class BulkRunService {
         runPayload.put("autoAdvance", autoAdvance);
         runPayload.put("batchCount", groups.size() * types.size());
         runPayload.put("batchesPerApproval", batchesPerApproval);
-        if ("all".equalsIgnoreCase(typeFilter)) runPayload.put("schedulingPolicy", "one-per-type-v1");
+        if ("all".equalsIgnoreCase(typeFilter)) runPayload.put("schedulingPolicy", "per-type-v2");
         if (titleLimit > 0) runPayload.put("titleLimit", titleLimit);
         runPayload.put("requestId", requestId);
         runPayload.put("fingerprint", fingerprint);
@@ -238,6 +238,21 @@ public class BulkRunService {
      */
     public synchronized Map<String, Object> resumeRun(String runId, String expectedApprovalId, String requestId) {
         return decide(runId, "continue", expectedApprovalId, requestId, !stringValue(expectedApprovalId).isBlank());
+    }
+
+    /** Continue healthy owned work while retaining explicitly held failed source titles.
+     * @param runId parent @param approval current token @param requestId stable decision
+     * @param taskIds requested holds @param reason owner explanation @return replay-safe receipt */
+    public synchronized Map<String,Object> resumeRun(String runId, String approval, String requestId, Object taskIds, String reason) {
+        Map<String,Object> options = BulkTaskDeferrals.options(taskIds, reason);
+        if (!options.isEmpty() && (stringValue(approval).isBlank() || stringValue(requestId).isBlank())) throw new IllegalArgumentException("Deferral requires approvalId and requestId.");
+        return decide(runId, "continue", approval, requestId, !stringValue(approval).isBlank(), options);
+    }
+
+    private List<Map<String,Object>> ownedSnapshots(String runId) {
+        List<Map<String,Object>> rows = new ArrayList<>();
+        for (Map<String,Object> batch : loadBatchTasks(runId)) rows.addAll(gateway.ownedTasks(runId, stringValue(batch.get("taskId"))));
+        return rows;
     }
 
     /**
@@ -523,6 +538,11 @@ public class BulkRunService {
 
     private Map<String, Object> decide(String runId, String action, String expectedApprovalId,
                                       String decisionRequestId, boolean tokened) {
+        return decide(runId, action, expectedApprovalId, decisionRequestId, tokened, Map.of());
+    }
+
+    private Map<String,Object> decide(String runId, String action, String expectedApprovalId, String decisionRequestId,
+                                      boolean tokened, Map<String,Object> options) {
         String normalizedRunId = normalizeRunId(runId);
         Map<String, Object> job = requireRun(normalizedRunId);
         repairMetadataRecheck(job);
@@ -534,7 +554,8 @@ public class BulkRunService {
             Map<String, Object> receipt = normalizeMap(entry.getValue());
             if ((!expected.isBlank() && expected.equals(entry.getKey()))
                 || (!requestId.isBlank() && requestId.equals(stringValue(receipt.get("requestId"))))) {
-                if (!action.equals(stringValue(receipt.get("action")))
+                if (!BulkOwnedTaskObservation.sameValue(normalizeMap(receipt.get("options")), options)
+                    || !action.equals(stringValue(receipt.get("action")))
                     || (!expected.isBlank() && !expected.equals(entry.getKey()))) {
                     throw new BulkRunConflictException("This decision was already accepted for a different action or approval window.");
                 }
@@ -559,6 +580,14 @@ public class BulkRunService {
             tryScheduleRunWorker(normalizedRunId);
             return status(normalizedRunId);
         }
+        if ("continue".equals(action)) {
+            Map<String,Object> holds = new LinkedHashMap<>(normalizeMap(payload.get("deferredTasks")));
+            if (!options.isEmpty()) holds.putAll(BulkTaskDeferrals.capture(normalizedRunId, options, ownedSnapshots(normalizedRunId),
+                stringValue(job.get("requestedBy")), currentToken, now()));
+            else if (!holds.isEmpty() && BulkTaskDeferrals.onlyHeldRemain(holds, ownedSnapshots(normalizedRunId))) holds.clear();
+            payload.put("deferredTasks", holds);
+            payload.put("continuationEvent", Map.of("id", requestId.isBlank() ? newApprovalId() : requestId, "at", now()));
+        }
         payload.remove("networkRecovery");
         payload.remove("networkEvent");
         payload.put("approvalId", newApprovalId());
@@ -579,7 +608,7 @@ public class BulkRunService {
         job.put("updatedAt", now());
         job.put("payload", payload);
         Map<String, Object> accepted = decisionReceipt(job, action, requestId, currentToken);
-        receipts.put(currentToken, Map.of("action", action, "requestId", requestId, "response", accepted));
+        receipts.put(currentToken, Map.of("action", action, "requestId", requestId, "options", options, "response", accepted));
         payload.put("decisionReceipts", receipts);
         putJob(normalizedRunId, job);
         if ("continue".equals(action)) {
@@ -673,7 +702,7 @@ public class BulkRunService {
                 .count();
             // A batch checkpoint can survive a crash before the separate parent counter write.
             int processedBatches = Math.max(toInt(payload.get("approvalBatchCount"), 0), completedInGeneration);
-            boolean parallel = "one-per-type-v1".equals(payload.get("schedulingPolicy"));
+            boolean parallel = Set.of("one-per-type-v1", "per-type-v2").contains(stringValue(payload.get("schedulingPolicy")));
             while (processedBatches < batchesPerApproval || booleanValue(payload.get("autoAdvance"))) {
                 int remaining = booleanValue(payload.get("autoAdvance")) ? 4 : batchesPerApproval - processedBatches;
                 List<Map<String, Object>> window = BulkBatchWindow.select(loadBatchTasks(runId), remaining, parallel,
@@ -708,20 +737,30 @@ public class BulkRunService {
                     .map(batch -> stringValue(batch.get("taskId"))).collect(java.util.stream.Collectors.toSet()));
                 List<Map<String, Object>> queued = new ArrayList<>();
                 Set<String> completed = new LinkedHashSet<>();
+                Set<String> heldBatches = new LinkedHashSet<>();
                 for (Map<String, Object> batch : restoredWindow) {
                     Map<String, Object> prepared = prepareBatch(runId, batch);
                     queued.add(prepared);
                     // Reattach accepted retries now; discovery of another type may take a long time.
                     if (pollBatchTasks(runId, prepared)) completed.add(stringValue(prepared.get("taskId")));
+                    else if (heldBatchDrained(prepared)) heldBatches.add(stringValue(prepared.get("taskId")));
                 }
-                while (completed.size() < queued.size()) {
+                while (completed.size() + heldBatches.size() < queued.size()) {
                     for (Map<String, Object> batch : queued) {
                         String batchId = stringValue(batch.get("taskId"));
-                        if (!completed.contains(batchId) && pollBatchTasks(runId, batch)) completed.add(batchId);
+                        if (!completed.contains(batchId) && !heldBatches.contains(batchId)) {
+                            if (pollBatchTasks(runId, batch)) completed.add(batchId);
+                            else if (heldBatchDrained(batch)) heldBatches.add(batchId);
+                        }
                     }
-                    if (completed.size() < queued.size()) sleepBeforeNextPoll();
+                    if (completed.size() + heldBatches.size() < queued.size()) sleepBeforeNextPoll();
                 }
                 downloaderService.closeBulkWindow(runId);
+                if (!heldBatches.isEmpty()) {
+                    checkpointApprovalBudget(runId, generation, processedBatches + completed.size());
+                    updateRunStatus(requireRun(runId), STATUS_PAUSED, "Healthy queued titles finished. Held source failures still need recovery.", buildRunSummary(loadBatchTasks(runId)));
+                    return;
+                }
                 processedBatches += window.size();
                 checkpointApprovalBudget(runId, generation, processedBatches);
             }
@@ -887,7 +926,7 @@ public class BulkRunService {
         }
         Map<String, Object> payload = new LinkedHashMap<>(normalizeMap(job.get("payload")));
         if ("all".equalsIgnoreCase(stringValue(payload.get("type")))) {
-            payload.put("schedulingPolicy", "one-per-type-v1");
+            payload.put("schedulingPolicy", "per-type-v2");
             job.put("payload", payload);
             putJob(runId, job);
         }
@@ -1017,6 +1056,8 @@ public class BulkRunService {
             Map<String, Object> terminals = new LinkedHashMap<>(normalizeMap(result.get("terminalOutcomes")));
             Set<String> completed = new LinkedHashSet<>(stringList(result.get("completedTaskIds")));
             Set<String> failed = new LinkedHashSet<>();
+            Set<String> held = new LinkedHashSet<>();
+            Map<String,Object> holds = normalizeMap(normalizeMap(requireRun(runId).get("payload")).get("deferredTasks"));
             Set<String> missing = new LinkedHashSet<>();
             Set<String> stale = new LinkedHashSet<>(stringList(result.get("staleTaskIds")));
             Map<String, Map<String, Object>> snapshots = new LinkedHashMap<>();
@@ -1100,6 +1141,7 @@ public class BulkRunService {
                     pending = true;
                     continue;
                 }
+                if (STATUS_FAILED.equals(status) && BulkTaskDeferrals.held(holds, task)) { failed.add(taskId); held.add(taskId); continue; }
                 if (STATUS_FAILED.equals(status)) {
                     int used = toInt(approvalAttempts.get(taskId), 0);
                     boolean explicitlyCancelled = stringValue(task.get("message")).toLowerCase(Locale.ROOT).startsWith("cancelled")
@@ -1135,6 +1177,8 @@ public class BulkRunService {
             result.put("observedStatuses", observed);
             result.put("completedTaskIds", List.copyOf(completed));
             result.put("failedTaskIds", List.copyOf(failed));
+            result.put("deferredTitleTaskCount", held.size());
+            result.put("deferredTaskIds", List.copyOf(held));
             result.put("missingTaskIds", List.copyOf(missing));
             result.put("removedTaskIds", List.of());
             result.put("staleTaskIds", List.copyOf(stale));
@@ -1142,7 +1186,7 @@ public class BulkRunService {
             result.put("terminalCounts", Map.of("completed", completed.size(), "failed", failed.size(), "missing", missing.size(),
                 "removed", 0, "stale", stale.size()));
             current.put("result", result);
-            if (!failed.isEmpty() || !missing.isEmpty() || hasUnresolvedDiscovery(result)) {
+            if (!held.containsAll(failed) || !missing.isEmpty() || hasUnresolvedDiscovery(result)) {
                 Set<String> unresolved = new LinkedHashSet<>(failed);
                 unresolved.addAll(missing);
                 pauseBatch(runId, current, "Some owned title work needs recovery. Continue retries only unresolved work.", List.copyOf(unresolved));
@@ -1160,12 +1204,20 @@ public class BulkRunService {
                 putBatchTask(runId, withBatchStatus(current, STATUS_COMPLETED, "Batch completed.", 100));
                 return true;
             }
+            if (!pending && !held.isEmpty()) {
+                current = withBatchStatus(current, STATUS_PAUSED, "Healthy titles finished; held source failures still need recovery.", 98);
+                putBatchTask(runId, current); batch.clear(); batch.putAll(current); return false;
+            }
             int percent = taskIds.isEmpty() ? 25 : Math.min(98, 25 + (int) Math.floor(completed.size() * 70.0 / taskIds.size()));
             current = withBatchStatus(current, STATUS_RUNNING, "Waiting for owned title tasks.", percent);
             putBatchTask(runId, current);
             batch.clear();
             batch.putAll(current);
             return false;
+    }
+
+    private boolean heldBatchDrained(Map<String,Object> batch) {
+        return STATUS_PAUSED.equals(batch.get("status")) && toInt(normalizeMap(batch.get("result")).get("deferredTitleTaskCount"), 0) > 0;
     }
 
     private boolean hasUnresolvedDiscovery(Map<String, Object> result) {
@@ -1342,119 +1394,8 @@ public class BulkRunService {
         return result;
     }
 
-    private Map<String, Object> emptyRunSummary(int totalBatches) {
-        Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("totalBatches", totalBatches);
-        summary.put("completedBatches", 0);
-        summary.put("remainingBatches", totalBatches);
-        summary.put("runningBatches", 0);
-        summary.put("pausedBatches", 0);
-        summary.put("queuedBatches", 0);
-        summary.put("failedBatches", 0);
-        summary.put("cancelledBatches", 0);
-        summary.put("pagesScanned", 0);
-        summary.put("matchedCount", 0);
-        summary.put("queuedCount", 0);
-        summary.put("selectedCount", 0);
-        summary.put("deferredByLimitCount", 0);
-        summary.put("skippedActiveCount", 0);
-        summary.put("skippedAdultContentCount", 0);
-        summary.put("skippedNoMetadataCount", 0);
-        summary.put("skippedAmbiguousMetadataCount", 0);
-        summary.put("skippedCompletedCount", 0);
-        summary.put("skippedCurrentCount", 0);
-        summary.put("appendedCount", 0);
-        summary.put("invalidSourceCount", 0);
-        summary.put("failedCount", 0);
-        summary.put("completedTitleTaskCount", 0);
-        summary.put("failedTitleTaskCount", 0);
-        summary.put("removedFailedTaskCount", 0);
-        summary.put("staleTitleTaskCount", 0);
-        summary.put("runningTitleTaskCount", 0);
-        summary.put("queuedTitleTaskCount", 0);
-        summary.put("missingTitleTaskCount", 0);
-        summary.put("skippedUnavailableCount", 0);
-        summary.put("recoveryActions", List.of());
-        summary.put("completionProblems", List.of());
-        summary.put("lastCompletedBatch", Map.of());
-        summary.put("nextBatch", Map.of());
-        summary.put("queuedTaskIds", List.of());
-        return summary;
-    }
-
-    private Map<String, Object> buildRunSummary(List<Map<String, Object>> batches) {
-        Map<String, Object> summary = emptyRunSummary(batches.size());
-        List<String> queuedTaskIds = new ArrayList<>();
-        List<Map<String, Object>> recoveryActions = new ArrayList<>();
-        List<Map<String, Object>> completionProblems = new ArrayList<>();
-        Map<String, Object> lastCompletedBatch = Map.of();
-        Map<String, Object> nextBatch = Map.of();
-        for (Map<String, Object> batch : batches) {
-            String status = stringValue(batch.get("status")).toLowerCase(Locale.ROOT);
-            increment(summary, status + "Batches", 1);
-            if (STATUS_COMPLETED.equals(status)) {
-                lastCompletedBatch = compactBatchWindow(batch);
-            } else if (nextBatch.isEmpty() && !isBatchTerminal(status)) {
-                nextBatch = compactBatchWindow(batch);
-            }
-            Map<String, Object> result = normalizeMap(batch.get("result"));
-            Object rawProblems = result.get("completionProblems");
-            if (rawProblems instanceof List<?> problems) for (Object value : problems) {
-                if (completionProblems.size() < 50) completionProblems.add(normalizeMap(value));
-            }
-            increment(summary, "pagesScanned", toInt(result.get("pagesScanned"), 0));
-            increment(summary, "matchedCount", toInt(result.get("matchedCount"), 0));
-            increment(summary, "queuedCount", toInt(result.get("queuedCount"), 0));
-            increment(summary, "selectedCount", toInt(result.get("selectedCount"), 0));
-            increment(summary, "deferredByLimitCount", toInt(result.get("deferredByLimitCount"), 0));
-            increment(summary, "skippedActiveCount", toInt(result.get("skippedActiveCount"), 0));
-            increment(summary, "skippedAdultContentCount", toInt(result.get("skippedAdultContentCount"), 0));
-            increment(summary, "skippedNoMetadataCount", toInt(result.get("skippedNoMetadataCount"), 0));
-            increment(summary, "skippedAmbiguousMetadataCount", toInt(result.get("skippedAmbiguousMetadataCount"), 0));
-            increment(summary, "skippedCompletedCount", toInt(result.get("skippedCompletedCount"), 0));
-            increment(summary, "skippedCurrentCount", toInt(result.get("skippedCurrentCount"), 0));
-            increment(summary, "appendedCount", toInt(result.get("appendedCount"), 0));
-            increment(summary, "invalidSourceCount", toInt(result.get("invalidSourceCount"), 0));
-            increment(summary, "failedCount", toInt(result.get("failedCount"), 0));
-            increment(summary, "completedTitleTaskCount", stringList(result.get("completedTaskIds")).size());
-            increment(summary, "failedTitleTaskCount", stringList(result.get("failedTaskIds")).size());
-            increment(summary, "removedFailedTaskCount", stringList(result.get("removedTaskIds")).size());
-            increment(summary, "staleTitleTaskCount", stringList(result.get("staleTaskIds")).size());
-            increment(summary, "runningTitleTaskCount", toInt(result.get("runningTitleTaskCount"), 0));
-            increment(summary, "queuedTitleTaskCount", toInt(result.get("queuedTitleTaskCount"), 0));
-            increment(summary, "missingTitleTaskCount", stringList(result.get("missingTaskIds")).size());
-            increment(summary, "skippedUnavailableCount", toInt(result.get("skippedUnavailableCount"), 0));
-            Map<String, Object> recoveryAction = normalizeMap(result.get("recoveryAction"));
-            if (!recoveryAction.isEmpty()) {
-                recoveryActions.add(recoveryAction);
-            }
-            queuedTaskIds.addAll(stringList(result.get("taskIds")));
-        }
-        int completedBatches = toInt(summary.get("completedBatches"), 0);
-        summary.put("remainingBatches", Math.max(0, batches.size() - completedBatches));
-        summary.put("lastCompletedBatch", lastCompletedBatch);
-        summary.put("nextBatch", nextBatch);
-        summary.put("queuedTaskIds", List.copyOf(queuedTaskIds));
-        summary.put("recoveryActions", List.copyOf(recoveryActions));
-        summary.put("completionProblems", List.copyOf(completionProblems));
-        return summary;
-    }
-
-    private Map<String, Object> compactBatchWindow(Map<String, Object> batch) {
-        Map<String, Object> filters = normalizeMap(batch.get("payload"));
-        return Map.of(
-            "batchId", stringValue(batch.get("taskId")),
-            "label", stringValue(batch.get("label")),
-            "status", stringValue(batch.get("status")),
-            "type", stringValue(filters.get("type")),
-            "titlegroup", stringValue(filters.get("titleGroup")),
-            "sortOrder", toInt(batch.get("sortOrder"), 0)
-        );
-    }
-
-    private void increment(Map<String, Object> values, String key, int amount) {
-        values.put(key, toInt(values.get(key), 0) + amount);
-    }
+    private Map<String, Object> emptyRunSummary(int count) { return BulkRunSummary.emptyRunSummary(count); }
+    private Map<String, Object> buildRunSummary(List<Map<String,Object>> batches) { return BulkRunSummary.buildRunSummary(batches); }
 
     private synchronized void updateRunStatus(Map<String, Object> job, String status, String message, Map<String, Object> summary) {
         if (!STATUS_RUNNING.equals(status)) downloaderService.closeBulkWindow(stringValue(job.get("jobId")));

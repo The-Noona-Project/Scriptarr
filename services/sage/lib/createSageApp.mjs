@@ -33,6 +33,7 @@ import {readerSourcePrivacy} from "./readerSourcePrivacy.mjs";
 import {createLiveEventHub} from "./liveEventHub.mjs";
 import {registerSageLiveWebSocketServer} from "./registerLiveWebSocketServer.mjs";
 import {createServiceAuth} from "./serviceAuth.mjs";
+import {createDownloadAllBroker} from "./downloadAllBroker.mjs";
 import {registerInternalBrokerRoutes} from "./registerInternalBrokerRoutes.mjs";
 import {buildIntakeSelection, evaluateSelectionAgainstGuardState} from "./requestSelectionGuards.mjs";
 import {buildRequestWorkConflictPayload, isRequestWorkConflictError} from "./requestConflict.mjs";
@@ -1868,7 +1869,9 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
     res.status(result.status).json(result.payload);
   });
 
+  const downloadAllBroker = createDownloadAllBroker({config, vaultClient, serviceJson});
   registerInternalBrokerRoutes(app, {
+    downloadAllBroker,
     config,
     vaultClient,
     requireService,
@@ -1886,6 +1889,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   });
 
   registerMoonV3Routes(app, {
+    downloadAllBroker,
     config,
     logger,
     vaultClient,
