@@ -31,7 +31,8 @@ const notificationFromJob = (job, tasks, publicBaseUrl) => {
   const plans = tasks.filter((task) => task.payload?.kind === "bulk-title-plan");
   tasks = tasks.filter((task) => task.taskKey === "bulk-batch");
   const status = text(job.status).toLowerCase();
-  if ((! ["paused", "completed", "failed", "cancelled"].includes(status) && !(status === "running" && job.payload?.networkEvent?.kind === "resumed")) || !text(job.requestedBy)) return null;
+  const heldContinuation = status === "running" && Object.keys(job.payload?.deferredTasks||{}).length > 0 && job.payload?.continuationEvent?.id;
+  if ((! ["paused", "completed", "failed", "cancelled"].includes(status) && !(status === "running" && job.payload?.networkEvent?.kind === "resumed") && !heldContinuation) || !text(job.requestedBy)) return null;
   const completed = tasks.filter((task) => task.status === "completed").sort((a, b) => Number(b.sortOrder || 0) - Number(a.sortOrder || 0));
   const interrupted = status === "paused" && tasks.find((task) => ["paused", "running"].includes(task.status));
   const batch = interrupted || completed[0] || tasks.find((task) => !["completed", "failed", "cancelled"].includes(task.status)) || {};
@@ -44,7 +45,7 @@ const notificationFromJob = (job, tasks, publicBaseUrl) => {
   const batchId = text(batch.taskId) || status;
   const networkWaiting = status === "paused" && Boolean(runPayload.networkRecovery?.token);
   const requiresApproval = status === "paused" && !networkWaiting;
-  const id = status === "running" ? `downloadall:${job.jobId}:${runPayload.networkEvent.id}:network-resumed` : `downloadall:${job.jobId}:${status === "paused" && approvalId ? approvalId : batchId}:${status}`;
+  const id = heldContinuation ? `downloadall:${job.jobId}:${runPayload.continuationEvent.id}:held-continue` : status === "running" ? `downloadall:${job.jobId}:${runPayload.networkEvent.id}:network-resumed` : `downloadall:${job.jobId}:${status === "paused" && approvalId ? approvalId : batchId}:${status}`;
   const batchesPerApproval = Number(filters.batchesPerApproval) || 1;
   const currentBatchLabel = text(batch.label) || [batch.payload?.titlePrefix, batch.payload?.type].filter(Boolean).join(" ");
   const counts = {completedBatches: completed.length, remainingBatches: Math.max(0, tasks.length - completed.length)};
@@ -59,6 +60,7 @@ const notificationFromJob = (job, tasks, publicBaseUrl) => {
     ...plans.filter((task) => task.result?.category === "unresolved").map((task) => task.taskId),
     ...tasks.flatMap((task) => array(task.result?.unresolvedPlanIds)).filter((id) => !planById.has(id) || planById.get(id).result?.category === "unresolved")
   ]);
+  counts.deferredTitleTaskCount = Number(result.deferredTitleTaskCount ?? Object.keys(runPayload.deferredTasks||{}).length) || 0;
   counts.exhaustedTitleTaskCount = counts.failedTitleTaskCount;
   counts.failedTitleTaskCount = Math.max(counts.failedTitleTaskCount, failedIds.size);
   counts.unresolvedPlanCount = unresolvedIds.size || (!plans.length ? Number(result.failedCount) || 0 : 0);
@@ -77,6 +79,7 @@ const notificationFromJob = (job, tasks, publicBaseUrl) => {
     summaryRevision: Number(runPayload.summaryRevision) || 0, summaryUpdatedAt: text(runPayload.summaryUpdatedAt),
     linkUrl: publicBaseUrl ? `${publicBaseUrl.replace(/\/+$/, "")}/admin/activity/queue` : "",
     message: networkWaiting ? "Waiting for protected internet connectivity. Downloads will resume automatically after two stable checks. Existing files and attempt allowances are preserved."
+      : heldContinuation ? "Other approved titles are continuing. The held source failure remains failed and needs recovery; it is not counted as completed or skipped."
       : status === "running" ? "Protected connectivity recovered. Downloads resumed automatically with the same approval and attempt allowances."
       : status === "paused"
       ? pauseReason ? `Downloadall paused: ${pauseReason}.` : completed.length ? `Downloadall paused after ${completed.length} batch(es).` : "Downloadall paused before any batch completed."
@@ -130,7 +133,9 @@ export const createDownloadAllBroker = ({vaultClient, config, serviceJson, clock
     const jobs = await vaultClient.listJobs({ownerService: "scriptarr-raven", kind: "raven-bulk-downloadall"});
     const notifications = [];
     for (const job of array(jobs)) {
-      if (!["paused", "completed", "failed", "cancelled"].includes(job.status) && !(job.status === "running" && job.payload?.networkEvent?.kind === "resumed")) continue;
+      if (!["paused", "completed", "failed", "cancelled"].includes(job.status)
+        && !(job.status === "running" && (job.payload?.networkEvent?.kind === "resumed"
+          || (Object.keys(job.payload?.deferredTasks || {}).length > 0 && job.payload?.continuationEvent?.id)))) continue;
       const notification = notificationFromJob(job, array(await vaultClient.listJobTasks(job.jobId)), text(config.publicBaseUrl));
       if (notification) notifications.push(notification);
     }
@@ -261,16 +266,26 @@ export const createDownloadAllBroker = ({vaultClient, config, serviceJson, clock
       const requestId = text(body.requestId) || `portal:legacy:${randomUUID()}`;
       return serial(actionId(requestId), async () => {
         let claim = await vaultClient.getJob(actionId(requestId));
+        const ids=body.deferTaskIds;
+        if(ids !== undefined && (!Array.isArray(ids) || ids.length>100 || ids.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_-]{1,200}$/.test(id)))) throw fail(400,"Invalid deferTaskIds.");
+        const options=ids?.length ? {deferTaskIds:[...new Set(ids)].sort(),deferReason:text(body.deferReason)} : {};
+        if(options.deferTaskIds && (!options.deferReason || options.deferReason.length>500 || /[\x00-\x1f\x7f]/.test(options.deferReason))) throw fail(400,"A deferral reason of 1-500 characters is required.");
+        if(!options.deferTaskIds && text(body.deferReason)) throw fail(400,"A deferral reason requires task IDs.");
+        if(options.deferTaskIds && action!=="continue")throw fail(400,"Only continuation can defer titles.");
         const identity = {runId, action, requestedBy: text(body.requestedBy) || "scriptarr-portal", requestId};
+        if(claim && text(body.approvalId) && claim.payload.approvalId!==text(body.approvalId))throw fail(409,"This request belongs to another approval window.");
+        const optionIdentity=value=>JSON.stringify([array(value?.deferTaskIds),text(value?.deferReason)]);
+        if(claim && optionIdentity(claim.payload.options)!==optionIdentity(options))throw fail(409,"This requestId already identifies different deferral options.");
         if (claim && Object.entries(identity).some(([key, value]) => claim.payload[key] !== value)) throw fail(409, "This requestId already identifies a different downloadall action.");
         if (!claim) {
           const status = checked(await callRaven(runId, ""));
           const approvalId = text(status?.approvalId);
+          if(text(body.approvalId) && text(body.approvalId)!==approvalId)throw fail(409,"This approval window is no longer current.");
           if (!approvalId) throw fail(409, "This run has no current approval token.");
-          claim = await save(actionId(requestId), ACTION_KIND, {...identity, approvalId}, {phase: "claimed"});
+          claim = await save(actionId(requestId), ACTION_KIND, {...identity, options, approvalId}, {phase: "claimed"});
         }
         if (claim.result.response) return claim.result.response;
-        const response = await callRaven(runId, action, {requestedBy: identity.requestedBy, requestId, approvalId: claim.payload.approvalId});
+        const response = await callRaven(runId, action, {requestedBy: identity.requestedBy, requestId, approvalId: claim.payload.approvalId, ...(claim.payload.options||{})});
         if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 429)) await save(claim.jobId, ACTION_KIND, claim.payload, {phase: "handled", response}, claim);
         return response;
       });

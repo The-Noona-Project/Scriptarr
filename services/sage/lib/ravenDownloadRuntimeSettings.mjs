@@ -4,7 +4,7 @@
 
 export const RAVEN_DOWNLOAD_RUNTIME_KEY = "raven.download.runtime";
 export const MIN_ACTIVE_TITLE_DOWNLOADS = 1;
-export const MAX_ACTIVE_TITLE_DOWNLOADS = 6;
+export const MAX_ACTIVE_TITLE_DOWNLOADS = 8;
 export const DEFAULT_ACTIVE_TITLE_DOWNLOADS = 2;
 
 const normalizeString = (value, fallback = "") => {
@@ -27,6 +27,8 @@ export const normalizeRavenDownloadRuntimeSettings = (value) => {
   const activeTitleDownloads = toInteger(value?.activeTitleDownloads, DEFAULT_ACTIVE_TITLE_DOWNLOADS);
   return {
     key: RAVEN_DOWNLOAD_RUNTIME_KEY,
+    activeTitleDownloadsPerType: Math.max(1, Math.min(2, toInteger(value?.activeTitleDownloadsPerType, 1))),
+    minActiveTitleDownloadsPerType: 1, maxActiveTitleDownloadsPerType: 2,
     activeTitleDownloads: Math.max(MIN_ACTIVE_TITLE_DOWNLOADS, Math.min(MAX_ACTIVE_TITLE_DOWNLOADS, activeTitleDownloads)),
     minActiveTitleDownloads: MIN_ACTIVE_TITLE_DOWNLOADS,
     maxActiveTitleDownloads: MAX_ACTIVE_TITLE_DOWNLOADS
@@ -45,10 +47,18 @@ export const validateActiveTitleDownloads = (value) => {
     : normalizeString(value);
   const parsed = Number.parseInt(normalized, 10);
   if (!Number.isInteger(parsed) || String(parsed) !== normalized) {
-    return {ok: false, error: "activeTitleDownloads must be an integer from 1 to 6."};
+    return {ok: false, error: "activeTitleDownloads must be an integer from 1 to 8."};
   }
   if (parsed < MIN_ACTIVE_TITLE_DOWNLOADS || parsed > MAX_ACTIVE_TITLE_DOWNLOADS) {
-    return {ok: false, error: "activeTitleDownloads must be between 1 and 6."};
+    return {ok: false, error: "activeTitleDownloads must be between 1 and 8."};
   }
   return {ok: true, value: parsed};
+};
+
+/** Validate a supplied all-type bulk lane limit. @param {unknown} value Requested cap.
+ * @returns {{ok:boolean,value?:number,error?:string}} Validation result. */
+export const validateActiveTitleDownloadsPerType = value => {
+  const normalized=typeof value === "number" ? String(value) : normalizeString(value);
+  return ["1","2"].includes(normalized) ? {ok:true,value:Number(normalized)}
+    : {ok:false,error:"activeTitleDownloadsPerType must be 1 or 2."};
 };

@@ -122,7 +122,8 @@ public class RavenSettingsService {
                 return defaults;
             }
             return new RavenDownloadRuntimeSettings(
-                settingsNode.path("activeTitleDownloads").asInt(defaults.activeTitleDownloads())
+                settingsNode.path("activeTitleDownloads").asInt(defaults.activeTitleDownloads()),
+                settingsNode.path("activeTitleDownloadsPerType").asInt(defaults.activeTitleDownloadsPerType())
             ).normalized();
         } catch (Exception error) {
             logger.warn("SETTINGS", "Failed to load Raven download runtime settings.", error.getMessage());

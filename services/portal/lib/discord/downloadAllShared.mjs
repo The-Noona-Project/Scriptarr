@@ -249,6 +249,8 @@ export const formatBulkRunSummary = (result = {}) => {
     `- Batches: ${completedBatches} done / ${remainingBatches} remaining`,
     `- Title tasks completed: ${completedTitles}`,
     `- Queued titles: ${queued}`,
+    `- Active titles: ${toCount(counts.runningTitleTaskCount, 0)}`,
+    ...(toCount(counts.deferredTitleTaskCount, 0)>0?[status.toLowerCase()==="running"?"- Other approved titles are continuing; held failures remain incomplete.":"- Held failures still require recovery before this run can complete."]:[]),
     `- Append updates: ${appended}`,
     "",
     "Skipped",
@@ -264,6 +266,7 @@ export const formatBulkRunSummary = (result = {}) => {
     "Needs attention",
     `- Unresolved title plans: ${unresolvedPlans}`,
     `- Failed title tasks: ${failedTitles}`,
+    `- Held source failures: ${toCount(counts.deferredTitleTaskCount, 0)} (included in failed)`,
     `- Stale title tasks: ${staleTitles}`,
     ...(Array.isArray(result?.summary?.completionProblems) ? result.summary.completionProblems : Array.isArray(result?.completionProblems) ? result.completionProblems : [])
       .slice(0, 3).map(problem => `- ${String(problem.titleName || "Title").slice(0, 60)}: ${String(problem.message || "Chapter repair required.").slice(0, 180)}`.replace(/[@*_~`<>]/g, ""))

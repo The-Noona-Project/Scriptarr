@@ -96,7 +96,7 @@ class BulkRunServiceTest {
         String id = f.create(Map.of("type", "all", "titlegroup", "a", "groupsize", 4));
         await(() -> f.gateway.queueCalls.get() == 4);
         assertEquals("running", f.service.status(id).get("status"));
-        assertEquals("one-per-type-v1", f.service.status(id).get("schedulingPolicy"));
+        assertEquals("per-type-v2", f.service.status(id).get("schedulingPolicy"));
         assertEquals(4, maps(f.service.status(id).get("batches")).stream().filter(b -> "running".equals(b.get("status"))).count());
         f.gateway.ids().forEach(taskId -> f.gateway.update(taskId, Map.of("status", "completed")));
         awaitStatus(f.service, id, "completed");
@@ -132,7 +132,7 @@ class BulkRunServiceTest {
         assertEquals(writes, f.broker.jobWrites);
         f.service.reconcileInterruptedRuns();
         awaitStatus(f.service, id, "completed");
-        assertEquals("one-per-type-v1", f.service.status(id).get("schedulingPolicy"));
+        assertEquals("per-type-v2", f.service.status(id).get("schedulingPolicy"));
         assertEquals(4, f.gateway.discoveryCalls.get());
     }
 
@@ -986,6 +986,35 @@ class BulkRunServiceTest {
         }).when(f.downloader).admitBulkWindow(eq(runId), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anySet());
         f.service.startRun(runId);
         awaitStatus(f.service, runId, "completed");
+    }
+
+    /** A held source failure never retries or completes, while healthy work drains and replay remains stable.
+     * @throws Exception on a missed lifecycle barrier */
+    @Test void deferOneSourceFailureContinueHealthyThenExplicitlyRetryTheHold() throws Exception {
+        Fixture f=fixture();String run=f.create(Map.of("start",false));
+        Map<String,Object> batch=map(f.broker.listJobTasks(run,"").get(0));String batchId=String.valueOf(batch.get("taskId"));
+        f.gateway.addOwned(run,batchId,"blocked","failed");
+        f.gateway.update("blocked",Map.of("bulkRunId",run,"bulkPlanId","plan","checkpointSequence",4,"failureCode","source_lookup_failed"));
+        f.gateway.batchIds.put(batchId,List.of("blocked","healthy"));
+        f.gateway.tasks.put("healthy",Map.of("taskId","healthy","status","queued","bulkRunId",run,"bulkBatchId",batchId));
+        Map<String,Object> result=map(batch.get("result"));result.put("taskIds",List.of("blocked","healthy"));result.put("discoveryComplete",true);
+        batch.put("result",result);f.broker.putJobTask(run,batchId,batch);f.broker.setStatus(run,"paused");
+        doAnswer(call->{f.gateway.update("healthy",Map.of("status","completed"));return null;})
+            .when(f.downloader).admitBulkWindow(eq(run),org.mockito.ArgumentMatchers.anyBoolean(),org.mockito.ArgumentMatchers.anySet());
+        String token=String.valueOf(f.service.status(run).get("approvalId"));
+        Map<String,Object> receipt=f.service.resumeRun(run,token,"defer-once",List.of("blocked"),"Source chapter unavailable");
+        await(()->!Boolean.TRUE.equals(f.service.status(run).get("active")) && "paused".equals(f.service.status(run).get("status")));
+        Map<String,Object> counts=map(f.service.status(run).get("counts"));
+        assertEquals(1,number(counts.get("completedTitleTaskCount")));assertEquals(1,number(counts.get("failedTitleTaskCount")));
+        assertEquals(1,number(counts.get("deferredTitleTaskCount")));assertTrue(f.requestedRetryIds.isEmpty());
+        Fixture restarted=fixture(f.broker,f.gateway);restarted.service.reconcileInterruptedRuns();
+        assertEquals("paused",restarted.service.status(run).get("status"));assertTrue(restarted.requestedRetryIds.isEmpty());
+        assertEquals(1,number(map(restarted.service.status(run).get("counts")).get("failedTitleTaskCount")));
+        assertEquals(JSON.writeValueAsString(receipt),JSON.writeValueAsString(f.service.resumeRun(run,token,"defer-once",List.of("blocked"),"Source chapter unavailable")));
+        assertThrows(BulkRunConflictException.class,()->f.service.resumeRun(run,token,"defer-once",List.of("blocked"),"Changed reason"));
+        String next=String.valueOf(f.service.status(run).get("approvalId"));
+        f.service.resumeRun(run,next,"retry-held");awaitStatus(f.service,run,"completed");
+        assertEquals(1,f.executedRetryIds.size());
     }
 
     private void decide(Fixture fixture, String runId, String token, boolean yes, AtomicInteger accepted, AtomicInteger conflicts) {

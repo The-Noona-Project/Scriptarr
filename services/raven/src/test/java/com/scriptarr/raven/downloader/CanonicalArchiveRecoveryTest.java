@@ -45,6 +45,45 @@ class CanonicalArchiveRecoveryTest {
     private DownloaderService downloader;
     private HttpServer server;
 
+    /** Two owned titles fetch real pages together while an existing chapter remains readable.
+     * @throws Exception if either download, archive promotion, or WebP ingest fails */
+    @Test void twoOwnedDownloadsPreserveConcurrentReaderOutput() throws Exception {
+        Context context = context();
+        LibraryTitle existing = seed(context, 1, 1);
+        Map<Path, Fingerprint> untouched = fingerprints(existing, true);
+        context.broker().setSetting("raven.download.runtime", Map.of("activeTitleDownloads", 8, "activeTitleDownloadsPerType", 2));
+        byte[] bytes = image();
+        CountDownLatch fetching = new CountDownLatch(2), release = new CountDownLatch(1);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/page.png", exchange -> {
+            fetching.countDown();
+            try { if (!release.await(10, TimeUnit.SECONDS)) throw new java.io.IOException("Missing concurrent fetch"); }
+            catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new java.io.IOException(error); }
+            exchange.getResponseHeaders().set("Content-Type", "image/png");
+            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+        });
+        server.start();
+        when(context.provider().getChapters(anyString())).thenReturn(List.of(chapter(1)));
+        when(context.provider().getTitleDetails(anyString())).thenReturn(new TitleDetails("", "Manhua", List.of(), "ongoing", "", false, null, null, List.of(), List.of()));
+        when(context.provider().resolvePages(anyString())).thenReturn(List.of("http://127.0.0.1:" + server.getAddress().getPort() + "/page.png"));
+        start(context);
+        for (int i = 1; i <= 2; i++) downloader.queueBulkOwned("concurrent-" + i, "run", "batch", "plan-" + i,
+            new DownloadRequest("Concurrent " + i, "https://example.invalid/series/concurrent-" + i, "Manhua", "qa",
+                "weebcentral", "", Map.of(), Map.of("chapterNumbers", List.of("1")), "", "normal"));
+        try {
+            assertTrue(fetching.await(10, TimeUnit.SECONDS), "Both title lanes must reach page fetch");
+            for (int i = 0; i < 20; i++) {
+                LibraryTitle readable = context.library().findTitle(existing.id());
+                assertEquals("ready", readable.chapters().getFirst().ingestStatus());
+                assertNotNull(context.library().renderReaderPage(existing.id(), readable.chapters().getFirst().id(), 0));
+            }
+        } finally { release.countDown(); }
+        assertCompleted(awaitTask("concurrent-1")); assertCompleted(awaitTask("concurrent-2"));
+        assertFingerprints(untouched);
+        assertEquals(3, context.library().listTitles().size());
+    }
+
     /** A malformed selection cannot block the restore barrier or recovery of another valid title task. */
     @Test void invalidRestoredSelectionIsIsolatedFromHealthyWork() throws Exception {
         restoredIntakeGuard(false);

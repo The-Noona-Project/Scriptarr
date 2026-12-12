@@ -69,7 +69,8 @@ export const buildSettingsDraft = (data = {}) => ({
     piaPassword: ""
   },
   ravenDownloadRuntime: {
-    activeTitleDownloads: Math.max(1, Math.min(6, Number.parseInt(String(data.ravenDownloadRuntime?.activeTitleDownloads ?? 2), 10) || 2))
+    activeTitleDownloads: Math.max(1, Math.min(8, Number.parseInt(String(data.ravenDownloadRuntime?.activeTitleDownloads ?? 2), 10) || 2)),
+    activeTitleDownloadsPerType: Math.max(1, Math.min(2, Number.parseInt(String(data.ravenDownloadRuntime?.activeTitleDownloadsPerType ?? 1), 10) || 1))
   },
   metadataProviders: normalizeProviderDraft(data.metadataProviders?.providers),
   downloadProviders: normalizeProviderDraft(data.downloadProviders?.providers),

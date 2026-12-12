@@ -38,7 +38,7 @@ const emptySettings = Object.freeze({
   },
   metadataProviders: {providers: []},
   downloadProviders: {providers: []},
-  ravenDownloadRuntime: {activeTitleDownloads: 2, minActiveTitleDownloads: 1, maxActiveTitleDownloads: 6},
+  ravenDownloadRuntime: {activeTitleDownloads: 2, minActiveTitleDownloads: 1, maxActiveTitleDownloads: 8, activeTitleDownloadsPerType: 1},
   requestWorkflow: {autoApproveAndDownload: false},
   discord: {guildId: "", superuserId: "", onboarding: {channelId: "", template: ""}, runtime: {}},
   toastSettings: {global: {}, personal: null, effective: {}, canEditGlobal: false},
@@ -369,7 +369,8 @@ export const SettingsPage = ({user}) => {
     const saved = await saveRequest("Raven download runtime", "/api/moon/v3/admin/settings/raven/download-runtime", {
       method: "PUT",
       json: {
-        activeTitleDownloads: draft.ravenDownloadRuntime.activeTitleDownloads
+        activeTitleDownloads: draft.ravenDownloadRuntime.activeTitleDownloads,
+        activeTitleDownloadsPerType: draft.ravenDownloadRuntime.activeTitleDownloadsPerType
       }
     }, (payload) => {
       const nextRuntime = payload?.ravenDownloadRuntime || payload || {};
@@ -382,7 +383,8 @@ export const SettingsPage = ({user}) => {
       setDraft((current) => ({
         ...current,
         ravenDownloadRuntime: {
-          activeTitleDownloads: Math.max(1, Math.min(6, Number.parseInt(String(nextRuntime.activeTitleDownloads ?? current?.ravenDownloadRuntime?.activeTitleDownloads ?? 2), 10) || 2))
+          activeTitleDownloads: Math.max(1, Math.min(8, Number.parseInt(String(nextRuntime.activeTitleDownloads ?? current?.ravenDownloadRuntime?.activeTitleDownloads ?? 2), 10) || 2)),
+          activeTitleDownloadsPerType: nextRuntime.activeTitleDownloadsPerType ?? current.ravenDownloadRuntime.activeTitleDownloadsPerType ?? 1
         }
       }));
     }, "ravenDownloadRuntime");
@@ -639,23 +641,27 @@ export const SettingsPage = ({user}) => {
               <span>Active title downloads</span>
               <input
                 disabled={!canSave}
-                max={payload.ravenDownloadRuntime?.maxActiveTitleDownloads || 6}
+                max={payload.ravenDownloadRuntime?.maxActiveTitleDownloads || 8}
                 min={payload.ravenDownloadRuntime?.minActiveTitleDownloads || 1}
                 step="1"
                 type="number"
                 value={draft.ravenDownloadRuntime.activeTitleDownloads}
                 onChange={(event) => patchDraft("ravenDownloadRuntime", {
-                  activeTitleDownloads: Math.max(1, Math.min(6, Number.parseInt(event.target.value, 10) || 1))
+                  activeTitleDownloads: Math.max(1, Math.min(8, Number.parseInt(event.target.value, 10) || 1))
                 })}
               />
             </label>
+            <label><span>Bulk titles per library type</span><input type="number" min="1" max="2" step="1" disabled={!canSave}
+              value={draft.ravenDownloadRuntime.activeTitleDownloadsPerType}
+              onChange={event=>patchDraft("ravenDownloadRuntime",{activeTitleDownloadsPerType:Math.max(1,Math.min(2,Number.parseInt(event.target.value,10)||1))})}/></label>
           </div>
+          <p className="admin-muted">The total limit is shared. Bulk runs can use one or two titles per type; page and WebP conversion limits stay unchanged.</p>
           <div className="admin-action-row">
             <button className="admin-button solid" type="button" disabled={!canSave || busy === "Raven download runtime"} onClick={() => void saveDownloadRuntime()}>Save active downloads</button>
           </div>
           <div className="admin-log-meta">
             <span>Current limit: {payload.ravenDownloadRuntime?.activeTitleDownloads ?? 2}</span>
-            <span>Range: {payload.ravenDownloadRuntime?.minActiveTitleDownloads ?? 1}-{payload.ravenDownloadRuntime?.maxActiveTitleDownloads ?? 6}</span>
+            <span>Range: {payload.ravenDownloadRuntime?.minActiveTitleDownloads ?? 1}-{payload.ravenDownloadRuntime?.maxActiveTitleDownloads ?? 8}</span>
             <span>Applies live: {payload.ravenDownloadRuntimeApplied === false ? "pending restart" : "yes"}</span>
             {payload.ravenDownloadRuntimeWarning ? <span>{payload.ravenDownloadRuntimeWarning}</span> : null}
           </div>

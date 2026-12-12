@@ -4,7 +4,7 @@
  * @file Live Raven queue board for the Next-based Moon admin foundation.
  */
 
-import {useEffect, useState} from "react";
+import {useEffect, useState, useRef} from "react";
 import {hasAdminGrant} from "../lib/access.js";
 import {requestJson, useAdminEventStaleness, useAdminJson} from "../lib/api.js";
 import {formatDate, formatEta, formatPercent, formatTransferRate, normalizeString} from "../lib/format.js";
@@ -68,6 +68,8 @@ const MetricCard = ({label, value}) => (
 const QueueControls = ({task, permissions, onAction, onDirtyChange}) => {
   const [priority, setPriority] = useState(normalizeString(task.priority, "normal"));
   const status = normalizeString(task.status).toLowerCase();
+  const canDefer = permissions.canOwner && status === "failed" && (task.bulkRunId||task.details?.bulkRunId)
+    && ["source_lookup_failed","source_unavailable","source_http_404","source_http_410"].includes(task.failureCode||task.details?.failureCode);
   const canRetry = permissions.canWrite && task.retriable === true;
   const canRemove = permissions.canWrite && task.removable === true;
   const canQueueMutate = permissions.canWrite && status === "queued";
@@ -76,6 +78,7 @@ const QueueControls = ({task, permissions, onAction, onDirtyChange}) => {
   return (
     <div className="queue-controls">
       <div className="admin-action-row">
+        {canDefer ? <button className="admin-button ghost small" type="button" onClick={()=>onAction("continue-others",task)}>Continue other titles</button> : null}
         {canRetry ? <button className="admin-button ghost small" type="button" onClick={() => onAction("retry", task)}>Retry</button> : null}
         {canRemove ? <button className="admin-button ghost danger small" type="button" onClick={() => onAction("remove", task)}>Remove</button> : null}
         {canCancel ? <button className="admin-button ghost small" type="button" onClick={() => onAction("cancel", task)}>Cancel</button> : null}
@@ -259,6 +262,7 @@ export const QueuePage = ({user}) => {
   const [flash, setFlash] = useState(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const [busyRunId, setBusyRunId] = useState("");
+  const continuationRequests = useRef(new Map());
   const {notify} = useAdminToast();
   const live = useAdminEventStaleness({
     domains: ["activity", "import"],
@@ -269,7 +273,8 @@ export const QueuePage = ({user}) => {
   });
   const permissions = {
     canWrite: hasAdminGrant(user, "activity", "write"),
-    canRoot: hasAdminGrant(user, "activity", "root")
+    canRoot: hasAdminGrant(user, "activity", "root"),
+    canOwner: Boolean(user?.isOwner || user?.role === "owner")
   };
   const canImportWrite = hasAdminGrant(user, "import", "write");
   const payload = data || {};
@@ -308,6 +313,23 @@ export const QueuePage = ({user}) => {
 
   const handleAction = async (action, task, body) => {
     const taskId = encodeURIComponent(normalizeString(task.taskId));
+    if(action === "continue-others") {
+      const runId=encodeURIComponent(task.bulkRunId||task.details?.bulkRunId||"");
+      const key=String(task.taskId);
+      let intent=continuationRequests.current.get(key);
+      if(!intent) {
+        const current=await requestJson(`/api/moon/v3/admin/downloads/bulk-runs/${runId}`);
+        if(!current.ok){notify({message:current.payload?.error||"Unable to load the current run.",tone:"bad",category:"job"});return;}
+        if(!window.confirm(`Keep ${task.titleName} failed and continue the other approved titles? This preserves its files and missing-chapter requirement.`))return;
+        intent={requestId:`admin:defer:${crypto.randomUUID()}`,approvalId:current.payload.approvalId,deferTaskIds:[task.taskId],
+          deferReason:`Unavailable source: ${String(task.message||"Source chapter requires recovery").replace(/[\x00-\x1f\x7f]/g," ").slice(0,450)}`};
+        continuationRequests.current.set(key,intent);
+      }
+      const result=await requestJson(`/api/moon/v3/admin/downloads/bulk-runs/${runId}/continue`,{method:"POST",json:intent});
+      if(result.ok || result.status>=400&&result.status<500&&result.status!==429)continuationRequests.current.delete(key);
+      notify({message:result.ok?"Continuing other titles. The failed title remains unresolved.":result.payload?.error||"Unable to continue this run.",tone:result.ok?"good":"bad",category:"job"});
+      if(result.ok)await refresh(); return;
+    }
     const endpoints = {
       retry: [`/api/moon/v3/admin/activity/queue/${taskId}/retry`, undefined],
       remove: [`/api/moon/v3/admin/activity/queue/${taskId}/remove`, undefined],

@@ -38,6 +38,26 @@ class TitleTaskSchedulerTest {
         } finally { release.countDown(); scheduler.shutdownNow(); }
     }
 
+    /** Two lanes per type share eight global slots and a live decrease drains existing work.
+     * @throws Exception on a missed execution barrier */
+    @Test void twoPerTypeAcrossRunsNeverBorrowAThirdLane() throws Exception {
+        TitleTaskScheduler scheduler = new TitleTaskScheduler(8);
+        CountDownLatch started = new CountDownLatch(8), release = new CountDownLatch(1), third = new CountDownLatch(1);
+        try {
+            scheduler.resizePerType(2);
+            for(String run : List.of("one","two")) scheduler.admit(run,true,Set.of("a"));
+            for(String type : List.of("manga","manhwa","manhua","oel")) for(int i=0;i<2;i++) {
+                scheduler.execute(new Work(i,"one","a",type,()->{started.countDown();await(release);}));
+            }
+            assertTrue(started.await(3,TimeUnit.SECONDS));
+            scheduler.execute(new Work(99,"two","a","manga",third::countDown));
+            scheduler.resizePerType(1);
+            assertFalse(third.await(100,TimeUnit.MILLISECONDS));
+            release.countDown();
+            assertTrue(third.await(3,TimeUnit.SECONDS));
+        } finally {release.countDown();scheduler.shutdownNow();}
+    }
+
     /** Closing admission holds accepted work; a new window cannot start an unapproved letter.
      * @throws Exception on missed execution */
     @Test void pauseAndWindowBoundariesHoldQueuedWork() throws Exception {

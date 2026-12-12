@@ -2,7 +2,7 @@
 
 `TitleTaskScheduler` owns priority-ordered pending title execution, global capacity and type admission. Bulk tasks
 start closed until `BulkRunService` restores the run and admits its approved batch IDs. `BulkBatchWindow` fences
-later letters and respects the remaining approval budget. All-type runs durably adopt `one-per-type-v1` at creation
+later letters and respects the remaining approval budget. All-type runs durably adopt `per-type-v2` (legacy `one-per-type-v1` is still readable) at creation
 or worker startup; single-type runs keep ordinary concurrency. Type reservation lasts through the complete delegate
 and cleanup, including remote ingest waits. Close admission before persisting a pause/cancellation; healthy active
 work may drain, but queued tasks remain durable and cannot consume executor threads or escape approval boundaries.
@@ -445,3 +445,8 @@ uses the existing Raven duplicate merge. Do not replace this with listTitles or 
 Owned checkpoints carry checkpointSequence in restored task details. Serialize by task, retain that sequence across
 restarts and retry the same frozen HTTP PUT after an ambiguous response. Acknowledgement must match task ID and
 sequence and report committed. Three separate job/task/download writes are not an atomic acknowledgement.
+
+
+Bulk source deferrals are owner decisions in the parent payload, fenced by failed task/run/batch/plan identity, checkpoint sequence and retry attempt. Persist the decision and replay receipt before opening admission; a replay with different options must conflict. Held failures remain in failed counts. A drained held batch is quiescent, not completed: finish other approved same-letter work then pause without advancing letters. Ordinary continue retains holds while other unresolved work exists, and releases them only when they are the sole remaining work. Status GET never changes holds or dispatch.
+
+Terminal durable title history is restored without rewriting unchanged rows. This includes completed children of cancelled parents; strict checkpoint cancellation fences must not prevent unrelated queued tasks from reaching the restoration barrier. Runtime global cap is 1–8 and all-type bulk cap is 1–2; legacy per-type default is 1. Type reservations span download, promotion, persistence and reader processing.

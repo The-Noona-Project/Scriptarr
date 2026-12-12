@@ -321,3 +321,8 @@ Bulk checkpoint coordination uses selective record reads to reduce background lo
 Title and reader lookups resolve only matching catalogue identities instead of loading all titles and chapters.
 Owned bulk-download state is acknowledged as one durable checkpoint; a lost acknowledgement retries that same
 checkpoint. Existing archives and ready reader pages remain reusable through recovery.
+
+
+Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–2 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
+
+For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.

@@ -1078,6 +1078,7 @@ const buildSystemNotifications = async ({config, vaultClient}) => {
  * }} options
  */
 export const registerInternalBrokerRoutes = (app, {
+  downloadAllBroker: suppliedDownloadAllBroker,
   config,
   vaultClient,
   requireService,
@@ -1089,7 +1090,7 @@ export const registerInternalBrokerRoutes = (app, {
   const releaseFeed = registerReleaseFeedRoutes(app, {config, vaultClient, requireService, logger});
   const readerEngagement = registerReaderEngagementRoutes(app, {config, vaultClient, requireService});
   registerNotificationRoleRoutes(app, {config, vaultClient, requireService});
-  const downloadAllBroker = createDownloadAllBroker({config, vaultClient, serviceJson});
+  const downloadAllBroker = suppliedDownloadAllBroker || createDownloadAllBroker({config, vaultClient, serviceJson});
   const triviaService = createPortalTriviaService({
     config,
     vaultClient,

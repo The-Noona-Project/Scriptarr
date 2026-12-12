@@ -53,6 +53,27 @@ class DownloaderOwnedPersistenceTest {
         } finally { service.shutdown(); }
     }
 
+    /** Completed history from cancelled parents is never rewritten during startup.
+     * @throws Exception on unexpected checkpoint activity */
+    @Test void cancelledParentTerminalHistoryDoesNotBlockRestoration(@TempDir Path root) throws Exception {
+        AtomicInteger writes = new AtomicInteger();
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override public JsonNode checkpointOwnedDownload(String id,Map<String,Object> body) {
+                writes.incrementAndGet(); throw new IllegalStateException("Cancelled parent fence");
+            }
+        };
+        broker.putDownloadTask("finished",Map.of("taskId","finished","titleName","Finished","status","completed",
+            "details",Map.of("bulkRunId","cancelled-run","bulkBatchId","batch","bulkPlanId","plan")));
+        DownloadProvider provider = mock(DownloadProvider.class);
+        DownloaderService service = service(broker,provider,root,mock(LibraryService.class));
+        try {
+            service.restorePersistedTasks();
+            assertTrue(service.restorationCompletion().isDone());
+            assertEquals(0,writes.get());
+            assertEquals("completed",service.snapshot().getFirst().get("status"));
+        } finally {service.shutdown();}
+    }
+
     /** Matching primary labels remain unsafe because downstream catalog projection groups them. */
     @Test void matchingPrimaryTitlesStillRejectDifferentOwners(@TempDir Path root) throws Exception {
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient();

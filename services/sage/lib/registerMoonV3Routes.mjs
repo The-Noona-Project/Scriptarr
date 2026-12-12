@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {registerBulkContinuationRoutes} from "./registerBulkContinuationRoutes.mjs";
 import {withReadingGeneration} from "./readingGeneration.mjs";
 import {registerReadingStateRoutes} from "./registerReadingStateRoutes.mjs";
 
@@ -47,7 +48,8 @@ import {buildAdminQueuePayload} from "./buildAdminQueuePayload.mjs";
 import {
   RAVEN_DOWNLOAD_RUNTIME_KEY,
   normalizeRavenDownloadRuntimeSettings,
-  validateActiveTitleDownloads
+  validateActiveTitleDownloads,
+  validateActiveTitleDownloadsPerType
 } from "./ravenDownloadRuntimeSettings.mjs";
 import {buildAdminCalendarPayload} from "./adminCalendar.mjs";
 import {buildMoonHomePayload} from "./buildMoonHomePayload.mjs";
@@ -755,6 +757,7 @@ const mergeDisplayStrings = (...values) => {
  * }} options
  */
 export const registerMoonV3Routes = (app, {
+  downloadAllBroker,
   config,
   logger,
   vaultClient,
@@ -1937,6 +1940,7 @@ export const registerMoonV3Routes = (app, {
     const requireActivityRead = (handler) => withAdminAccess("activity", "read", handler);
     const requireActivityWrite = (handler) => withAdminAccess("activity", "write", handler);
     const requireActivityRoot = (handler) => withAdminAccess("activity", "root", handler);
+    registerBulkContinuationRoutes(app,{root:requireActivityRoot,broker:downloadAllBroker,config,serviceJson});
     const requireWantedRead = (handler) => withAdminAccess("wanted", "read", handler);
     const requireWantedWrite = (handler) => withAdminAccess("wanted", "write", handler);
   const requireRequestRead = (handler) => withAdminAccess("requests", "read", handler);
@@ -4089,8 +4093,11 @@ export const registerMoonV3Routes = (app, {
       res.status(400).json({error: validation.error});
       return;
     }
+    const previous = await readRavenDownloadRuntimeSettings();
+    const perType = validateActiveTitleDownloadsPerType(req.body?.activeTitleDownloadsPerType ?? previous.activeTitleDownloadsPerType ?? 1);
+    if (!perType.ok) { res.status(400).json({error:perType.error}); return; }
     const nextSettings = normalizeRavenDownloadRuntimeSettings({
-      activeTitleDownloads: validation.value
+      activeTitleDownloads: validation.value, activeTitleDownloadsPerType: perType.value
     });
     await vaultClient.setSetting(RAVEN_DOWNLOAD_RUNTIME_KEY, nextSettings);
     const reload = await safeJson(serviceJson(config.ravenBaseUrl, "/v1/downloads/runtime/reload", {
@@ -4113,6 +4120,7 @@ export const registerMoonV3Routes = (app, {
       message: `${req.user.username} updated Raven active download slots.`,
       metadata: {
         activeTitleDownloads: saved.activeTitleDownloads,
+        activeTitleDownloadsPerType: saved.activeTitleDownloadsPerType,
         applied
       }
     });

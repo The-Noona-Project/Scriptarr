@@ -342,3 +342,34 @@ test("network waits need no approval prompt and recovery notices keep stable del
   assert.deepEqual((await f.broker.listNotifications()).notifications, []);
   assert.equal(f.calls.length, 0);
 });
+
+test("held-source decisions bind canonical options and the captured approval through lost responses",async()=>{
+  const f=fixture(),body={requestId:"owner:held:1",requestedBy:"owner",approvalId:"window-1",deferTaskIds:["b","a","a"],deferReason:" Missing chapter "};
+  const original=f.serviceJson;let mutations=0;
+  const serviceJson=async(base,path,options)=>{
+    if(options?.method==="POST"&&++mutations===1)throw new Error("lost response");
+    return original(base,path,options);
+  };
+  const broker=createDownloadAllBroker({vaultClient:f.vaultClient,config:f.config,serviceJson});
+  const uncertain=await broker.actOnRun("run-1","continue",body);
+  assert.equal(uncertain.status,503);assert.equal(uncertain.ok,false);
+  const claim=[...f.jobs.values()].find(job=>job.payload?.requestId===body.requestId);
+  claim.payload.options={deferReason:claim.payload.options.deferReason,deferTaskIds:claim.payload.options.deferTaskIds};
+  const replay=await broker.actOnRun("run-1","continue",body);
+  assert.equal(replay.ok,true);
+  assert.deepEqual(f.calls.at(-1).options.body.deferTaskIds,["a","b"]);
+  assert.equal(f.calls.at(-1).options.body.approvalId,"window-1");
+  await assert.rejects(()=>broker.actOnRun("run-1","continue",{...body,deferReason:"changed"}),{status:409});
+  await assert.rejects(()=>broker.actOnRun("run-1","continue",{...body,approvalId:"new-window"}),{status:409});
+});
+
+test("held continuation notifies once and reports failed work separately from successes",async()=>{
+  const f=fixture(),run=f.jobs.get("run-1");run.status="running";
+  run.payload.deferredTasks={failed:{reason:"Missing chapter"}};run.payload.continuationEvent={id:"continue-1"};
+  run.result={completedTitleTaskCount:3,failedTitleTaskCount:1,deferredTitleTaskCount:1,queuedTitleTaskCount:76};
+  const n=(await f.broker.listNotifications()).notifications[0];
+  assert.match(n.id,/held-continue$/);assert.equal(n.counts.deferredTitleTaskCount,1);assert.equal(n.counts.failedTitleTaskCount,1);
+  assert.match(n.message,/held source failure/);assert.doesNotMatch(n.message,/connectivity recovered/);
+  await f.broker.beginDelivery(n.id,{botIdentity:"noona"});await f.broker.recordDelivery(n.id,{messageId:"sent",channelId:"dm"});await f.broker.acknowledge(n.id);
+  assert.deepEqual((await f.broker.listNotifications()).notifications,[]);
+});

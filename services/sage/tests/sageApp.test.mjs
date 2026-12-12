@@ -3527,7 +3527,7 @@ test("sage round-trips Moon branding and exposes typed Moon reader payloads", as
   const invalidDownloadRuntimeResponse = await fetch(`${baseUrl}/api/moon-v3/admin/settings/raven/download-runtime`, {
     method: "PUT",
     headers,
-    body: JSON.stringify({activeTitleDownloads: 7})
+    body: JSON.stringify({activeTitleDownloads: 9})
   });
   assert.equal(invalidDownloadRuntimeResponse.status, 400);
 

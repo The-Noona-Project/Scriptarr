@@ -714,8 +714,13 @@ public class RavenController {
                                                            @RequestBody(required = false) Map<String, Object> body) {
         try {
             Map<String, Object> request = body == null ? Map.of() : body;
+            if (!request.containsKey("deferTaskIds") && !request.containsKey("deferReason")) {
+                return ResponseEntity.status(HttpStatus.ACCEPTED).body(bulkRunService.resumeRun(runId,
+                    String.valueOf(request.getOrDefault("approvalId", "")), String.valueOf(request.getOrDefault("requestId", ""))));
+            }
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(bulkRunService.resumeRun(runId,
-                String.valueOf(request.getOrDefault("approvalId", "")), String.valueOf(request.getOrDefault("requestId", ""))));
+                String.valueOf(request.getOrDefault("approvalId", "")), String.valueOf(request.getOrDefault("requestId", "")),
+                request.get("deferTaskIds"), String.valueOf(request.getOrDefault("deferReason", ""))));
         } catch (IllegalArgumentException error) {
             return ResponseEntity.badRequest().body(Map.of("error", error.getMessage()));
         } catch (BulkRunConflictException error) {
