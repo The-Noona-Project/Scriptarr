@@ -1266,6 +1266,7 @@ export const registerMoonV3Routes = (app, {
       return {
       taskId: normalizeString(task.taskId),
       jobId: normalizeString(task.jobId, normalizeString(task.taskId)),
+      bulkRunId: normalizeString(task.bulkRunId, normalizeString(details.bulkRunId)),
       requestId: normalizeString(task.requestId),
       titleId: normalizeString(task.titleId),
       titleName: normalizeString(task.titleName),
@@ -1285,7 +1286,7 @@ export const registerMoonV3Routes = (app, {
       startedAt: normalizeString(task.startedAt, normalizeString(details.startedAt)),
       details: {
         kind: normalizeString(details.kind),
-        failureCode: normalizeString(details.failureCode),
+        failureCode: normalizeString(task.failureCode, normalizeString(details.failureCode)),
         recoveryAction: normalizeString(details.recoveryAction),
         stage: normalizeString(details.stage), actualProgressAt: normalizeString(details.actualProgressAt),
         downloadSpeedBytesPerSecond: Number(details.downloadSpeedBytesPerSecond || 0) || 0,
