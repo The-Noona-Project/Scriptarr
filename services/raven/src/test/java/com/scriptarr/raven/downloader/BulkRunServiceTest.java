@@ -973,6 +973,35 @@ class BulkRunServiceTest {
         assertNotEquals(token, manual.get("approvalId")); verify(f.downloader, never()).resumeNetworkTasks(anyString());
     }
 
+    /** Exact source holds survive transport recovery and a broker that drops unknown job fields.
+     * @throws Exception on missed recovery barriers */
+    @Test void networkRecoveryPreservesAnApprovedSourceHold() throws Exception {
+        Fixture f=fixture();f.broker.dropRunMessages=true;String run=f.create(Map.of("start",false));
+        Map<String,Object> batch=map(f.broker.listJobTasks(run,"").get(0));String batchId=String.valueOf(batch.get("taskId"));
+        f.gateway.addOwned(run,batchId,"blocked","failed");
+        f.gateway.update("blocked",Map.of("bulkRunId",run,"bulkPlanId","plan","checkpointSequence",4,"failureCode","source_lookup_failed"));
+        f.gateway.batchIds.put(batchId,List.of("blocked","healthy"));
+        f.gateway.tasks.put("healthy",Map.of("taskId","healthy","status","queued","bulkRunId",run,"bulkBatchId",batchId,
+            "networkWait",Map.of("id","outage")));
+        Map<String,Object> result=map(batch.get("result"));result.put("taskIds",List.of("blocked","healthy"));result.put("discoveryComplete",true);
+        batch.put("result",result);f.broker.putJobTask(run,batchId,batch);f.broker.setStatus(run,"paused");
+        f.service.resumeRun(run,String.valueOf(f.service.status(run).get("approvalId")),"hold-before-network",List.of("blocked"),"Missing chapter");
+        await(()->!Boolean.TRUE.equals(f.service.status(run).get("active"))&&"paused".equals(f.service.status(run).get("status")));
+        assertEquals(false,f.service.status(run).get("requiresApproval"));
+        assertTrue(String.valueOf(f.service.status(run).get("message")).contains("network"));
+        int generation=number(map(f.broker.job(run).get("payload")).get("approvalGeneration"));
+        doAnswer(call->true).when(f.downloader).networkRecovered();
+        doAnswer(call->{f.gateway.update("healthy",Map.of("status","completed","networkWait",Map.of()));
+            f.gateway.tasks.get("healthy").remove("networkWait");return true;}).when(f.downloader).resumeNetworkTasks(run);
+        f.service.reconcileInterruptedRuns();
+        await(()->!Boolean.TRUE.equals(f.service.status(run).get("active"))&&Boolean.TRUE.equals(f.service.status(run).get("requiresApproval")));
+        Map<String,Object> counts=map(f.service.status(run).get("counts"));
+        assertEquals(1,number(counts.get("completedTitleTaskCount")));assertEquals(1,number(counts.get("deferredTitleTaskCount")));
+        assertEquals(1,number(counts.get("failedTitleTaskCount")));assertTrue(f.requestedRetryIds.isEmpty());
+        assertEquals(generation,number(map(f.broker.job(run).get("payload")).get("approvalGeneration")));
+        assertTrue(String.valueOf(f.service.status(run).get("message")).contains("Held source failures"));
+    }
+
     /** Restored retry receipts must attach before the scheduler opens a lane to later work.
      * @throws Exception on synchronization failure */
     @Test void restoresRetryBeforeOpeningTheApprovedDispatchWindow() throws Exception {
@@ -1162,6 +1191,7 @@ class BulkRunServiceTest {
         private int taskWrites;
         private int writesUntilFailure = -1;
         private boolean failCompletedWrite;
+        private boolean dropRunMessages;
         private volatile CountDownLatch checkpointBlocked;
         private CountDownLatch checkpointRelease;
 
@@ -1174,7 +1204,8 @@ class BulkRunServiceTest {
         @Override
         public synchronized JsonNode putJob(String id, Map<String, Object> value) {
             jobWrites++;
-            jobs.put(id, JSON.valueToTree(value));
+            Map<String,Object> stored=new LinkedHashMap<>(value);if(dropRunMessages)stored.remove("message");
+            jobs.put(id, JSON.valueToTree(stored));
             return jobs.get(id);
         }
 

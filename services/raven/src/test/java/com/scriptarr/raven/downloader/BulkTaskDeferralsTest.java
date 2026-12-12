@@ -12,7 +12,10 @@ class BulkTaskDeferralsTest {
             "failureCode","source_lookup_failed","checkpointSequence",4,"bulkBatchId","batch","bulkPlanId","plan"));
         Map<String,Object> holds=BulkTaskDeferrals.capture("run",options,List.of(task),"owner","approval","now");
         assertTrue(BulkTaskDeferrals.held(holds,task));assertTrue(BulkTaskDeferrals.onlyHeldRemain(holds,List.of(task)));
+        assertTrue(BulkTaskDeferrals.networkRecoverable(holds,task));
+        assertFalse(BulkTaskDeferrals.networkRecoverable(Map.of(),task));
         task.put("checkpointSequence",5);assertThrows(BulkRunConflictException.class,()->BulkTaskDeferrals.held(holds,task));
+        assertFalse(BulkTaskDeferrals.networkRecoverable(holds,task));
         task.put("failureCode","network_timeout");assertThrows(BulkRunConflictException.class,
             ()->BulkTaskDeferrals.capture("run",options,List.of(task),"owner","approval","now"));
         assertThrows(IllegalArgumentException.class,()->BulkTaskDeferrals.options(List.of("task"),""));

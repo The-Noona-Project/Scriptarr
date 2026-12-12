@@ -1337,3 +1337,6 @@ The owner-only **Continue other titles** queue action captures the current appro
 Holds survive restart and never count as successful or policy-skipped work. Once other approved titles finish, the run pauses with the held titles still failed; later letters cannot overtake them. An explicit Continue when only held work remains retries those titles under the existing approval allowance. Discord command syntax stays unchanged. No content cleanup, source replacement or re-download is part of deferral.
 
 The admin queue preserves bulk-run identity and source-failure codes from both live snapshots and restored durable task details, so the owner recovery action remains available after restart.
+
+Automatic protected-network recovery honors unchanged owner-held source failures without retrying them. Changed held identities, new failures, missing tasks and persistence faults still stop automatic recovery.
+Run messages are persisted in the bulk-run payload so status reads retain recovery explanations through storage and restart.

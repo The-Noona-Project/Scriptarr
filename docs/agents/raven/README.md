@@ -11,6 +11,10 @@ Bulk restore must not call canonical completion verification inline: archive has
 validation run at the beginning of the admitted title delegate, under its global/type capacity reservation.
 Failed bulk tasks retain their evidence and need the existing approved retry rather than implicit media work in restore.
 
+Network-pause reconciliation may pass an exact durable source hold; it must not retry, complete or release that hold.
+Changed identities and new failures remain a manual-recovery boundary, alongside missing owned tasks and persistence errors.
+Generic job storage omits unknown top-level fields: persist run copy as `payload.statusMessage` and restore it on read.
+
 Discord artwork serving is isolated in `NotificationArtwork` and `NotificationArtworkController`: the caller supplies
 only a canonical title identity. Fetch only supported HTTPS provider cover hosts, bound bytes and decoded dimensions,
 and fall back to an already-ready whole-page thumbnail. Never extract a CBZ on demand, return a cropped tile, expose a

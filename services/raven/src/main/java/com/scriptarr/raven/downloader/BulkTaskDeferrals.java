@@ -61,6 +61,15 @@ final class BulkTaskDeferrals {
         return true;
     }
 
+    /** Preserve exact source holds during transport recovery without allowing changed failures.
+     * @param holds durable owner decisions @param task current snapshot @return safe nonterminal or exact held state */
+    static boolean networkRecoverable(Map<String, Object> holds, Map<String, Object> task) {
+        if (Set.of("queued", "running", "completed").contains(text(task.get("status")))) return true;
+        if (!"failed".equals(task.get("status"))) return false;
+        try { return held(holds, task); }
+        catch (BulkRunConflictException changed) { return false; }
+    }
+
     /** An explicit continue releases holds only when they are the only remaining known work.
      * @param holds saved holds @param tasks complete current snapshots @return whether held failures alone remain */
     static boolean onlyHeldRemain(Map<String, Object> holds, List<Map<String, Object>> tasks) {
