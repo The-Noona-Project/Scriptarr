@@ -395,3 +395,13 @@ Catalogue live events set a dirty indicator; explicit Refresh replaces the first
 ### Bounded read recovery
 
 `apps/shared/readRecovery.js` owns a maximum of three attempts within 20 seconds for chrome bootstrap, title summary/chapters, and reader session/page-metadata GETs. Abort old requests on navigation; preserve request epochs and chapter revisions. Never retry mutations or image-byte authorization through this policy. Bootstrap HTTP failures must remain unavailable, not signed out. HTTP 401 and 403 (including bootstrap authFailure envelopes) are terminal; only 401 starts login. Failed chapter-session promises are evicted so an explicit retry can succeed. Visible content may remain during transient refresh failure, but no cache entry substitutes for current server authorization.
+
+## Responsive home and reading generations
+
+HomeOverview owns the four-library composition and home-overview.css its 1280/768px breakpoints and 2560px cap.
+Use real compact cards, four per type; card art opens readerTarget and title text opens details. Extra configured
+types remain available. The home payload is not persisted in the browser cache.
+User and reader API helpers capture a page-lifetime readingGeneration and forward X-Reading-Generation through
+Moon. A changed generation or READING_STATE_RESET clears only the user JSON cache and reloads (old reader tabs return home to avoid automatic zero-page autosaves); never update an
+old pending mutation to the new generation or replay it. Cover requests keep exact authorization and never fall
+through from a denied thumbnail to a raw provider URL. Cold conversion is coalesced and capped at two jobs.

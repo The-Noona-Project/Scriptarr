@@ -561,9 +561,9 @@ hub with `Overview`, `Stats`, and `Preferences` instead of one long mixed settin
 inside the `Library` mega menu and canonical `/library?type=...` URL state, while `/browse` still opens the same
 catalogue for old links. The catalogue keeps a quick-jump letter rail on the left, tighter search against titles,
 aliases, types, and tags, a remembered Grid/Rows view toggle, paged InfiniteScroll, and stable Skeleton loading states.
-Its home route now favors a simpler media-library feel too, with a personalized "Your Bookshelf" continue-reading row followed by
-cover-led scrollers for recently added titles by type and tag-driven shelves based on explicit tag likes or hides plus
-inferred taste from read history, follows, and the active bookshelf.
+Home shows a compact active bookshelf, library search, four type grids and updates from followed titles. The type
+sections use four columns from 1280px, two from 768px, and one on phones, each with two cover cards per row.
+Home content expands up to 2560px on ultrawide screens; covers open the reader and titles open their detail page.
 Moon chrome now starts from one same-origin bootstrap call for branding, auth state, user identity, and first-owner
 setup status. Signed-out shells render Moon's local Discord start route immediately, and the individual bootstrap
 broker calls use short timeouts so branding, auth, or first-owner status can degrade separately.
@@ -1304,3 +1304,25 @@ Sage session verification uses a four-second total downstream budget inside Moon
 Download-task checkpoint comparisons use Vault's exact `taskId` filter rather than loading the full history per write. Deploy Vault before Sage when introducing this additive filter. Startup restoration still reads the complete durable snapshot and keeps bulk execution behind its restoration barrier.
 
 Vault and Sage support exact job-task reads and a `taskKey` list filter; deploy those compatible interfaces before Raven's filtered batch reader. Unfiltered discovery and recovery reads retain their existing shape. Preserve active run IDs, downloaded files, service credentials, worker limits, and runtime settings during rollout.
+
+## Resetting reading activity without clearing content
+
+Only the site owner can call `GET /api/moon-v3/admin/reading-state/reset/preview`, then
+`POST /api/moon-v3/admin/reading-state/reset` with a stable `operationId` of 8–100 letters, digits, underscores or
+hyphens. Review the affected counts first. Reusing that ID returns the original receipt without resetting fresh
+activity again. This clears everyone's positions, title/chapter read history and bookmarks. Follows, saved titles,
+notification deliveries, accounts, catalogue rows, download runs, canonical archives and reader pages remain intact.
+Do not use the content-reset operation for this task.
+
+Reset rotates a reading generation transactionally. Stale tabs receive HTTP 409 `READING_STATE_RESET`, clear their
+user JSON cache and reload (old reader tabs return home to avoid creating a fresh autosave without user action); old mutation payloads are never replayed with the new generation. Missing generation
+is rejected after the first reset. Deploy the compatible Vault, Sage, Raven and Moon images and verify the reader
+before executing the reset. Preserve the download and conversion limits.
+
+Covers use compact authorized source reads and two coalesced cold conversion workers. Ordinary download progress
+does not invalidate unchanged artwork. Valid metadata art wins; otherwise a portrait preview is derived from the
+whole first readable page, leaving the original reader output unchanged. Each cached fallback remains authorized.
+
+Owned bulk checkpoints commit their download task and job projections in one transaction. Retry the same
+checkpoint after uncertain HTTP outcomes; sequence, frozen selection, attempt and cancellation checks prevent
+stale writes. Persistent infrastructure failures and genuine source gaps remain diagnosed recovery conditions.

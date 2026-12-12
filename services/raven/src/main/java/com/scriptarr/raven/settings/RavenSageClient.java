@@ -161,6 +161,11 @@ public class RavenSageClient implements RavenBrokerClient {
     }
 
     @Override
+    public JsonNode checkpointOwnedDownload(String taskId, Map<String, Object> payload) throws IOException, InterruptedException {
+        return put("/api/internal/vault/raven/owned-checkpoints/" + encode(taskId), payload);
+    }
+
+    @Override
     public JsonNode deleteDownloadTask(String taskId) throws IOException, InterruptedException {
         return delete("/api/internal/vault/raven/download-tasks/" + encode(taskId));
     }

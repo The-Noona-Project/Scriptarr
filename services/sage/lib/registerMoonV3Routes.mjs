@@ -1,6 +1,9 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {withReadingGeneration} from "./readingGeneration.mjs";
+import {registerReadingStateRoutes} from "./registerReadingStateRoutes.mjs";
+
 import {createDiscordModeration} from "./discordModeration.mjs";
 import {sageFetch as fetch} from "./httpTransport.mjs";
 import {registerReaderEngagementRoutes} from "./registerReaderEngagementRoutes.mjs";
@@ -669,8 +672,8 @@ const readUserScopedSetting = async (vaultClient, prefix, discordUserId, fallbac
   return setting?.value ?? fallback;
 };
 
-const writeUserScopedSetting = async (vaultClient, prefix, discordUserId, value) =>
-  vaultClient.setSetting(`${prefix}.${discordUserId}`, value);
+const writeUserScopedSetting = async (vaultClient, prefix, discordUserId, value, options = {}) =>
+  vaultClient.setSetting(`${prefix}.${discordUserId}`, value, options);
 
 const normalizeFollowingEntry = (entry = {}) => ({
   ...entry,
@@ -775,6 +778,7 @@ export const registerMoonV3Routes = (app, {
   systemTaskRuntime,
   persistOracleSettings
 }) => {
+  requireUser = withReadingGeneration(requireUser, vaultClient);
   const readerEngagement = registerReaderEngagementRoutes(app, {config, vaultClient, requireUser});
   registerNotificationRoleRoutes(app, {config, vaultClient, requireUser, requireAdminGrant, serviceJson});
   const readerPageFetchTimeoutMs = normalizePositiveInteger(
@@ -1070,10 +1074,10 @@ export const registerMoonV3Routes = (app, {
   const readUserTagPreferences = async (discordUserId) =>
     normalizeTagPreferenceStore(await readUserScopedSetting(vaultClient, "moon.tag-preferences", discordUserId, {}));
 
-  const loadUserStateInputs = async (discordUserId) => {
+  const loadUserStateInputs = async (discordUserId, mediaId = "") => {
     const [progress, readState, following, tagPreferences] = await Promise.all([
-      vaultClient.getProgress(discordUserId),
-      vaultClient.getReadState(discordUserId),
+      vaultClient.getProgress(discordUserId, mediaId),
+      vaultClient.getReadState(discordUserId, mediaId),
       readUserScopedSetting(vaultClient, "moon.following", discordUserId, []),
       readUserTagPreferences(discordUserId)
     ]);
@@ -1083,6 +1087,15 @@ export const registerMoonV3Routes = (app, {
       following: normalizeArray(following).map(normalizeFollowingEntry),
       tagPreferences
     };
+  };
+
+  const loadHomeUserStateInputs = async discordUserId => {
+    const [reading,following,tagPreferences] = await Promise.all([
+      vaultClient.getHomeReadingState(discordUserId),
+      readUserScopedSetting(vaultClient,"moon.following",discordUserId,[]),
+      readUserTagPreferences(discordUserId)
+    ]);
+    return {...reading,following:normalizeArray(following).map(normalizeFollowingEntry),tagPreferences};
   };
 
   const buildUserLibraryStateFromInputs = (titles = [], inputs = {}) => {
@@ -1155,7 +1168,7 @@ export const registerMoonV3Routes = (app, {
     if (!resolvedTitle?.id) {
       return null;
     }
-    const inputs = userInputs || await loadUserStateInputs(discordUserId);
+    const inputs = userInputs || await loadUserStateInputs(discordUserId, resolvedTitle.id);
     return buildUserTitleStateFromInputs(resolvedTitle, inputs);
   };
 
@@ -1931,6 +1944,8 @@ export const registerMoonV3Routes = (app, {
   const requireRequestRoot = (handler) => withAdminAccess("requests", "root", handler);
   const requireUsersRead = (handler) => withAdminAccess("users", "read", handler);
   const requireUsersRoot = (handler) => withAdminAccess("users", "root", handler);
+
+  registerReadingStateRoutes(app,{root:requireUsersRoot,vaultClient});
   const requireDiscordRead = (handler) => withAdminAccess("discord", "read", handler);
   const requireDiscordWrite = (handler) => withAdminAccess("discord", "write", handler);
   const requireAiRead = (handler) => withAdminAccess("ai", "read", handler);
@@ -4997,22 +5012,29 @@ export const registerMoonV3Routes = (app, {
 
   app.get("/api/moon-v3/user/home", withUser(requireUser, async (req, res) => {
       const [cardPage, userInputs] = await Promise.all([
-        loadLibraryCardPageForUser({pageSize: 100, sort: "recent"}, req.user.discordUserId),
-        loadUserStateInputs(req.user.discordUserId)
+        Promise.all(["manga","manhwa","manhua","oel", ""].map(type => loadLibraryCardPageForUser({type,pageSize:type?4:16,sort:"recent"}, req.user.discordUserId)))
+          .then(pages => ({titles:[...pages.slice(0,4).flatMap(page=>page.titles),...pages[4].titles.filter(title=>!["manga","manhwa","manhua","oel"].includes(title.libraryTypeSlug))]})),
+        loadHomeUserStateInputs(req.user.discordUserId)
       ]);
       const activityIds = collectUserActivityTitleIds(userInputs);
       const activityTitles = await loadLibraryCardPageByIds(activityIds, req.user.discordUserId);
       const recentLibrary = buildUserLibraryStateFromInputs(cardPage.titles, userInputs);
       const activityLibrary = buildUserLibraryStateFromInputs(activityTitles, userInputs);
 
-    res.json(buildMoonHomePayload({
+    const homePayload = buildMoonHomePayload({
       titles: recentLibrary.titles.length ? recentLibrary.titles : cardPage.titles,
       requests: [],
-      bookshelf: activityLibrary.bookshelf,
+      bookshelf: activityLibrary.bookshelf.slice(0,8),
       following: activityLibrary.following,
+      followingUpdates: activityLibrary.followingTitles.filter(title=>title.ingestStatus === "ready" && title.ingestedChapterCount > 0).slice(0,8),
       discordUserId: req.user.discordUserId,
       tagPreferences: recentLibrary.tagPreferences
-      }));
+      });
+    if(req.query.layout === "overview") {
+      homePayload.shelves = homePayload.shelves.filter(shelf=>shelf.kind !== "tag");
+      for(const field of ["latestTitles","continueReading","requests","following"])homePayload[field]=[];
+    }
+    res.json(homePayload);
     }));
 
     app.get("/api/moon-v3/user/profile", withUser(requireUser, async (req, res) => {
@@ -5159,7 +5181,7 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.get("/api/moon-v3/user/library/cover/:titleId/source", withUser(requireUser, async (req, res) => {
-    const title = await loadLibraryTitle(req.params.titleId);
+    const title = await vaultClient.getRavenCover(req.params.titleId);
     const source = title ? buildLibraryCoverSource(title) : null;
     res.setHeader("Cache-Control", "no-store");
     if (!source) {
@@ -5205,7 +5227,7 @@ export const registerMoonV3Routes = (app, {
   app.get("/api/moon-v3/user/title/:titleId", withUser(requireUser, async (req, res) => {
     const [rawTitle, userInputs, requests] = await Promise.all([
       loadLibraryTitle(req.params.titleId),
-      loadUserStateInputs(req.user.discordUserId),
+      loadUserStateInputs(req.user.discordUserId, req.params.titleId),
       loadRequests()
     ]);
     const titleState = buildUserTitleStateFromInputs(rawTitle, userInputs);
@@ -5291,6 +5313,7 @@ export const registerMoonV3Routes = (app, {
       .map((chapter) => normalizeString(chapter.id))
       .filter(Boolean);
     await vaultClient.markTitleRead({
+      readingGeneration: req.readingGeneration,
       discordUserId: req.user.discordUserId,
       mediaId: titleState.title.id,
       chapterIds: availableChapterIds,
@@ -5319,13 +5342,14 @@ export const registerMoonV3Routes = (app, {
       return;
     }
     await vaultClient.markTitleUnread({
+      readingGeneration: req.readingGeneration,
       discordUserId: req.user.discordUserId,
       mediaId: titleState.title.id
     });
     const bookmarks = normalizeArray(await readUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, []));
     const nextBookmarks = bookmarks.filter((entry) => normalizeString(entry.titleId) !== normalizeString(titleState.title.id));
     if (nextBookmarks.length !== bookmarks.length) {
-      await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, nextBookmarks);
+      await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, nextBookmarks, {readingGeneration:req.readingGeneration});
     }
     await appendEventForUser({
       domain: "reader",
@@ -5357,6 +5381,7 @@ export const registerMoonV3Routes = (app, {
       .length;
     const completedAt = readIds.size >= availableCount && availableCount > 0 ? new Date().toISOString() : null;
     await vaultClient.markChapterRead({
+      readingGeneration: req.readingGeneration,
       discordUserId: req.user.discordUserId,
       mediaId: title.id,
       chapterId: chapter.id,
@@ -5389,6 +5414,7 @@ export const registerMoonV3Routes = (app, {
       return;
     }
     await vaultClient.markChapterUnread({
+      readingGeneration: req.readingGeneration,
       discordUserId: req.user.discordUserId,
       mediaId: title.id,
       chapterId: chapter.id,
@@ -5449,6 +5475,7 @@ export const registerMoonV3Routes = (app, {
       const completedAt = selectedReadIds.size >= availableCount && availableCount > 0 ? now : null;
       for (const chapterId of selectedIds) {
         await vaultClient.markChapterRead({
+      readingGeneration: req.readingGeneration,
           discordUserId: req.user.discordUserId,
           mediaId: title.id,
           chapterId,
@@ -5459,6 +5486,7 @@ export const registerMoonV3Routes = (app, {
     } else {
       for (const chapterId of selectedIds) {
         await vaultClient.markChapterUnread({
+      readingGeneration: req.readingGeneration,
           discordUserId: req.user.discordUserId,
           mediaId: title.id,
           chapterId,
@@ -5475,12 +5503,13 @@ export const registerMoonV3Routes = (app, {
       );
       clearedBookmarkCount = bookmarks.length - nextBookmarks.length;
       if (clearedBookmarkCount > 0) {
-        await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, nextBookmarks);
+        await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, nextBookmarks, {readingGeneration:req.readingGeneration});
       }
       const progressEntry = normalizeArray(await vaultClient.getProgress(req.user.discordUserId))
         .find((entry) => normalizeString(entry.mediaId) === normalizeString(title.id)) || null;
       if (progressEntry?.bookmark && selectedSet.has(normalizeString(progressEntry.bookmark.chapterId))) {
         await vaultClient.deleteProgress({
+      readingGeneration: req.readingGeneration,
           discordUserId: req.user.discordUserId,
           mediaId: title.id
         });
@@ -5874,7 +5903,7 @@ export const registerMoonV3Routes = (app, {
       createdAt: new Date().toISOString()
     };
     const next = [...bookmarks.filter((entry) => entry.id !== nextEntry.id), nextEntry];
-    await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, next);
+    await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, next, {readingGeneration:req.readingGeneration});
     await appendEventForUser({
       domain: "reader",
       eventType: "bookmark-created",
@@ -5891,7 +5920,7 @@ export const registerMoonV3Routes = (app, {
     const bookmarks = normalizeArray(await readUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, []));
     const removed = bookmarks.find((entry) => entry.id === req.params.bookmarkId) || null;
     const next = bookmarks.filter((entry) => entry.id !== req.params.bookmarkId);
-    await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, next);
+    await writeUserScopedSetting(vaultClient, "moon.reader.bookmarks", req.user.discordUserId, next, {readingGeneration:req.readingGeneration});
     if (removed) {
       await appendEventForUser({
         domain: "reader",
@@ -5914,6 +5943,7 @@ export const registerMoonV3Routes = (app, {
     const currentProgress = normalizeArray(await vaultClient.getProgress(req.user.discordUserId));
     const previousEntry = currentProgress.find((entry) => entry.mediaId === normalizeString(req.body.mediaId)) || null;
     const payload = await vaultClient.upsertProgress({
+      readingGeneration: req.readingGeneration,
       mediaId: req.body.mediaId,
       discordUserId: req.user.discordUserId,
       chapterLabel: req.body.chapterLabel,
@@ -5942,6 +5972,7 @@ export const registerMoonV3Routes = (app, {
     if (nextRatio >= 0.999 && previousRatio < 0.999) {
       if (normalizeString(req.body?.bookmark?.chapterId) && normalizeString(req.body?.mediaId)) {
         await vaultClient.markChapterRead({
+      readingGeneration: req.readingGeneration,
           discordUserId: req.user.discordUserId,
           mediaId: normalizeString(req.body.mediaId),
           chapterId: normalizeString(req.body.bookmark.chapterId),
@@ -5995,7 +6026,7 @@ export const registerMoonV3Routes = (app, {
     let resolvedChapterId = requestedChapterId;
     const [initialChapter, userInputs, bookmarks, storedPreferences] = await Promise.all([
       serviceJson(config.ravenBaseUrl, `/v1/reader/${encodeURIComponent(titleId)}/${encodeURIComponent(chapterId)}`),
-      loadUserStateInputs(discordUserId),
+      loadUserStateInputs(discordUserId, titleId),
       readUserScopedSetting(vaultClient, "moon.reader.bookmarks", discordUserId, []),
       readUserScopedSetting(vaultClient, "moon.reader.preferences", discordUserId, {})
     ]);

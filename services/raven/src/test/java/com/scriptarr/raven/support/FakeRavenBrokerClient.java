@@ -15,6 +15,26 @@ import java.util.Map;
  * In-memory Raven broker test double used by Raven unit tests.
  */
 public class FakeRavenBrokerClient implements RavenBrokerClient {
+    /** Atomically acknowledge the task and job projections in this isolated fake.
+     * @param taskId owned task identity @param payload checkpoint envelope @return durable acknowledgement
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public synchronized JsonNode checkpointOwnedDownload(String taskId, Map<String,Object> payload) {
+        Map<String,JsonNode> oldJobs = new LinkedHashMap<>(jobs), oldDownloads = new LinkedHashMap<>(downloadTasks);
+        Map<String,Map<String,JsonNode>> oldTasks = new LinkedHashMap<>();
+        jobTasks.forEach((key,value) -> oldTasks.put(key,new LinkedHashMap<>(value)));
+        try {
+            Map<String,Object> job = (Map<String,Object>)payload.get("job"), task = (Map<String,Object>)payload.get("jobTask");
+            putJob(String.valueOf(job.get("jobId")),job);
+            putJobTask(String.valueOf(job.get("jobId")),String.valueOf(task.get("taskId")),task);
+            putDownloadTask(taskId,(Map<String,Object>)payload.get("task"));
+            return objectMapper.valueToTree(Map.of("committed",true,"sequence",payload.get("sequence"),"taskId",taskId));
+        } catch(RuntimeException error) {
+            jobs.clear(); jobs.putAll(oldJobs); downloadTasks.clear(); downloadTasks.putAll(oldDownloads);
+            jobTasks.clear(); jobTasks.putAll(oldTasks); throw error;
+        }
+    }
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Map<String, JsonNode> settings = new LinkedHashMap<>();
     private final Map<String, JsonNode> secrets = new LinkedHashMap<>();
@@ -97,6 +117,15 @@ public class FakeRavenBrokerClient implements RavenBrokerClient {
     @Override
     public JsonNode listLibraryTitleCards(Map<String, String> query) {
         listLibraryTitleCardsCalls += 1;
+        if (query.containsKey("identityOf")) {
+            JsonNode requested = titles.get(query.get("identityOf"));
+            List<String> ids = requested == null ? List.of() : titles.values().stream()
+                .filter(title -> title.path("libraryTypeSlug").asText().equals(requested.path("libraryTypeSlug").asText())
+                    && com.scriptarr.raven.library.LibraryNaming.slugifySegment(title.path("title").asText())
+                        .equals(com.scriptarr.raven.library.LibraryNaming.slugifySegment(requested.path("title").asText())))
+                .map(title -> title.path("id").asText()).toList();
+            return objectMapper.valueToTree(Map.of("candidateIds", ids));
+        }
         int pageSize = 60;
         try {
             pageSize = Integer.parseInt(query.getOrDefault("pageSize", "60"));

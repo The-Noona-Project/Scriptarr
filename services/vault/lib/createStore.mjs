@@ -1,3 +1,6 @@
+import {withOwnedDownloadCheckpoint} from "./ownedDownloadCheckpoint.mjs";
+import {transactionalPool} from "./transactionalPool.mjs";
+import {withReadingStateReset} from "./readingStateReset.mjs";
 import {preparePortalStateCommit, commitMysqlPortalState} from "./portalStateCommit.mjs";
 import {createHash, randomUUID} from "node:crypto";
 
@@ -1518,7 +1521,7 @@ const createMemoryStore = (options = {}) => {
 
   const scopedReset = createScopedContentReset({repository: conversionRepository,
     ...createMemoryScopedResetAdapter({state, resolveTitleId: resolveMemoryRavenTitleId, catalogKeyFor: ravenCatalogKeyFor, normalizeTitle: normalizeRavenTitle})});
-  return {
+  return withReadingStateReset(withOwnedDownloadCheckpoint({
     ...conversions,
     ...scopedReset,
     driver: "memory",
@@ -1931,8 +1934,9 @@ const createMemoryStore = (options = {}) => {
       });
       return state.progress.get(readStateKey(entry.discordUserId, entry.mediaId));
     },
-    async getProgressByUser(discordUserId) {
-      return Array.from(state.progress.values()).filter((entry) => entry.discordUserId === discordUserId);
+    async getProgressByUser(discordUserId, mediaId = "") {
+      if (mediaId) mediaId = resolveMemoryRavenTitleId(mediaId);
+      return Array.from(state.progress.values()).filter((entry) => entry.discordUserId === discordUserId && (!mediaId || entry.mediaId === mediaId));
     },
     async deleteProgress(payload = {}) {
       const normalizedUserId = normalizeString(payload.discordUserId);
@@ -1946,7 +1950,7 @@ const createMemoryStore = (options = {}) => {
     },
     async getReadStateByUser(discordUserId, mediaId = "") {
       const normalizedUserId = normalizeString(discordUserId);
-      const normalizedMediaId = normalizeString(mediaId);
+      const normalizedMediaId = mediaId ? resolveMemoryRavenTitleId(mediaId) : "";
       const titleStates = normalizedMediaId
         ? [getMemoryTitleState(normalizedUserId, normalizedMediaId)].filter(Boolean)
         : Array.from(state.titleReadStates.values()).filter((entry) => entry.discordUserId === normalizedUserId);
@@ -2071,6 +2075,14 @@ const createMemoryStore = (options = {}) => {
       ));
     },
     async listRavenTitleCards(query = {}) {
+      if (query.identityOf) {
+        const requested = state.ravenTitles.get(resolveMemoryRavenTitleId(query.identityOf));
+        const readerKey = title => `${title.libraryTypeSlug}:${String(title.title || "").trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"") || "manga"}`;
+        const key = requested ? readerKey(requested) : "";
+        return {candidateIds: requested ? Array.from(state.ravenTitles.values())
+          .filter(title => title.id === requested.id || key && readerKey(title) === key)
+          .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)).map(title => title.id) : []};
+      }
       const exactIds = normalizeCardIds(query.ids);
       const resolvedExactIds = exactIds.length ? exactIds.map(resolveMemoryRavenTitleId) : [];
       return buildRavenTitleCardPage(Array.from(state.ravenTitles.values()), {
@@ -2105,6 +2117,15 @@ const createMemoryStore = (options = {}) => {
         return null;
       }
       return normalizeRavenTitle(title, Array.from((state.ravenChapters.get(resolvedTitleId) || new Map()).values()));
+    },
+    async getRavenCover(titleId) {
+      const title = state.ravenTitles.get(resolveMemoryRavenTitleId(titleId));
+      if (!title) return null;
+      const chapters = Array.from(state.ravenChapters.get(title.id)?.values() || [])
+        .filter(chapter => chapter.available !== false && chapter.ingestStatus === "ready" && chapter.pageCount > 0
+          && chapter.ingestedPageCount >= chapter.pageCount && hasCurrentReaderRevision(chapter))
+        .sort((a,b) => String(a.chapterNumber || a.id).localeCompare(String(b.chapterNumber || b.id),"en",{numeric:true}));
+      return {id:title.id,coverUrl:title.coverUrl || "",chapters:chapters.slice(0,1)};
     },
     async getRavenTitleSummary(titleId, {discordUserId = ""} = {}) {
       const normalizedTitleId = resolveMemoryRavenTitleId(titleId);
@@ -2336,14 +2357,14 @@ const createMemoryStore = (options = {}) => {
       state.jobTasks.set(normalized.taskId, normalized);
       return normalized;
     }
-  };
+  }, {state}), {state});
 };
 
 const createMysqlStore = (config) => {
   const sessionTtlMs = resolveSessionTtlMs(config.sessionTtlMs ?? SESSION_TTL_MS, {
     allowShort: Object.hasOwn(config, "sessionTtlMs")
   });
-  const pool = boundedMysqlPool(mysql.createPool({
+  const pool = transactionalPool(boundedMysqlPool(mysql.createPool({
     host: config.mysql.host,
     port: config.mysql.port,
     user: config.mysql.user,
@@ -2355,7 +2376,7 @@ const createMysqlStore = (config) => {
     connectTimeout: 5000,
     waitForConnections: true,
     queueLimit: 100
-  }), {onTiming: timing => config.logger?.warn?.("Database operation timing.", timing)});
+  }), {onTiming: timing => config.logger?.warn?.("Database operation timing.", timing)}));
   const conversionRepository = createMysqlConversionRepository(pool);
 
   const init = async () => {
@@ -3253,20 +3274,7 @@ const createMysqlStore = (config) => {
     finishedAt: row.finished_at ? row.finished_at.toISOString() : null,
     updatedAt: row.updated_at.toISOString()
   });
-  const withTransaction = async (handler) => {
-    const connection = await pool.getConnection();
-    try {
-      await connection.beginTransaction();
-      const result = await handler(connection);
-      await connection.commit();
-      return result;
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
-  };
+  const withTransaction = handler => pool.transaction(handler);
   const isDuplicateKeyError = (error) => Number(error?.errno) === 1062 || String(error?.code || "") === "ER_DUP_ENTRY";
   const acquireRequestWorkLock = async (connection, request, requestId) => {
     if (!requestStatusUsesWorkLock(request?.status) || !normalizeString(request?.workKeyHash) || !normalizeString(request?.workKey)) {
@@ -3354,7 +3362,7 @@ const createMysqlStore = (config) => {
 
   const scopedReset = createScopedContentReset({repository: conversionRepository,
     ...createMysqlScopedResetAdapter({resolveTitleId: resolveMysqlRavenTitleId, catalogKeyFor: ravenCatalogKeyFor, toJob: toVaultJob, toTask: toVaultJobTask, toTitle: toRavenTitle, toChapter: toRavenChapter})});
-  return {
+  return withReadingStateReset(withOwnedDownloadCheckpoint({
     ...conversions,
     ...scopedReset,
     driver: "mysql",
@@ -4018,8 +4026,9 @@ const createMysqlStore = (config) => {
       `, [entry.mediaId, entry.discordUserId, entry.chapterLabel, entry.positionRatio, entry.bookmark ? JSON.stringify(entry.bookmark) : null]);
       return entry;
     },
-    async getProgressByUser(discordUserId) {
-      const [rows] = await pool.query("SELECT * FROM media_progress WHERE discord_user_id = ? ORDER BY updated_at DESC", [discordUserId]);
+    async getProgressByUser(discordUserId, mediaId = "") {
+      if (mediaId) mediaId = await resolveMysqlRavenTitleId(mediaId);
+      const [rows] = await pool.query(`SELECT * FROM media_progress WHERE discord_user_id = ?${mediaId ? " AND media_id = ?" : ""} ORDER BY updated_at DESC`, mediaId ? [discordUserId,mediaId] : [discordUserId]);
       return rows.map((row) => ({
         mediaId: row.media_id,
         discordUserId: row.discord_user_id,
@@ -4053,7 +4062,7 @@ const createMysqlStore = (config) => {
       };
     },
     async getReadStateByUser(discordUserId, mediaId = "") {
-      const normalizedMediaId = normalizeString(mediaId);
+      const normalizedMediaId = mediaId ? await resolveMysqlRavenTitleId(mediaId) : "";
       const titleWhereSql = normalizedMediaId ? "WHERE discord_user_id = ? AND media_id = ?" : "WHERE discord_user_id = ?";
       const titleParams = normalizedMediaId ? [discordUserId, normalizedMediaId] : [discordUserId];
       const chapterWhereSql = normalizedMediaId ? "WHERE discord_user_id = ? AND media_id = ?" : "WHERE discord_user_id = ?";
@@ -4324,6 +4333,20 @@ const createMysqlStore = (config) => {
       }
       const [chapterRows] = await pool.query("SELECT * FROM raven_chapters WHERE title_id = ?", [resolvedTitleId]);
       return toRavenTitle(titleRows[0], chapterRows.map(toRavenChapter));
+    },
+    async getRavenCover(titleId) {
+      const resolved = await resolveMysqlRavenTitleId(titleId);
+      const [titles] = await pool.query("SELECT title_id,cover_url FROM raven_titles WHERE title_id=? LIMIT 1",[resolved]);
+      if (!titles[0]) return null;
+      const [chapters] = await pool.query(`SELECT * FROM raven_chapters WHERE title_id=? AND is_available=1
+        AND ingest_status='ready' AND page_count>0 AND ingested_page_count>=page_count
+        AND (ingest_revision REGEXP '^avif-[a-f0-9]{16}$' OR (ingest_revision REGEXP '^webp-[a-f0-9]{16}$'
+          AND JSON_EXTRACT(ingest_segments_json,'$.segmentsReady')=TRUE
+          AND CAST(JSON_UNQUOTE(JSON_EXTRACT(ingest_segments_json,'$.sourcePageCount')) AS UNSIGNED)=page_count
+          AND CAST(JSON_UNQUOTE(JSON_EXTRACT(ingest_segments_json,'$.expectedSegmentCount')) AS UNSIGNED)>=page_count
+          AND JSON_EXTRACT(ingest_segments_json,'$.ingestedSegmentCount')=JSON_EXTRACT(ingest_segments_json,'$.expectedSegmentCount')))
+        ORDER BY CAST(chapter_number AS DECIMAL(16,6)),chapter_number,chapter_id LIMIT 1`,[resolved]);
+      return {id:resolved,coverUrl:titles[0].cover_url || "",chapters:chapters.map(toRavenChapter)};
     },
     async getRavenTitleSummary(titleId, {discordUserId = ""} = {}) {
       const normalizedTitleId = await resolveMysqlRavenTitleId(titleId);
@@ -5118,7 +5141,7 @@ const createMysqlStore = (config) => {
       const [rows] = await pool.query("SELECT * FROM vault_job_tasks WHERE task_id = ? LIMIT 1", [normalized.taskId]);
       return rows[0] ? toVaultJobTask(rows[0]) : null;
     }
-  };
+  }, {pool}), {pool});
 };
 
 export const createStore = (config = {}) => createCachedStore(config.driver === "mysql" ? createMysqlStore(config) : createMemoryStore(config));

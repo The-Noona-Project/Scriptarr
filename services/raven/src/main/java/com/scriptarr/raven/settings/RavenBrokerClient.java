@@ -136,6 +136,17 @@ public interface RavenBrokerClient {
      */
     JsonNode putDownloadTask(String taskId, Map<String, Object> payload) throws IOException, InterruptedException;
 
+    /** Commit an owned task and both job projections as one idempotent checkpoint.
+     * @param taskId stable owned task identity
+     * @param payload frozen checkpoint envelope and monotonic sequence
+     * @return durable acknowledgement
+     * @throws IOException when atomic checkpoint support is unavailable
+     * @throws InterruptedException when interrupted
+     */
+    default JsonNode checkpointOwnedDownload(String taskId, Map<String, Object> payload) throws IOException, InterruptedException {
+        throw new IOException("Atomic owned checkpoints are unavailable.");
+    }
+
     /**
      * Remove a persisted Raven download task snapshot.
      *

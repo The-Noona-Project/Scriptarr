@@ -118,3 +118,8 @@ Library pages use compact title projections and calculate chapter readiness only
 Concurrent session checks share pending reads while retaining session expiry, logout, and permission-change invalidation. Slow database operations and failed HTTP requests produce redacted timing diagnostics so administrators can distinguish database delays from connection failures.
 
 Download checkpoint comparisons use exact task lookups. Full history remains available for recovery; task writes invalidate both scoped reads and history caches.
+
+Reading activity can be reset independently of library content. The dedicated owner workflow retains follows,
+saved titles, notification delivery, accounts, catalogue data and download history. Old browser writes are rejected
+after the reset instead of restoring previous progress. Owned download checkpoints commit their task and job
+projections together; interrupted acknowledgements can be retried without duplicating accepted work.

@@ -15,6 +15,7 @@ import {
 import {buildMoonLoginPageHref, normalizeLoginReturnTo} from "./loginReturnTo.js";
 import {LIVE_INVALIDATE_EVENT, shouldRefreshUrlForLiveDomains} from "./live.js";
 import {beginGlobalLoadingActivity} from "./loadingActivity.js";
+import {readingGenerationHeaders, observeReadingGeneration} from "../../shared/readingGeneration.js";
 import {requestWithReadRecovery} from "../../shared/readRecovery.js";
 
 /**
@@ -30,6 +31,7 @@ const requestOnce = async (url, options = {}) => {
     const response = await fetch(url, {
       ...fetchOptions,
       headers: {
+        ...readingGenerationHeaders(),
         ...(json == null ? {} : {"Content-Type": "application/json"}),
         ...(options.headers || {})
       },
@@ -47,6 +49,7 @@ const requestOnce = async (url, options = {}) => {
       }
     }
 
+    observeReadingGeneration({payload});
     return {
       ok: response.ok,
       status: response.status,

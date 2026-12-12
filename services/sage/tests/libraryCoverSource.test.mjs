@@ -5,6 +5,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {buildLibraryCoverSource, buildTitleCoverFields} from "../lib/libraryCoverSource.mjs";
 
+test("ordinary title/ingest timestamps do not invalidate unchanged cover art",()=>{
+  const title={id:"title",coverUrl:"https://art.example/cover.jpg",updatedAt:"2026-12-01",metadataMatchedAt:"2026-12-01"};
+  assert.equal(buildTitleCoverFields(title).coverRevision,buildTitleCoverFields({...title,updatedAt:"2026-12-12",metadataMatchedAt:"2026-12-12"}).coverRevision);
+});
+
 /**
  * Build a complete ready chapter for cover-selection boundary cases.
  * @param {number | string} number Chapter number.

@@ -103,6 +103,7 @@ test("working external artwork stays preferred and missing fallback never create
     fetchFallback: async () => {fallbackRequests++; throw new Error("unexpected fallback");}};
   assert.equal((await ensure(source)).sourceKind, "remote");
   assert.equal((await ensure(source)).status, "cached");
+  assert.equal((await ensure({...source,fallbackPagePath:source.fallbackPagePath.replace(/rev=(?:avif|webp)-[a-f0-9]{16}/, "rev=avif-ffffffffffffffff")})).status,"cached");
   assert.equal(requests, 1); assert.equal(fallbackRequests, 0);
   await assert.rejects(ensure({titleId: "empty-title"}), /No usable cover/);
   await assert.rejects(ensure({titleId: "title-1", fallbackPagePath,

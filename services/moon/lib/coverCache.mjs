@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import {readerResponseMatchesSelector} from "./readerImageIdentity.mjs";
+import {createCoverWorkQueue} from "./coverWorkQueue.mjs";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 10_000;
@@ -55,13 +56,13 @@ export const validateCoverFallbackPath = (titleId, value = "") => {
  * @param {string} contentType Upstream media type.
  * @returns {Promise<Buffer>} Derived WebP bytes.
  */
-const convert = async (input, contentType) => {
+const convert = async (input, contentType, portrait = false) => {
   const type = String(contentType || "").split(";")[0].trim().toLowerCase();
   if (!Buffer.isBuffer(input) || !input.length || input.length > MAX_BYTES || (type && !RASTER_TYPES.has(type))) {
     throw new Error("Cover source did not return a supported bounded raster image.");
   }
   return sharp(input, {limitInputPixels: 24_000_000}).rotate()
-    .resize({width: 512, height: 768, fit: "inside", withoutEnlargement: true}).webp({quality: 82}).toBuffer();
+    .resize({width: 512, height: 768, fit: portrait ? "cover" : "inside", position: "north", withoutEnlargement: true}).webp({quality: 82}).toBuffer();
 };
 
 /**
@@ -74,6 +75,7 @@ const convert = async (input, contentType) => {
  */
 export const createCoverCache = ({cacheDir, fetchImpl = fetch, now = Date.now}) => {
   const remoteFailures = new Map();
+  const cold = createCoverWorkQueue(2);
   /** @param {string} file Derived cache path. @returns {Promise<Buffer|null>} Existing thumbnail. */
   const read = async (file) => {
     try {return await fs.readFile(file);} catch (error) {if (error?.code !== "ENOENT") throw error; return null;}
@@ -101,20 +103,25 @@ export const createCoverCache = ({cacheDir, fetchImpl = fetch, now = Date.now}) 
   };
   return async ({titleId, coverUrl = "", coverRevision = "latest", fallbackPagePath = "", fetchFallback, authorizeFallback}) => {
     const fallback = validateCoverFallbackPath(titleId, fallbackPagePath);
+    const artKey = createHash("sha256").update(JSON.stringify([titleId, coverUrl, coverRevision])).digest("hex");
     const key = createHash("sha256").update(JSON.stringify([titleId, coverUrl, coverRevision, fallback])).digest("hex");
-    const remoteFile = path.resolve(cacheDir, `${key}-remote.webp`), fallbackFile = path.resolve(cacheDir, `${key}-reader.webp`);
+    const remoteFile = path.resolve(cacheDir, `${artKey}-remote.webp`), fallbackFile = path.resolve(cacheDir, `${key}-reader-portrait.webp`);
     if (coverUrl) {
       const cached = await read(remoteFile);
       if (cached) return {status: "cached", sourceKind: "remote", bytes: cached.length, buffer: cached, cacheFile: remoteFile};
-      if (!fallback || (remoteFailures.get(key) || 0) <= now()) {
+      if (!fallback || (remoteFailures.get(artKey) || 0) <= now()) {
         try {
-          const {buffer, inputBytes} = await fetchRemote(coverUrl);
-          await write(remoteFile, buffer); remoteFailures.delete(key);
+          const {buffer, inputBytes} = await cold(`${artKey}:remote`, async () => {
+            const result = await fetchRemote(coverUrl);
+            await write(remoteFile, result.buffer);
+            return result;
+          });
+          remoteFailures.delete(artKey);
           return {status: "converted", sourceKind: "remote", bytes: buffer.length, buffer, cacheFile: remoteFile,
             inputBytes, outputBytes: buffer.length, bytesSaved: Math.max(0, inputBytes - buffer.length)};
         } catch (error) {
           if (!fallback) throw error;
-          remoteFailures.set(key, now() + REMOTE_RETRY_MS);
+          remoteFailures.set(artKey, now() + REMOTE_RETRY_MS);
           if (remoteFailures.size > 256) remoteFailures.delete(remoteFailures.keys().next().value);
         }
       }
@@ -146,8 +153,11 @@ export const createCoverCache = ({cacheDir, fetchImpl = fetch, now = Date.now}) 
       || !Buffer.isBuffer(response.body) || !response.body.length || response.body.length > MAX_BYTES) {
       throw new Error("Cover source did not return a supported bounded raster image.");
     }
-    const buffer = await convert(response.body, response.headers["content-type"]);
-    await write(fallbackFile, buffer);
+    const buffer = await cold(`${key}:reader:${createHash("sha256").update(response.body).digest("hex")}`, async () => {
+      const result = await convert(response.body, response.headers["content-type"], true);
+      await write(fallbackFile, result);
+      return result;
+    });
     return {status: "converted", sourceKind: "reader", bytes: buffer.length, buffer, cacheFile: fallbackFile,
       inputBytes: response.body.length, outputBytes: buffer.length, bytesSaved: Math.max(0, response.body.length - buffer.length)};
   };

@@ -316,3 +316,11 @@ While loading, totals remain unknown rather than showing zero. Temporary failure
 ### Temporary connection recovery
 
 Title pages and the reader retry brief session or data interruptions before offering **Retry** and **Back to library**. Already displayed reading content and position stay visible while reconnecting. A confirmed expired session still opens Discord login at the original page, and denied access remains blocked. Reading actions and progress writes are never automatically replayed by this recovery flow.
+
+## Home and cover recovery
+
+Home shows your active bookshelf, four library grids, library search, and recent chapters from followed titles.
+The layout adapts to phones, desktop, and ultrawide screens. Cover images retry brief delivery failures; use
+Retry cover if automatic recovery ends. Missing artwork uses a portrait preview of the first readable page.
+An owner-wide reading reset clears positions, read history and bookmarks while keeping follows and saved titles.
+An already-open reader refreshes when it detects that reset. Downloaded chapters remain available.

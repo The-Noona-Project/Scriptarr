@@ -31,6 +31,7 @@ const resolveStatusLine = (item, shelfKind) => {
   }
 
   if (item?.latestChapter) {
+    if (item?.ingestStatus && item.ingestStatus !== "ready") return "Preparing chapters";
     return `Latest ${item.latestChapter}`;
   }
 
@@ -46,7 +47,8 @@ const resolveMetaLine = (item, shelfKind) => {
     return `${formatProgress(item?.positionRatio || 0)} read`;
   }
 
-  const chapterCount = Number.parseInt(String(item?.chaptersDownloaded || item?.chapterCount || 0), 10) || 0;
+  const chapterCount = Number.isInteger(item?.ingestedChapterCount) ? item.ingestedChapterCount
+    : Number.parseInt(String(item?.chaptersDownloaded || item?.chapterCount || 0), 10) || 0;
   if (chapterCount > 0) {
     return `${chapterCount} chapter${chapterCount === 1 ? "" : "s"}`;
   }
@@ -59,19 +61,19 @@ const resolveMetaLine = (item, shelfKind) => {
  *
  * @param {{
  *   item: Record<string, any>,
- *   shelfKind: string
+ *   shelfKind: string,
+ *   priority?: boolean,
+ *   reveal?: boolean
  * }} props
  * @returns {import("react").ReactNode}
  */
-export const HomeArtCard = ({item, shelfKind}) => {
+export const HomeArtCard = ({item, shelfKind, priority = false, reveal = true}) => {
   const artHref = resolveArtHref(item, shelfKind);
   const titleHref = resolveTitleHref(item);
   const titleText = item?.title || "Untitled";
   const tags = Array.isArray(item?.tags) ? item.tags.filter(Boolean).slice(0, 3) : [];
 
-  return (
-    <HoverCard
-      trigger={(
+  const card = (
         <article className="moon-home-art-card">
           <Link href={artHref} className="moon-home-art-card-art" aria-label={`Read ${titleText}`}>
             <CoverImage
@@ -79,6 +81,7 @@ export const HomeArtCard = ({item, shelfKind}) => {
               coverUrl={item?.coverUrl || ""}
               coverThumbUrl={item?.coverThumbUrl || ""}
               fallbackClassName="moon-home-art-card-fallback"
+              loading={priority ? "eager" : "lazy"}
             />
             <div className="moon-home-art-card-shade" />
           </Link>
@@ -88,7 +91,11 @@ export const HomeArtCard = ({item, shelfKind}) => {
             <span>{resolveMetaLine(item, shelfKind)}</span>
           </Link>
         </article>
-      )}
+  );
+  if (!reveal) return card;
+  return (
+    <HoverCard
+      trigger={card}
       className="moon-home-hover-card"
       direction="column"
       gap="10"

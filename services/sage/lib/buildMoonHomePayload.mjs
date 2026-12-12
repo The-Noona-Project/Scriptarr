@@ -116,8 +116,8 @@ const buildRecentShelves = (titles = []) => {
       typeSlug,
       typeLabel,
       title: `Recently added to ${typeLabel}`,
-      subtitle: `Fresh ${typeLabel.toLowerCase()} pulled into Moon.`,
-      items: items.slice(0, 18)
+      subtitle: `Recently added ${typeLabel.toLowerCase()} titles.`,
+      items: items.slice(0, 4)
     };
   });
 };
@@ -174,6 +174,7 @@ const buildTagShelves = ({titles = [], bookshelf = [], tagPreferences = {}}) => 
  *   requests?: Array<Record<string, any>>,
  *   bookshelf?: Array<Record<string, any>>,
  *   following?: Array<Record<string, any>>,
+ *   followingUpdates?: Array<Record<string, any>>,
  *   discordUserId?: string,
  *   tagPreferences?: {likedTags?: string[], dislikedTags?: string[]}
  * }} input
@@ -191,6 +192,7 @@ export const buildMoonHomePayload = ({
   requests = [],
   bookshelf = [],
   following = [],
+  followingUpdates = [],
   discordUserId = "",
   tagPreferences = {}
 } = {}) => {
@@ -221,6 +223,7 @@ export const buildMoonHomePayload = ({
     continueReading: normalizedBookshelf,
     requests: normalizeArray(requests).filter((entry) => normalizeString(entry.requestedBy?.discordUserId) === normalizeString(discordUserId)),
     following: normalizeArray(following),
+    followingUpdates: normalizeArray(followingUpdates).slice(0,8),
     tagPreferences: normalizeTagPreferenceStore(tagPreferences),
     shelves
   };

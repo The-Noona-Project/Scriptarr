@@ -114,6 +114,8 @@ public class DownloaderService {
     private final Map<String, Long> ingestProgressPersistedAt = new ConcurrentHashMap<>();
     private final Map<String, String> bulkTaskDispatches = new ConcurrentHashMap<>();
     private final AtomicLong queueSequence = new AtomicLong();
+    private final Map<String, Object> checkpointLocks = new ConcurrentHashMap<>();
+    private final Map<String, Long> checkpointSequences = new ConcurrentHashMap<>();
     private volatile int configuredActiveTitleDownloads = RavenDownloadRuntimeSettings.DEFAULT_ACTIVE_TITLE_DOWNLOADS;
     private TitleTaskScheduler queueWorker = createQueueWorker(configuredActiveTitleDownloads);
     private java.util.concurrent.ExecutorService pageDownloadWorker = createPageDownloadWorker();
@@ -287,7 +289,7 @@ public class DownloaderService {
                     }
                     copyIfPresent(detailsNode, task, "startedAt");
                     copyNumberIfPresent(detailsNode, task, "downloadSpeedBytesPerSecond");
-                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
                         if (detailsNode.has(key)) task.put(key, brokerClientValue(detailsNode.path(key)));
                     }
                     if (restoredSortOrder < 0) {
@@ -523,7 +525,7 @@ public class DownloaderService {
                     if (taskId.equals(node.path("taskId").asText())) {
                         existing = brokerClientPayloadToMap(node);
                         Map<String, Object> detail = normalizeMap(existing.get("details"));
-                        for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "selectedMetadata", "selectedDownload", "actualProgressAt", "stage")) {
+                        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "selectedMetadata", "selectedDownload", "actualProgressAt", "stage")) {
                             if (!existing.containsKey(key) && detail.containsKey(key)) existing.put(key, detail.get(key));
                         }
                         break;
@@ -1016,7 +1018,7 @@ public class DownloaderService {
                 if (!taskId.equals(node.path("taskId").asText())) continue;
                 Map<String, Object> restored = brokerClientPayloadToMap(node);
                 Map<String, Object> details = normalizeMap(restored.get("details"));
-                for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
+                for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
                     if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                 }
                 Map<String, Object> stable = new ConcurrentHashMap<>();
@@ -1973,14 +1975,33 @@ public class DownloaderService {
     }
 
     private void persistTaskSnapshot(String taskId, Map<String, Object> task) {
+        synchronized (checkpointLocks.computeIfAbsent(taskId, ignored -> new Object())) {
+            persistTaskSnapshotLocked(taskId, task);
+        }
+    }
+
+    private void persistTaskSnapshotLocked(String taskId, Map<String, Object> task) {
         task.remove("persistenceError");
         try {
+            boolean owned = !normalizeString(task.get("bulkRunId")).isBlank();
+            long sequence = 0L;
+            if (owned) {
+                sequence = Math.max(toLong(task.get("checkpointSequence")), checkpointSequences.getOrDefault(taskId, 0L)) + 1L;
+                checkpointSequences.put(taskId, sequence);
+                task.put("checkpointSequence", sequence);
+            }
             task.put("details", buildTaskDetails(task));
             String jobId = String.valueOf(task.getOrDefault("jobId", taskId));
-            if (normalizeString(task.get("bulkRunId")).isBlank()) brokerClient.putDownloadTask(taskId, task);
-            brokerClient.putJob(jobId, buildJobPayload(jobId, task));
-            brokerClient.putJobTask(jobId, jobTaskId(jobId), buildJobTaskPayload(jobId, task));
-            if (!normalizeString(task.get("bulkRunId")).isBlank()) brokerClient.putDownloadTask(taskId, task);
+            if (owned) {
+                JsonNode receipt = brokerClient.checkpointOwnedDownload(taskId, Map.of("task", task,
+                    "job", buildJobPayload(jobId, task), "jobTask", buildJobTaskPayload(jobId, task), "sequence", sequence));
+                if (receipt == null || !receipt.path("committed").asBoolean() || receipt.path("sequence").asLong() != sequence
+                    || !taskId.equals(receipt.path("taskId").asText())) throw new IllegalStateException("Owned checkpoint was not acknowledged.");
+            } else {
+                brokerClient.putDownloadTask(taskId, task);
+                brokerClient.putJob(jobId, buildJobPayload(jobId, task));
+                brokerClient.putJobTask(jobId, jobTaskId(jobId), buildJobTaskPayload(jobId, task));
+            }
         } catch (Exception error) {
             if (!normalizeString(task.get("bulkRunId")).isBlank() || task.containsKey("chapterRepair")
                 || ChapterSelection.explicit(normalizeMap(task.get("selectedDownload")))) {
@@ -2037,7 +2058,7 @@ public class DownloaderService {
         details.put("sortOrder", taskSortOrder(task));
         details.put("startedAt", String.valueOf(task.getOrDefault("startedAt", "")));
         details.put("downloadSpeedBytesPerSecond", toLong(task.get("downloadSpeedBytesPerSecond")));
-        for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
             if (task.containsKey(key)) details.put(key, task.get(key));
         }
         return details;
@@ -2727,7 +2748,7 @@ public class DownloaderService {
                     Map<String, Object> restored = brokerClientPayloadToMap(node);
                     Map<String, Object> details = normalizeMap(restored.get("details"));
                     if (normalizeString(details.get("bulkRunId")).isBlank() && !details.containsKey("chapterRepair")) break;
-                    for (String key : List.of("bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
+                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
                         if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                     }
                     Map<String, Object> stable = new ConcurrentHashMap<>();

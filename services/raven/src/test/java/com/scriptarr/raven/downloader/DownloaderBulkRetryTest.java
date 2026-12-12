@@ -85,9 +85,9 @@ class DownloaderBulkRetryTest {
     void lostWriteAcknowledgementReattachesQueuedReceiptWithoutAnExtraAttempt() throws Exception {
         AtomicBoolean loseAck = new AtomicBoolean();
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
-            @Override public JsonNode putDownloadTask(String id, Map<String, Object> task) {
-                JsonNode saved = super.putDownloadTask(id, task);
-                if (task.containsKey("bulkRetryAttempt") && loseAck.compareAndSet(true, false)) throw new IllegalStateException("Write response lost.");
+            @Override public JsonNode checkpointOwnedDownload(String id, Map<String, Object> envelope) {
+                JsonNode saved = super.checkpointOwnedDownload(id, envelope);
+                if (((Map<?, ?>)envelope.get("task")).containsKey("bulkRetryAttempt") && loseAck.compareAndSet(true, false)) throw new IllegalStateException("Write response lost.");
                 return saved;
             }
         };
@@ -258,9 +258,9 @@ class DownloaderBulkRetryTest {
                 rows.forEach(row -> ((com.fasterxml.jackson.databind.node.ObjectNode) row).remove("sortOrder"));
                 return rows;
             }
-            @Override public JsonNode putDownloadTask(String id, Map<String, Object> task) {
-                JsonNode saved = super.putDownloadTask(id, task);
-                if (task.containsKey("networkWait") && loseWaitResponse.compareAndSet(true, false)) throw new IllegalStateException("Lost network-wait response.");
+            @Override public JsonNode checkpointOwnedDownload(String id, Map<String, Object> envelope) {
+                JsonNode saved = super.checkpointOwnedDownload(id, envelope);
+                if (((Map<?, ?>)envelope.get("task")).containsKey("networkWait") && loseWaitResponse.compareAndSet(true, false)) throw new IllegalStateException("Lost network-wait response.");
                 return saved;
             }
         };

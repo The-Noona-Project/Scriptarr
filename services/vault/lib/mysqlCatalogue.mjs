@@ -82,6 +82,17 @@ export const createMysqlCatalogue = ({pool, buildPage, catalogKey}) => {
     return result;
   };
   return {resolveIds, async list(query = {}) {
+    if (query.identityOf) {
+      const [resolved] = await resolveIds([query.identityOf]);
+      const [rows] = await pool.query(`SELECT t.title_id FROM raven_titles t
+        JOIN raven_titles requested ON requested.title_id=?
+        WHERE t.title_id=requested.title_id OR (t.library_type_slug=requested.library_type_slug
+          AND COALESCE(NULLIF(TRIM(BOTH '-' FROM REGEXP_REPLACE(LOWER(t.title),'[^a-z0-9]+','-')),''),'manga')
+            =COALESCE(NULLIF(TRIM(BOTH '-' FROM REGEXP_REPLACE(LOWER(requested.title),'[^a-z0-9]+','-')),''),'manga'))
+        ORDER BY t.title ASC,t.title_id ASC LIMIT 101`, [resolved]);
+      if (rows.length > 100) throw new Error("Title identity has too many candidates.");
+      return {candidateIds: rows.map(row => row.title_id)};
+    }
     const exact = ids(query.ids), resolved = exact.length ? [...new Set(await resolveIds(exact))] : [];
     const [rows] = await pool.query(`SELECT ${columns} FROM raven_titles${resolved.length ? ` WHERE title_id IN (${resolved.map(() => "?").join(",")})` : ""}`, resolved);
     const groups = new Map();

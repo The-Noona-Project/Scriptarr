@@ -146,3 +146,16 @@ GET `/api/service/jobs/:jobId/tasks/:taskId` matches both identifiers and return
 GET `/api/service/raven/download-tasks?taskId=...` returns at most one exact row using the task primary key. Missing IDs return an empty array. Writes, deletes, and content reset invalidate both scoped and complete task-list caches, including pending reads. Unfiltered startup restoration retains its complete snapshot.
 
 Session and session-user reads share pending work through the generation-fenced cache helper, with expiry bounded by original session creation time. Logout, deletion, group/permission updates and pruning invalidate affected pending reads. Do not extend a session by retrying or by caching its user. Database timing diagnostics contain phases and safe error codes, never SQL parameters or credentials.
+
+## Reading reset and owned checkpoints
+
+readingStateReset fences progress, title/chapter read changes and bookmark settings against moon.reader.generation
+inside the same transaction. Reset deletes only media_progress, media_title_state, media_chapter_reads and the
+moon.reader.bookmarks. setting prefix, rotates the generation, and stores an operation receipt and audit event.
+Keep reset receipts outside the deleted prefix. Missing generation is accepted as 0 only before the first reset.
+transactionalPool uses AsyncLocalStorage to keep composed store reads/writes on one bounded connection and commit
+only at the outer transaction. Never retry an uncertain SQL mutation on its own. ownedDownloadCheckpoint commits
+job, job-task, download-task and replay receipt together, with sequence, owner, selection, attempt and cancellation
+fences. Its cached facade invalidates task/job projections only after the transaction acknowledges.
+
+Owned checkpoints lock the parent run before missing-task gap locks. Only MySQL-confirmed deadlock rollbacks retry within the transaction boundary; ambiguous transport outcomes replay the unchanged durable checkpoint receipt.
