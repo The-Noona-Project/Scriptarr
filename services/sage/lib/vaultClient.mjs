@@ -412,13 +412,10 @@ export const createVaultClient = (config) => {
       });
       return payload;
     },
-    async setSetting(key, value) {
-      const response = await fetch(`${baseUrl}/api/service/settings/${encodeURIComponent(key)}`, {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({value})
-      });
-      return json(response);
+    async setSetting(key, value, options = {}) {
+      return (await requestJson(baseUrl,headers,`/api/service/settings/${encodeURIComponent(key)}`,{
+        method:"PUT",body:{value,...options},context:"Failed to save setting"
+      })).payload;
     },
     async getDatabaseOverview() {
       return (await requestJson(baseUrl, headers, "/api/service/database/overview", {
@@ -485,19 +482,29 @@ export const createVaultClient = (config) => {
       });
       return status === 404 ? null : responsePayload;
     },
-    async getProgress(discordUserId) {
-      const response = await fetch(`${baseUrl}/api/service/progress/${encodeURIComponent(discordUserId)}`, {
+    async getProgress(discordUserId, mediaId = "") {
+      const response = await fetch(`${baseUrl}/api/service/progress/${encodeURIComponent(discordUserId)}${mediaId ? `?mediaId=${encodeURIComponent(mediaId)}` : ""}`, {
         headers
       });
       return json(response);
     },
     async upsertProgress(payload) {
-      const response = await fetch(`${baseUrl}/api/service/progress`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload)
-      });
-      return json(response);
+      return (await requestJson(baseUrl,headers,"/api/service/progress",{method:"POST",body:payload,context:"Failed to save progress"})).payload;
+    },
+    async getReadingGeneration() {
+      return (await requestJson(baseUrl,headers,"/api/service/reading-state/generation",{timeoutMs:2000})).payload.generation;
+    },
+    async getHomeReadingState(discordUserId) {
+      return (await requestJson(baseUrl,headers,`/api/service/reading-state/home/${encodeURIComponent(discordUserId)}`)).payload;
+    },
+    async checkpointOwnedDownload(body) {
+      return (await requestJson(baseUrl,headers,`/api/service/raven/owned-checkpoints/${encodeURIComponent(body.task.taskId)}`,{method:"PUT",body})).payload;
+    },
+    async previewReadingReset() {
+      return (await requestJson(baseUrl,headers,"/api/service/reading-state/reset/preview")).payload;
+    },
+    async executeReadingReset(body) {
+      return (await requestJson(baseUrl,headers,"/api/service/reading-state/reset",{method:"POST",body})).payload;
     },
     async deleteProgress(payload) {
       return (await requestJson(baseUrl, headers, "/api/service/progress/delete", {
@@ -607,6 +614,10 @@ export const createVaultClient = (config) => {
         context: "Failed to load a Raven title from Vault"
       });
       return status === 404 ? null : payload;
+    },
+    async getRavenCover(titleId) {
+      const {status,payload}=await requestJson(baseUrl,headers,`/api/service/raven/titles/${encodeURIComponent(titleId)}/cover`,{allowStatuses:[404]});
+      return status===404?null:payload;
     },
     async getRavenTitleSummary(titleId, filters = {}, options = {}) {
       const params = new URLSearchParams();

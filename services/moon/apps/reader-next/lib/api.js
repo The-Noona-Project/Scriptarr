@@ -7,6 +7,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {beginGlobalLoadingActivity} from "./loadingActivity.js";
 import {readerTelemetryNow, recordReaderTelemetry} from "./readerTelemetry.js";
+import {readingGenerationHeaders, observeReadingGeneration} from "../../shared/readingGeneration.js";
 import {requestWithReadRecovery} from "../../shared/readRecovery.js";
 
 /**
@@ -24,6 +25,7 @@ const requestOnce = async (url, options = {}) => {
     const response = await fetch(url, {
       ...fetchOptions,
       headers: {
+        ...readingGenerationHeaders(),
         ...(json == null ? {} : {"Content-Type": "application/json"}),
         ...(options.headers || {})
       },
@@ -41,6 +43,7 @@ const requestOnce = async (url, options = {}) => {
       }
     }
 
+    observeReadingGeneration({payload});
     const result = {
       ok: response.ok,
       status: response.status,

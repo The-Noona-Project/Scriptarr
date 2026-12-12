@@ -392,7 +392,7 @@ export const createVaultApp = async ({
   });
 
   app.put("/api/service/settings/:key", requireJson, async (req, res) => {
-    res.json(await store.setSetting(req.params.key, req.body.value));
+    res.json(await store.setSetting(req.params.key, req.body.value, {readingGeneration:req.body.readingGeneration}));
   });
 
   app.get("/api/service/database/overview", async (_req, res) => {
@@ -530,12 +530,17 @@ export const createVaultApp = async ({
     res.json(await store.upsertProgress(req.body));
   });
 
+  app.get("/api/service/reading-state/generation", async (_req,res) => res.json({generation:await store.getReadingGeneration()}));
+  app.get("/api/service/reading-state/home/:discordUserId",async(req,res)=>res.json(await store.getHomeReadingState(req.params.discordUserId)));
+  app.get("/api/service/reading-state/reset/preview", async (_req,res) => res.json(await store.previewReadingReset()));
+  app.post("/api/service/reading-state/reset", requireJson, async (req,res) => res.json(await store.executeReadingReset(req.body)));
+
   app.post("/api/service/progress/delete", requireJson, async (req, res) => {
     res.json(await store.deleteProgress(req.body || {}));
   });
 
   app.get("/api/service/progress/:discordUserId", async (req, res) => {
-    res.json(await store.getProgressByUser(req.params.discordUserId));
+    res.json(await store.getProgressByUser(req.params.discordUserId, String(req.query.mediaId || "")));
   });
 
   app.get("/api/service/read-state/:discordUserId", async (req, res) => {
@@ -605,6 +610,12 @@ export const createVaultApp = async ({
     res.json(summary);
   });
 
+  app.get("/api/service/raven/titles/:titleId/cover",async(req,res)=>{
+    const source=await store.getRavenCover(req.params.titleId);
+    if(!source){res.status(404).json({error:"Title cover not found."});return;}
+    res.json(source);
+  });
+
   app.get("/api/service/raven/titles/:titleId/chapters", async (req, res) => {
     const chapters = await store.listRavenTitleChapters(req.params.titleId, req.query || {});
     if (!chapters) {
@@ -651,6 +662,11 @@ export const createVaultApp = async ({
 
   app.get("/api/service/raven/download-tasks", async (req, res) => {
     res.json(await store.listRavenDownloadTasks({taskId: typeof req.query.taskId === "string" ? req.query.taskId.trim() : ""}));
+  });
+
+  app.put("/api/service/raven/owned-checkpoints/:taskId",requireJson,async(req,res)=>{
+    if(req.params.taskId!==req.body?.task?.taskId){res.status(409).json({error:"Checkpoint task identity differs.",code:"CHECKPOINT_CONFLICT"});return;}
+    res.json(await store.checkpointOwnedDownload(req.body));
   });
 
   app.put("/api/service/raven/download-tasks/:taskId", requireJson, async (req, res) => {
@@ -721,8 +737,12 @@ export const createVaultApp = async ({
   });
 
   app.use((error, _req, res, next) => {
-    if (error?.code === "STORE_TIMEOUT") {
+    if (error?.code === "READING_STATE_RESET" || error?.code === "CHECKPOINT_BUSY" || error?.status === 400 || error?.status === 409) {
+      res.status(error.status || 409).json({error:error.message,code:error.code});
+    } else if (error?.code === "STORE_TIMEOUT") {
       res.status(503).json({error: "Database operation unavailable; reconcile uncertain writes before retrying.", code: "STORE_TIMEOUT", outcomeUnknown: error.outcomeUnknown === true});
+    } else if (Number.isInteger(error?.errno)) {
+      res.status(503).json({error:"Database operation unavailable; reconcile writes before retrying.",code:"STORE_UNAVAILABLE",outcomeUnknown:true});
     } else next(error);
   });
 

@@ -155,6 +155,11 @@ export const createCachedStore = (
 
   const cachedStore = {
     ...baseStore,
+    async checkpointOwnedDownload(payload) {
+      const result = await baseStore.checkpointOwnedDownload(payload);
+      invalidatePrefix("raven-download-task", "raven-download-tasks", "job:", "jobs:", "job-tasks:", "job-task:", "setting:raven.checkpoint.");
+      return result;
+    },
     async completeConversionJob(jobId, payload) {
       const result = await baseStore.completeConversionJob(jobId, payload);
       invalidatePrefix("raven-title:", "raven-title-summary:", "raven-title-chapters:", "raven-title-cards:", "reader-targets:");
@@ -317,8 +322,13 @@ export const createCachedStore = (
       writeEntry(`setting:${key}`, result.setting);
       return result;
     },
-    async setSetting(key, value) {
-      const setting = await baseStore.setSetting(key, value);
+    async executeReadingReset(payload) {
+      const result = await baseStore.executeReadingReset(payload);
+      invalidatePrefix("progress:", "read-state:", "reader-targets:", "raven-title-summary:", "raven-title-chapters:", "setting:moon.reader.", "events:");
+      return result;
+    },
+    async setSetting(key, value, options = {}) {
+      const setting = await baseStore.setSetting(key, value, options);
       writeEntry(`setting:${key}`, setting);
       return setting;
     },
@@ -392,18 +402,18 @@ export const createCachedStore = (
     },
     async upsertProgress(payload) {
       const progress = await baseStore.upsertProgress(payload);
-      invalidate(`progress:${payload.discordUserId}`);
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix(`progress:${payload.discordUserId}`);
+      invalidatePrefix("reader-targets:", "progress:");
       return progress;
     },
     async deleteProgress(payload) {
       const result = await baseStore.deleteProgress(payload);
-      invalidate(`progress:${payload.discordUserId}`);
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix(`progress:${payload.discordUserId}`);
+      invalidatePrefix("reader-targets:", "progress:");
       return result;
     },
-    async getProgressByUser(discordUserId) {
-      return readThrough(`progress:${discordUserId}`, () => baseStore.getProgressByUser(discordUserId));
+    async getProgressByUser(discordUserId, mediaId = "") {
+      return readThrough(`progress:${discordUserId}:${mediaId}`, () => baseStore.getProgressByUser(discordUserId, mediaId));
     },
     async getReadStateByUser(discordUserId, mediaId = "") {
       return readThrough(`read-state:${discordUserId}:${mediaId}`, () => baseStore.getReadStateByUser(discordUserId, mediaId));
@@ -415,7 +425,7 @@ export const createCachedStore = (
         `read-state:${payload.discordUserId}:`,
         `progress:${payload.discordUserId}`
       );
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix("reader-targets:", "progress:");
       invalidatePrefix("raven-title:", "raven-title-summary:", "raven-title-chapters:", "raven-titles:list");
       return result;
     },
@@ -426,7 +436,7 @@ export const createCachedStore = (
         `read-state:${payload.discordUserId}:`,
         `progress:${payload.discordUserId}`
       );
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix("reader-targets:", "progress:");
       invalidatePrefix("raven-title:", "raven-title-summary:", "raven-title-chapters:", "raven-titles:list");
       return result;
     },
@@ -437,7 +447,7 @@ export const createCachedStore = (
         `read-state:${payload.discordUserId}:`,
         `progress:${payload.discordUserId}`
       );
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix("reader-targets:", "progress:");
       invalidatePrefix("raven-title:", "raven-title-summary:", "raven-title-chapters:", "raven-titles:list");
       return result;
     },
@@ -448,7 +458,7 @@ export const createCachedStore = (
         `read-state:${payload.discordUserId}:`,
         `progress:${payload.discordUserId}`
       );
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix("reader-targets:", "progress:");
       invalidatePrefix("raven-title:", "raven-title-summary:", "raven-title-chapters:", "raven-titles:list");
       return result;
     },
@@ -529,14 +539,14 @@ export const createCachedStore = (
     async replaceRavenChapters(titleId, chapters) {
       const replaced = await baseStore.replaceRavenChapters(titleId, chapters);
       invalidatePrefix("raven-title-cards:", "raven-title-summary:", "raven-title-chapters:");
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix("reader-targets:", "progress:");
       invalidate("raven-titles:list", `raven-title:${titleId}`);
       return replaced;
     },
     async upsertRavenChapter(titleId, chapter) {
       const upserted = await baseStore.upsertRavenChapter(titleId, chapter);
       invalidatePrefix("raven-title-cards:", "raven-title-summary:", "raven-title-chapters:");
-      invalidatePrefix("reader-targets:");
+      invalidatePrefix("reader-targets:", "progress:");
       invalidate("raven-titles:list", `raven-title:${titleId}`);
       return upserted;
     },

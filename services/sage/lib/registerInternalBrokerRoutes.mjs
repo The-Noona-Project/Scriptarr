@@ -1680,6 +1680,11 @@ export const registerInternalBrokerRoutes = (app, {
     res.json(await vaultClient.listRavenDownloadTasks());
   }));
 
+  app.put("/api/internal/vault/raven/owned-checkpoints/:taskId",withService(requireService,["scriptarr-raven"],async(req,res)=>{
+    if(req.params.taskId!==req.body?.task?.taskId){res.status(409).json({error:"Checkpoint task identity differs.",code:"CHECKPOINT_CONFLICT"});return;}
+    res.json(await vaultClient.checkpointOwnedDownload(req.body));
+  }));
+
   app.put("/api/internal/vault/raven/download-tasks/:taskId", withService(requireService, ["scriptarr-raven"], async (req, res) => {
     const previous = normalizeArray(await vaultClient.listRavenDownloadTasks({taskId: req.params.taskId}))
       .find((task) => normalizeString(task.taskId) === normalizeString(req.params.taskId)) || null;

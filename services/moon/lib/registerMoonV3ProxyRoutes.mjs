@@ -453,6 +453,7 @@ const forwardResponseHeaders = (res, headers = {}, {stream = false} = {}) => {
 export const registerMoonV3ProxyRoutes = (app, {config, getSessionToken, logger}) => {
   const jsonProxyTimeoutMs = resolveJsonProxyTimeoutMs();
   const forwardedHeaders = (req) => ({
+    ...(req.get("X-Reading-Generation") ? {"X-Reading-Generation":req.get("X-Reading-Generation")} : {}),
     ...(req.headers.accept ? {"Accept": req.headers.accept} : {}),
     ...(req.get("X-Scriptarr-Api-Key") ? {"X-Scriptarr-Api-Key": req.get("X-Scriptarr-Api-Key")} : {})
   });

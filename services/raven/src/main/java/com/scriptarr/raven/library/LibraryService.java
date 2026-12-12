@@ -274,7 +274,17 @@ public final class LibraryService {
             if (identityKey.isBlank()) {
                 return normalizeLibraryTitle(resolved);
             }
-            return listTitles().stream()
+            JsonNode candidates = brokerClient.listLibraryTitleCards(Map.of("identityOf", resolved.id()));
+            if (candidates == null || !candidates.path("candidateIds").isArray()) {
+                throw new IllegalStateException("Title identity candidates are unavailable.");
+            }
+            List<LibraryTitle> scoped = new ArrayList<>();
+            for (JsonNode candidateId : candidates.path("candidateIds")) {
+                LibraryTitle candidate = resolved.id().equals(candidateId.asText()) ? resolved : loadTitleById(candidateId.asText());
+                if (candidate == null) throw new IllegalStateException("Title identity candidate disappeared.");
+                if (identityKey.equals(titleIdentityKey(candidate))) scoped.add(candidate);
+            }
+            return dedupeTitles(scoped).stream()
                 .filter((candidate) -> identityKey.equals(titleIdentityKey(candidate)))
                 .findFirst()
                 .orElse(normalizeLibraryTitle(resolved));

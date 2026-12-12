@@ -1934,7 +1934,9 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
       ? error.status
       : 500;
     res.status(status).json({
-      error: error?.message || "Sage request failed."
+      error: error?.message || "Sage request failed.",
+      ...(["READING_STATE_RESET","CHECKPOINT_CONFLICT","CHECKPOINT_BUSY"].includes(error?.payload?.code || error?.code)
+        ? {code:error?.payload?.code || error.code} : {})
     });
   });
 

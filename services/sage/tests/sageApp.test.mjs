@@ -2292,6 +2292,7 @@ test("sage signs in the first owner through the Discord callback and moderates r
   assert.equal(moonLibrary.titles[0].title, ownerSmokeLibraryTitle.title);
   const coverSourceDenied = await fetch(`${baseUrl}/api/moon-v3/user/library/cover/${ownerSmokeLibraryTitle.id}/source`);
   assert.equal(coverSourceDenied.status, 401);
+  await seedVaultRavenTitle(vaultPort, ownerSmokeLibraryTitle);
   const coverSourceResponse = await fetch(`${baseUrl}/api/moon-v3/user/library/cover/${ownerSmokeLibraryTitle.id}/source`, {
     headers: {"Authorization": `Bearer ${ownerClaim.token}`}
   });

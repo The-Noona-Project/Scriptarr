@@ -6,6 +6,7 @@
 
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {loadMoonChromeContext, loadMoonLoginUrl, requestJson, useMoonJson} from "../lib/api.js";
+import {observeReadingGeneration} from "../../shared/readingGeneration.js";
 import {useGlobalLoadingActivity} from "../lib/loadingActivity.js";
 import {
   READER_INPUT_ACTIONS,
@@ -196,6 +197,7 @@ const pruneImageWarmState = (state, {chapterId = ""} = {}) => {
  */
 export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessionData = null, initialPagesData = null}) => {
   const bootSession = normalizeBootSession(initialSessionData);
+  useEffect(() => {if (bootSession) observeReadingGeneration({payload:bootSession});}, [bootSession?.readingGeneration]);
   const bootChapterId = bootSession?.chapter?.id || chapterId;
   const bootLayoutMode = bootLayoutModeFor(bootSession);
   const bootBookmarkPage = bootBookmarkPageFor(bootSession);

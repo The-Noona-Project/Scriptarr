@@ -20,10 +20,8 @@ const text = (value) => typeof value === "string" ? value.trim() : "";
 export const buildTitleCoverFields = (title = {}) => {
   const id = text(title.id);
   const coverUrl = text(title.coverUrl);
-  const date = Date.parse(text(title.updatedAt));
-  const updatedAt = Number.isFinite(date) ? new Date(date).toISOString() : "";
   const coverRevision = createHash("sha1")
-    .update([id, coverUrl, updatedAt, text(title.metadataMatchedAt)].join("|"))
+    .update([id, coverUrl, text(title.coverArtRevision)].join("|"))
     .digest("hex")
     .slice(0, 12);
   return {

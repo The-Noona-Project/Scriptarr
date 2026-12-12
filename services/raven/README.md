@@ -317,3 +317,7 @@ VPN health snapshots remain available while a connection is being replaced.
 ### Browsing during bulk downloads
 
 Bulk checkpoint coordination uses selective record reads to reduce background load on sign-in and reading. Existing discovery evidence, queue order, retry approvals, and completed archives remain available for recovery.
+
+Title and reader lookups resolve only matching catalogue identities instead of loading all titles and chapters.
+Owned bulk-download state is acknowledged as one durable checkpoint; a lost acknowledgement retries that same
+checkpoint. Existing archives and ready reader pages remain reusable through recovery.

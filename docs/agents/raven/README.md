@@ -437,3 +437,11 @@ Broker-restored retries and network waits retain their queue order from the dura
 ### Selective bulk batch reads
 
 BulkRunService.loadBatchTasks requests taskKey=bulk-batch through Sage. Full plan enumeration remains unfiltered for discovery, metadata rechecks and recovery. RavenBrokerClient retains the original two-argument contract and a filtering default for test/legacy implementations; RavenSageClient sends the filter server-side. Deploy the compatible Vault/Sage task filter first.
+
+## Point reads and owned checkpoint ordering
+
+findTitle requests identityOf candidate IDs from the compact broker route, hydrates only those identities, then
+uses the existing Raven duplicate merge. Do not replace this with listTitles or change title identity semantics.
+Owned checkpoints carry checkpointSequence in restored task details. Serialize by task, retain that sequence across
+restarts and retry the same frozen HTTP PUT after an ambiguous response. Acknowledgement must match task ID and
+sequence and report committed. Three separate job/task/download writes are not an atomic acknowledgement.
