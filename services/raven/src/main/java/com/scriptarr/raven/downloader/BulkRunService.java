@@ -833,7 +833,8 @@ public class BulkRunService {
         Set<String> ownedIds = owned.stream().map(t -> stringValue(t.get("taskId"))).collect(java.util.stream.Collectors.toSet());
         boolean missingOwned = loadBatchTasks(runId).stream().flatMap(b -> stringList(normalizeMap(b.get("result")).get("taskIds")).stream())
             .anyMatch(id -> !ownedIds.contains(id));
-        if (missingOwned || owned.stream().anyMatch(t -> !Set.of(STATUS_QUEUED, STATUS_RUNNING, STATUS_COMPLETED).contains(stringValue(t.get("status")))
+        Map<String,Object> holds = normalizeMap(payload.get("deferredTasks"));
+        if (missingOwned || owned.stream().anyMatch(t -> !BulkTaskDeferrals.networkRecoverable(holds, t)
             || !stringValue(t.get("persistenceError")).isBlank())) {
             payload.remove("networkRecovery"); payload.remove("networkEvent"); payload.put("approvalId", newApprovalId());
             job.put("payload", payload); job.put("message", "Connectivity recovered; other owned work needs explicit recovery.");
@@ -1690,7 +1691,11 @@ public class BulkRunService {
                 return List.of();
             }
             List<Map<String, Object>> jobs = new ArrayList<>();
-            payload.forEach((node) -> jobs.add(jsonToMap(node)));
+            payload.forEach((node) -> {
+                Map<String,Object> job = jsonToMap(node);
+                job.put("message", firstNonBlank(stringValue(job.get("message")), stringValue(normalizeMap(job.get("payload")).get("statusMessage"))));
+                jobs.add(job);
+            });
             return jobs;
         } catch (Exception error) {
             throw new IllegalStateException("Raven could not load durable bulk runs.", error);
@@ -1721,7 +1726,11 @@ public class BulkRunService {
 
     private void putJob(String runId, Map<String, Object> payload) {
         try {
-            brokerClient.putJob(runId, payload);
+            Map<String,Object> durable = new LinkedHashMap<>(payload);
+            Map<String,Object> state = new LinkedHashMap<>(normalizeMap(payload.get("payload")));
+            state.put("statusMessage", firstNonBlank(stringValue(payload.get("message")), stringValue(state.get("statusMessage"))));
+            durable.put("payload", state);
+            brokerClient.putJob(runId, durable);
         } catch (Exception error) {
             throw new IllegalStateException("Raven could not persist the durable bulk run.", error);
         }
