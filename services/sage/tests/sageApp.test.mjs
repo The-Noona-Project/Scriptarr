@@ -3096,6 +3096,8 @@ test("sage routes queue retries for ingest tasks without using download removal"
   const dependencyStub = await createDependencyStub({
     downloadTasks: [{
       taskId: "download-failed",
+      failureCode: "source_lookup_failed",
+      details: {bulkRunId: "bulk-owned-run"},
       titleId: "download-title",
       titleName: "Download Title",
       providerId: "weebcentral",
@@ -3167,6 +3169,9 @@ test("sage routes queue retries for ingest tasks without using download removal"
   assert.equal(queuePayload.stats.ingestRunCount, 1);
   assert.equal(queuePayload.running.length, 0);
   assert.equal(queuePayload.needsAttention.length, 2);
+  const ownedFailure = queuePayload.needsAttention.find(task => task.taskId === "download-failed");
+  assert.equal(ownedFailure.bulkRunId, "bulk-owned-run");
+  assert.equal(ownedFailure.details.failureCode, "source_lookup_failed");
 
   const resumeRun = await fetch(`${baseUrl}/api/moon-v3/admin/ingest/runs/ingestrun_queue_visible/resume`, {
     method: "POST",

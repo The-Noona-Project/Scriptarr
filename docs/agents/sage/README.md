@@ -377,3 +377,5 @@ Raven download-task PUT/DELETE comparisons pass exact `taskId` to Vault's downlo
 Owner-only bulk continuation uses the shared downloadall decision broker. Persist canonical held-task IDs, reason,
 actor and captured approval with the stable request ID before forwarding. Unknown responses retry that same decision;
 changed options or stale approvals conflict. Held failures remain failures and use durable notification tombstones.
+
+Keep `bulkRunId` and `failureCode` in the compact admin queue projection, resolving both flattened live fields and durable `details` fields. The owner UI requires both to offer source-failure continuation.
