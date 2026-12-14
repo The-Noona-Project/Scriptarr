@@ -50,6 +50,8 @@ export const registerRavenIngestBroker = (app, {config, vaultClient, requireServ
   };
   const jobPath = req => `/jobs/${encodeURIComponent(req.params.jobId)}`;
   route("get", "/pool", [...COORDINATOR, "scriptarr-warden"], (_req, res) => send(res, call("GET", "/pool")));
+  route("get", "/titles/:titleId/worker", [...COORDINATOR, "scriptarr-warden"], (req, res) => send(res, call("GET", `/titles/${encodeURIComponent(req.params.titleId)}/worker`)));
+  route("post", "/titles/:titleId/worker", [...COORDINATOR, "scriptarr-warden"], (req, res) => send(res, call("POST", `/titles/${encodeURIComponent(req.params.titleId)}/worker`, req.body)));
   route("get", "/workers/status", WORKER, (_req, res) => res.json({ok: true, protocolVersion: 1, format: "webp"}));
   route("post", "/workers/heartbeat", WORKER, (req, res) => send(res, call("POST", "/workers/heartbeat", req.body)));
   route("post", "/jobs", COORDINATOR, (req, res) => send(res, call("POST", "/jobs", req.body)));

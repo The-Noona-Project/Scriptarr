@@ -69,7 +69,7 @@ test("two workers enforce three global lanes and independent quotas under concur
   let clock = Date.now();
   const repository = createMemoryConversionRepository({now: () => clock}), workerLimits = {ai: 2, "local-pc": 1};
   const store = createConversionJobs({repository, capacity: 3, workerLimits});
-  for (let i = 0; i < 8; i++) await store.createConversionJob(spec(`multi-${i}`));
+  for (let i = 0; i < 8; i++) {const request = spec(`multi-${i}`); request.input.titleId = `title-${i}`; await store.createConversionJob(request);}
   const requests = [claim("local-pc", "first"), ...Array.from({length: 8}, (_, i) => claim("ai", `ai-${i}`)), claim("local-pc", "extra")];
   const replies = await Promise.all(requests.map(request => store.claimConversionJob(request)));
   assert.equal(replies.filter(Boolean).length, 3);
@@ -92,6 +92,44 @@ test("two workers enforce three global lanes and independent quotas under concur
   assert.ok(replacement);
   await assert.rejects(store.submitConversionJob(replies[0].job.jobId, {...requests[0], epoch: replies[0].lease.epoch, artifact}), fenced);
   assert.equal((await rollback.getConversionPool()).activeJobs, 1);
+});
+
+test("title affinity survives chapter gaps, restart and worker sleep without spreading a title", async () => {
+  let clock = Date.now();const repository = createMemoryConversionRepository({now: () => clock}), limits = {ai: 2, "local-pc": 1};
+  const store = createConversionJobs({repository, capacity: 3, workerLimits: limits});
+  const one = await store.createConversionJob(spec("one")), first = await store.claimConversionJob(claim("ai", "first"));
+  assert.equal(first.job.jobId, one.jobId);
+  await store.submitConversionJob(one.jobId, {...claim("ai", "first"), epoch: first.lease.epoch, artifact});
+  const two = await store.createConversionJob(spec("two"));
+  assert.equal(await store.claimConversionJob(claim("local-pc", "must-not-split")), null);
+  const restarted = createConversionJobs({repository, capacity: 3, workerLimits: limits});
+  clock += 120001;
+  assert.equal(await restarted.claimConversionJob(claim("local-pc", "still-must-not-split")), null);
+  const second = await restarted.claimConversionJob(claim("ai", "second"));assert.equal(second.job.jobId, two.jobId);
+  assert.equal(second.job.assignedWorkerId, "ai");
+  const other = spec("other");other.input.titleId = "other-title";await store.createConversionJob(other);
+  assert.equal((await store.claimConversionJob(claim("local-pc", "other"))).job.spec.input.titleId,"other-title");
+  assert.equal((await restarted.getConversionTitleWorker("title-1")).workerId,"ai");
+});
+
+test("already converted chapters seed affinity and explicit handoff is fenced and idempotent", async () => {
+  let clock = Date.now();const repository = createMemoryConversionRepository({now: () => clock});
+  const legacy = createConversionJobs({repository, capacity: 2}), job = await legacy.createConversionJob(spec()), first = await legacy.claimConversionJob(claim("ai", "legacy"));
+  await legacy.submitConversionJob(job.jobId,{...claim("ai","legacy"),epoch:first.lease.epoch,artifact});
+  const modern = createConversionJobs({repository,capacity:3,workerLimits:{ai:2,"local-pc":1}});
+  const request=spec("later");await modern.createConversionJob(request);
+  assert.equal(await modern.claimConversionJob(claim("local-pc","new-worker")),null);
+  const assigned=await modern.getConversionTitleWorker("title-1");assert.equal(assigned.workerId,"ai");
+  const active=await modern.claimConversionJob(claim("ai","active"));
+  const handoff={expectedWorkerId:"ai",workerId:"local-pc",reason:"worker-unavailable",requestId:"approved-handoff"};
+  await assert.rejects(modern.reassignConversionTitleWorker("title-1",handoff),fenced);
+  clock+=120001;
+  const changed=await modern.reassignConversionTitleWorker("title-1",handoff);assert.equal(changed.workerId,"local-pc");
+  assert.deepEqual(await modern.reassignConversionTitleWorker("title-1",handoff),changed);
+  await assert.rejects(modern.reassignConversionTitleWorker("title-1",{...handoff,reason:"owner-request"}),fenced);
+  await assert.rejects(modern.reassignConversionTitleWorker("title-1",{...handoff,requestId:"stale-handoff"}),fenced);
+  const next=await modern.claimConversionJob(claim("local-pc","reassigned"));assert.equal(next.job.jobId,active.job.jobId);
+  await assert.rejects(modern.submitConversionJob(active.job.jobId,{...claim("ai","active"),epoch:active.lease.epoch,artifact}),fenced);
 });
 
 test("worker limits and progress telemetry reject invalid input without changing output identity", async () => {

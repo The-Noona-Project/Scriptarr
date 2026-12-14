@@ -23,7 +23,8 @@ const auth = name => ({Authorization: `Bearer ${serviceTokens[name]}`, "Content-
 
 const fixture = async (t, {secure = true, namedWorkers = false} = {}) => {
   let clock = Date.now();
-  const vault = await createVaultApp({config: {driver: "memory", serviceTokens, conversionNow: () => clock}, logger: {info() {}, warn() {}}});
+  const vault = await createVaultApp({config: {driver: "memory", serviceTokens, conversionNow: () => clock,
+    ...(namedWorkers ? {conversionCapacity: 3, conversionWorkerLimits: {"worker-1": 2, "local-pc": 1}} : {})}, logger: {info() {}, warn() {}}});
   const vaultServer = http.createServer(vault.app); await listen(vaultServer);
   const transfers = [], input = Buffer.alloc(128 * 1024, 0xa7);
   let aborts = 0, truncate = false;
@@ -66,6 +67,25 @@ test("worker auth cannot impersonate coordinator, read jobs or storage, and requ
   assert.equal((await fetch(f.base + "/api/internal/raven-ingest/pool", {headers: auth("scriptarr-raven-worker")})).status, 403);
   assert.equal((await fetch(f.vaultBase + "/api/service/raven-ingest/pool", {headers: auth("scriptarr-raven-worker")})).status, 403);
   assert.throws(() => createServiceAuth({serviceTokens: {...serviceTokens, "scriptarr-raven-worker": serviceTokens["scriptarr-raven"]}}), /distinct/);
+});
+
+test("broker keeps later chapters on their title worker and exposes reassignment only to coordinators", async t => {
+  const f = await fixture(t, {namedWorkers: true});
+  await f.send("/jobs", request);
+  const first=await(await f.send("/claims",claim,"scriptarr-raven-worker")).json();
+  await f.send("/jobs",{...request,input:{...request.input,chapterId:"chapter-2"}});
+  const headers={Authorization:"Bearer local-test-only","Content-Type":"application/json"};
+  const next=await fetch(f.base+"/api/internal/raven-ingest/claims",{method:"POST",headers,body:JSON.stringify({...claim,workerId:"local-pc",claimId:"other"})});
+  assert.equal(next.status,204);
+  const route="/api/internal/raven-ingest/titles/title-1/worker";
+  assert.equal((await fetch(f.base+route,{headers})).status,403);
+  const assignment=await(await fetch(f.base+route,{headers:auth("scriptarr-raven")})).json();assert.equal(assignment.workerId,"worker-1");
+  const handoff={expectedWorkerId:"worker-1",workerId:"local-pc",reason:"worker-unavailable",requestId:"owner-handoff"};
+  assert.equal((await f.send("/titles/title-1/worker",handoff,"scriptarr-raven-worker")).status,403);
+  assert.equal((await f.send("/titles/title-1/worker",handoff)).status,409);
+  f.expireLease();
+  assert.equal((await f.send("/titles/title-1/worker",handoff)).status,200);
+  assert.ok(first.lease.epoch>0);
 });
 
 test("named worker credentials are bound to one identity for claims, heartbeats, and binary transfers", async t => {

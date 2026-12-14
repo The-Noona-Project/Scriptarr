@@ -25,6 +25,8 @@ export const registerConversionRoutes = (app, {store, requireJson}) => {
     return job;
   });
   route("post", "/claims", req => store.claimConversionJob(req.body));
+  route("get", "/titles/:titleId/worker", req => store.getConversionTitleWorker(req.params.titleId));
+  route("post", "/titles/:titleId/worker", req => store.reassignConversionTitleWorker(req.params.titleId, req.body));
   route("post", "/jobs/:jobId/lease", req => store.authorizeConversionLease(req.params.jobId, req.body, {artifactReplay: req.body.artifactReplay === true}));
   route("post", "/jobs/:jobId/heartbeat", req => store.renewConversionJob(req.params.jobId, req.body, {coordinator: req.body.coordinator === true}));
   for (const [suffix, method] of [["submit", "submitConversionJob"], ["publish", "publishConversionJob"], ["complete", "completeConversionJob"], ["cancel", "cancelConversionJob"], ["retry", "retryConversionJob"], ["fail", "failConversionJob"]]) {

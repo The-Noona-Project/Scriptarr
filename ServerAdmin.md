@@ -223,6 +223,13 @@ worker publishes no inbound port. Additional exact IPv4 worker addresses are sup
 desktop DHCP addresses before deployment rather than allowing a subnet. Desktop Warden control uses a separate
 LAN-restricted mTLS listener; the worker itself exposes no LAN port.
 
+In a multi-worker pool, a whole title belongs to one worker. A worker may process multiple titles within its saved
+lane limit, but chapters from one title are never distributed between workers. Titles already started before adding
+a desktop keep their existing worker; the desktop takes new titles as work becomes available. Assignment survives
+chapter gaps, restarts and sleep. An offline worker's titles wait rather than silently moving. An explicit coordinator
+or primary-Warden handoff can move the remaining work after active leases/publication settle, with expected-worker
+fences and a durable approval receipt; completed files are retained.
+
 For another worker, assign `scriptarr-raven-worker-<name>` to a distinct remote host in the existing topology. Configure
 `SCRIPTARR_RAVEN_WORKERS` as a private JSON object keyed by that service name. Each entry supplies `serviceToken`,
 `chapterConcurrency` (1 or 2), `sageBaseUrl`, and `caFile`; an optional `scratchVolume` selects a dedicated Docker-managed
