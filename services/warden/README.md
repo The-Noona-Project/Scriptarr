@@ -13,6 +13,11 @@ The supported install shape is to run Warden as its own Docker container and let
 containers through the Docker socket. Outside test mode, Warden should not be published publicly; Moon remains the
 default public first-party surface.
 
+Distributed WebP conversion can use multiple worker hosts, with up to four conversion lanes in total and one or two
+lanes per worker. Each worker has its own restricted credential and CPU/memory limits. A desktop can contribute a
+single bounded lane; putting it to sleep leaves the other workers available and preserves downloaded content.
+See [ServerAdmin.md](../../ServerAdmin.md#webp-coordinator-and-ingestion-worker) for setup and recovery.
+
 Warden no longer pulls or starts LocalAI on first boot. It exposes manual LocalAI configuration, install, start, and
 remove actions so Moon admin can opt into the slower AI setup later or remove the selected runtime image. Warden treats
 Sage's Oracle settings as the authoritative LocalAI selection, caches the last Sage-synced profile in its runtime

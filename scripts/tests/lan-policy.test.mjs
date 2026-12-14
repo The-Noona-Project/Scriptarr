@@ -12,7 +12,7 @@ const execute = promisify(execFile);
 const policy = fileURLToPath(new URL("../deployment/lan-policy.sh", import.meta.url));
 const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "/bin/bash";
 
-const record = async host => {
+const record = async (host, extra = "") => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "scriptarr-policy-test-"));
   const log = path.join(directory, "rules.log");
   try {
@@ -23,7 +23,7 @@ const record = async host => {
     };
     const mocks = Object.entries(commands).map(([name, body]) => `${name}() {\n${body}\n}`).join("\n");
     await execute(bash, ["-c", `${mocks}\nsource \"$1\" \"$2\"`, "scriptarr-lan-policy-test", policy.replaceAll("\\", "/"), host], {
-      env: {...process.env, POLICY_TEST_LOG: log.replaceAll("\\", "/")}, timeout: 10000
+      env: {...process.env, POLICY_TEST_LOG: log.replaceAll("\\", "/"), SCRIPTARR_RAVEN_EXTRA_WORKER_IPS: extra}, timeout: 10000
     });
     return (await fs.readFile(log, "utf8")).trim().split(/\r?\n/);
   } finally {
@@ -44,6 +44,13 @@ test("core worker port permits only the AI host and preserves the existing LAN p
   assert.equal(rows.filter(row => row.includes("--ctorigdstport 4401") && row.endsWith("-j ACCEPT")).length, 1);
   assert.ok(rows.includes("-w 5 -I DOCKER-USER 1 -j SCRIPTARR-LAN"));
   assert.equal(rows.filter(row => / -F /.test(row)).join(), "-w 5 -F SCRIPTARR-LAN");
+});
+
+test("additional worker receives only the exact worker listener allow rule", async () => {
+  const rows = await record("core", "192.168.50.196");
+  const own = rows.filter(row => row.includes("--ctorigsrc 192.168.50.196"));
+  assert.deepEqual(own, ["-w 5 -A SCRIPTARR-LAN -p tcp -m conntrack --ctorigsrc 192.168.50.196 --ctorigdst 192.168.50.6 --ctorigdstport 3444 -j ACCEPT"]);
+  for (const invalid of ["192.168.50.0/24", "0.0.0.0;echo bad", "256.1.1.1"]) await assert.rejects(record("core", invalid));
 });
 
 test("AI host policy has no new listener or worker-port permission", async () => {

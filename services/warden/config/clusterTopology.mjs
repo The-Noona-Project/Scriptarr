@@ -2,6 +2,7 @@
  * @file Validate the authoritative multi-host Warden placement configuration.
  */
 import {isIP} from "node:net";
+import {isRavenWorkerService, ravenWorkerServices} from "./workerIdentity.mjs";
 
 const normalize = (value) => String(value ?? "").trim();
 const REQUIRED_SERVICES = ["scriptarr-vault", "scriptarr-sage", "scriptarr-moon", "scriptarr-raven", "scriptarr-portal", "scriptarr-oracle"];
@@ -53,7 +54,7 @@ export const resolveClusterTopology = ({env = process.env} = {}) => {
     }
     const services = host.services.map(normalize);
     for (const service of services) {
-      if (!ALL_SERVICES.has(service) || owners[service]) {
+      if ((!ALL_SERVICES.has(service) && !isRavenWorkerService(service)) || owners[service]) {
         throw new Error(`Warden service ${service} has unknown or duplicate ownership.`);
       }
       owners[service] = id;
@@ -73,6 +74,10 @@ export const resolveClusterTopology = ({env = process.env} = {}) => {
   }
   if (owners["scriptarr-mysql"] && owners["scriptarr-mysql"] !== owners["scriptarr-vault"]) {
     throw new Error("Managed MySQL must be assigned to the same host as Vault.");
+  }
+  const workerHosts = ravenWorkerServices({owners}).map(name => owners[name]);
+  if (workerHosts.includes(primaryHostId) || new Set(workerHosts).size !== workerHosts.length || workerHosts.length > 4) {
+    throw new Error("Conversion workers require distinct remote hosts, with at most four workers.");
   }
   return {enabled: true, hostId, primaryHostId, isPrimary: hostId === primaryHostId, hosts, owners};
 };

@@ -31,6 +31,11 @@ export const registerRavenIngestBroker = (app, {config, vaultClient, requireServ
   const route = (method, path, services, action) => app[method](PREFIX + path, requireService(services), async (req, res) => {
     try {
       if (req.serviceName === "scriptarr-raven-worker" && !secureWorkerTransport(req)) throw fail(426, "CONVERSION_HTTPS_REQUIRED", "Workers must use the verified HTTPS broker.");
+      if (req.conversionWorkerId) {
+        const ids = [req.query.workerId, req.body?.workerId].filter(value => value != null);
+        if (ids.some(id => id !== req.conversionWorkerId)) throw fail(403, "CONVERSION_WORKER_IDENTITY", "This credential belongs to another conversion worker.");
+        if (path !== "/workers/status" && !ids.length) throw fail(400, "CONVERSION_WORKER_IDENTITY", "An assigned worker identity is required.");
+      }
       await action(req, res);
     } catch (error) {
       if (res.headersSent) { res.destroy(); return; }

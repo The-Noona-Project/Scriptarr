@@ -55,14 +55,57 @@ test("restart and capacity rollback retain both live leases, and expired epochs 
 test("deployment capacity validation is strict and reaches the cached store without changing job identity", async () => {
   assert.equal(resolveVaultConfig({}).conversionCapacity, 1);
   assert.equal(resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: "2"}).conversionCapacity, 2);
-  for (const capacity of [0, 3, "2", NaN]) assert.throws(() => createConversionJobs({repository: {}, capacity}), /capacity/);
-  for (const value of ["0", "3", "2.0", "bad"]) assert.throws(() => resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: value}), /capacity/);
+  for (const capacity of [0, 5, "2", NaN]) assert.throws(() => createConversionJobs({repository: {}, capacity}), /capacity/);
+  for (const value of ["0", "5", "2.0", "bad"]) assert.throws(() => resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: value}), /capacity/);
   const single = createStore({driver: "memory"}), parallel = createStore({driver: "memory", conversionCapacity: 2});
   await single.init(); await parallel.init();
   try {
     assert.equal((await parallel.getConversionPool()).capacity, 2);
     assert.equal((await single.createConversionJob(spec())).jobId, (await parallel.createConversionJob(spec())).jobId);
   } finally { await single.close?.(); await parallel.close?.(); }
+});
+
+test("two workers enforce three global lanes and independent quotas under concurrent claims and restart", async () => {
+  let clock = Date.now();
+  const repository = createMemoryConversionRepository({now: () => clock}), workerLimits = {ai: 2, "local-pc": 1};
+  const store = createConversionJobs({repository, capacity: 3, workerLimits});
+  for (let i = 0; i < 8; i++) await store.createConversionJob(spec(`multi-${i}`));
+  const requests = [claim("local-pc", "first"), ...Array.from({length: 8}, (_, i) => claim("ai", `ai-${i}`)), claim("local-pc", "extra")];
+  const replies = await Promise.all(requests.map(request => store.claimConversionJob(request)));
+  assert.equal(replies.filter(Boolean).length, 3);
+  assert.equal(replies.filter(reply => reply?.lease.workerId === "ai").length, 2);
+  assert.equal(replies.filter(reply => reply?.lease.workerId === "local-pc").length, 1);
+  assert.deepEqual(await store.claimConversionJob(requests[0]), replies[0]);
+  await assert.rejects(store.claimConversionJob(claim("unassigned", "rogue")), error => error.status === 403);
+  await store.renewConversionJob(replies[0].job.jobId, {...requests[0], epoch: replies[0].lease.epoch, phase: "encoding", timingsMs: {preparation: 25, encoding: 80}, completedLogicalPages: 1});
+  const pool = await store.getConversionPool();
+  assert.equal(pool.activeJobs, 3);
+  assert.deepEqual(pool.workers.map(worker => [worker.workerId, worker.capacity, worker.activeJobs]).sort(), [["ai", 2, 2], ["local-pc", 1, 1]]);
+  assert.equal(pool.workers.find(worker => worker.workerId === "local-pc").progress[0].timingsMs.encoding, 80);
+  const rollback = createConversionJobs({repository, capacity: 2, workerLimits});
+  assert.equal((await rollback.getConversionPool()).activeJobs, 3);
+  assert.equal(await rollback.claimConversionJob(claim("ai", "rollback")), null);
+  assert.deepEqual(await rollback.claimConversionJob(requests[0]), {...replies[0], job: await rollback.getConversionJob(replies[0].job.jobId), lease: {...(await rollback.getConversionJob(replies[0].job.jobId)).lease, renewAfterSeconds: 20}});
+  clock += 120001;
+  assert.equal((await rollback.getConversionPool()).workers.some(worker => worker.ready), false);
+  const replacement = await rollback.claimConversionJob(claim("ai", "recovered"));
+  assert.ok(replacement);
+  await assert.rejects(store.submitConversionJob(replies[0].job.jobId, {...requests[0], epoch: replies[0].lease.epoch, artifact}), fenced);
+  assert.equal((await rollback.getConversionPool()).activeJobs, 1);
+});
+
+test("worker limits and progress telemetry reject invalid input without changing output identity", async () => {
+  for (const limits of [[], {}, {ai: 0}, {ai: 3}, {ai: "2"}, {a: 2, b: 2, c: 1}]) assert.throws(() => createConversionJobs({repository: {}, capacity: 1, workerLimits: limits}), /worker limits/);
+  assert.throws(() => createConversionJobs({repository: {}, capacity: 3, workerLimits: {ai: 2}}), /assigned/);
+  const {store} = fixture(), job = await store.createConversionJob(spec()), leased = await store.claimConversionJob(claim());
+  const before = await store.getConversionJob(job.jobId);
+  await assert.rejects(store.renewConversionJob(job.jobId, {...claim(), epoch: leased.lease.epoch, phase: "http://private.invalid"}), error => error.status === 400);
+  await assert.rejects(store.renewConversionJob(job.jobId, {...claim(), epoch: leased.lease.epoch, timingsMs: {secret: 1}}), error => error.status === 400);
+  assert.deepEqual(await store.getConversionJob(job.jobId), before);
+  await store.renewConversionJob(job.jobId, {...claim(), epoch: leased.lease.epoch, phase: "encoding", timingsMs: {preparation: 10}});
+  const next = await store.getConversionJob(job.jobId);
+  assert.equal(next.specHash, before.specHash); assert.equal(next.profileHash, before.profileHash);
+  assert.equal(next.progress.actualProgressAt, before.progress.actualProgressAt, "Timing reports alone must not disguise stalled page work.");
 });
 
 for (const alreadyCancelled of [false, true]) test(`interrupted legacy publication survives ${alreadyCancelled ? "pre-upgrade" : "new"} cancellation and retry`, async () => {

@@ -74,6 +74,12 @@ page at a time in each chapter. Warden's `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURR
 two CPUs/4 GiB) or `2` (four CPUs/6 GiB). It also sets the global durable pool capacity, so two lanes can convert
 different chapters without changing quality, job identities, or completed pages. Lowering capacity never cancels live
 leases. The worker has disposable scratch only and reaches Sage over verified TLS.
+
+Multiple worker hosts can contribute up to four chapter lanes in total. The coordinator continues to download,
+schedule, validate and publish chapters; workers only convert their leased input and return validated WebP artifacts.
+A bounded desktop worker adds capacity without mounting the library. Worker sleep, disconnects and restarts preserve
+canonical archives and completed pages. Administration diagnostics show each worker's lanes, live progress and stage
+timings so queue wait can be distinguished from conversion or transfer time.
 Chapter input and result-upload requests use Sage's fifteen-minute binary transfer budget, including result validation.
 Control requests retain their two-minute deadline; lease expiry and cancellation still stop stale work.
 New conversion jobs and reader revisions also bind the frozen logical page order. Changing page naming settings can

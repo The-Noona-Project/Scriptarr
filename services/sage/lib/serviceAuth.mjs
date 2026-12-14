@@ -19,10 +19,13 @@ const getBearerToken = (header) => {
  * @returns {(allowedServices: string | string[]) => import("express").RequestHandler}
  */
 export const createServiceAuth = (config) => {
-  const workerToken = config.serviceTokens?.["scriptarr-raven-worker"];
-  if (workerToken && Object.entries(config.serviceTokens).some(([name, token]) => name !== "scriptarr-raven-worker" && token === workerToken)) {
-    throw new Error("The conversion worker service token must be distinct from every other service identity.");
-  }
+  const isWorker = name => /^scriptarr-raven-worker(?:-[a-z][a-z0-9-]{0,31})?$/.test(name);
+  for (const [name, token] of Object.entries(config.serviceTokens || {})) if (isWorker(name) && token && Object.entries(config.serviceTokens).some(([other, value]) => other !== name && value === token)) throw new Error("Every conversion worker service token must be distinct from every other service identity.");
+  const identities = config.conversionWorkerIdentities || {};
+  if (!identities || typeof identities !== "object" || Array.isArray(identities)
+    || Object.entries(identities).some(([name, id]) => !isWorker(name) || !config.serviceTokens?.[name] || !/^[A-Za-z0-9_-]{1,100}$/.test(id))
+    || new Set(Object.values(identities)).size !== Object.keys(identities).length) throw new Error("Conversion worker credentials require distinct assigned identities.");
+  for (const name of Object.keys(config.serviceTokens || {})) if (isWorker(name) && name !== "scriptarr-raven-worker" && !identities[name]) throw new Error("Named worker credentials require an assigned worker identity.");
   const tokenToService = new Map(
     Object.entries(config.serviceTokens || {})
       .filter(([, token]) => typeof token === "string" && token.trim())
@@ -33,7 +36,8 @@ export const createServiceAuth = (config) => {
     const allowed = new Set(Array.isArray(allowedServices) ? allowedServices : [allowedServices]);
     return async (req, res, next) => {
       const token = getBearerToken(req.headers.authorization);
-      const serviceName = tokenToService.get(token);
+      const identity = tokenToService.get(token);
+      const serviceName = isWorker(identity) ? "scriptarr-raven-worker" : identity;
       if (!serviceName) {
         res.status(401).json({error: "Missing or invalid service token."});
         return;
@@ -43,6 +47,7 @@ export const createServiceAuth = (config) => {
         return;
       }
       req.serviceName = serviceName;
+      if (isWorker(identity)) req.conversionWorkerId = identities[identity];
       next();
     };
   };

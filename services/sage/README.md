@@ -1,5 +1,9 @@
 # Sage
 
+Distributed conversion supports separately authenticated worker hosts. A worker can claim and transfer only jobs
+leased to its assigned identity. The verified HTTPS worker listener also permits Warden's authenticated durable
+update-job operations; conversion credentials cannot use those operations or access catalogue/settings routes.
+
 Appa moderation decisions are shared by Discord and **Admin → Discord**. Staff preview penalties before Apply; stale previews and repeated requests cannot apply a second decision. Owner/configured staff messages require explicit approval. Check outages produce a grouped, recoverable health alert without member strikes. Case history preserves permission failures, closed DMs and uncertain sends.
 
 Moderation staff roles, including configured Helpers, can review cases and approve penalties without gaining unrelated AI administrator access. Approval defaults to staff-only; limited automation needs a passing local-model benchmark, 100 assessed messages, 24 hours of observation and zero confirmed false positives. Automatic actions are restricted to removal and private warnings; timeouts remain staff-approved. **False positive** retains the audit history while dismissing the case and removing its active strike. Ordinary ambiguity creates no case and review-only input does not silence Noona or trivia.

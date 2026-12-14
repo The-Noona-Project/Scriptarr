@@ -22,7 +22,8 @@ import {resolveServiceDnsServers} from "./containerDns.mjs";
 import {resolveLocalAiProfile} from "./localAiProfiles.mjs";
 import {resolveMysqlConfig, toInternalMysqlEnv} from "./mysqlConfig.mjs";
 import {resolveClusterServiceUrl, resolveClusterTopology} from "./clusterTopology.mjs";
-import {resolveRavenWorkerPlan, resolveWebpChapterConcurrency} from "./ravenWorkerPlan.mjs";
+import {resolveRavenWorkerPlans, resolveWebpPoolCapacity} from "./ravenWorkerPlan.mjs";
+import {resolveWorkerOnlyPlan} from "./workerOnlyPlan.mjs";
 import path from "node:path";
 import {buildScriptarrStorageLayout, resolveScriptarrDataRoot, isWindowsAbsolutePath} from "../filesystem/storageLayout.mjs";
 
@@ -207,6 +208,12 @@ export const resolveStackMode = ({env = process.env} = {}) =>
  */
 export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""} = {}) => {
   const topology = resolveClusterTopology({env});
+  const containerNameFor = name => resolveContainerName(name, resolveContainerNamePrefix({env, containerNamePrefix}));
+  const workerOnly = resolveWorkerOnlyPlan({env, topology, containerNameFor,
+    storageLayout: buildScriptarrStorageLayout(resolveScriptarrDataRoot({env}), {mediaRoot: env.SCRIPTARR_MEDIA_ROOT}),
+    stackMode: resolveStackMode({env}), managedNetworkName: resolveManagedNetworkName({env}),
+    publicBaseUrl: resolvePublicBaseUrl({env}), callbackUrl: resolveDiscordCallbackUrl({env})});
+  if (workerOnly) return workerOnly;
   if (topology.enabled) {
     const missing = ["WARDEN", "VAULT", "SAGE", "MOON", "RAVEN", "PORTAL", "ORACLE"].filter((name) => {
       const token = normalizeString(env[`SCRIPTARR_${name}_SERVICE_TOKEN`]);
@@ -258,16 +265,17 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
     ? []
     : ["--cap-add", "NET_ADMIN", "--device", normalizeString(env.SCRIPTARR_RAVEN_TUN_DEVICE) || "/dev/net/tun"];
   const resolvedContainerNamePrefix = resolveContainerNamePrefix({env, containerNamePrefix});
-  const worker = resolveRavenWorkerPlan({env, topology, serviceTokens, storageLayout,
-    containerName: resolveContainerName("scriptarr-raven-worker", resolvedContainerNamePrefix)});
-  const sageTokens = worker ? {...serviceTokens, "scriptarr-raven-worker": worker.env.SCRIPTARR_SERVICE_TOKEN} : serviceTokens;
+  const workers = resolveRavenWorkerPlans({env, topology, serviceTokens, storageLayout, containerNameFor});
+  const worker = workers[0];
+  const workerLimits = Object.fromEntries(workers.map(item => [item.env.SCRIPTARR_RAVEN_WORKER_ID, Number(item.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY)]));
+  const sageTokens = {...serviceTokens, ...Object.fromEntries(workers.map(item => [item.name, item.env.SCRIPTARR_SERVICE_TOKEN]))};
   let sageWorkerTls = {};
   let sageWorkerMounts = [];
   let sageWorkerPort;
   if (worker) {
     sageWorkerPort = Number(env.SCRIPTARR_SAGE_WORKER_TLS_PORT || 3444);
     if (!Number.isInteger(sageWorkerPort) || sageWorkerPort < 1 || sageWorkerPort > 65535
-      || sageWorkerPort === sagePort || Number(new URL(worker.env.SCRIPTARR_SAGE_BASE_URL).port || 443) !== sageWorkerPort) {
+      || sageWorkerPort === sagePort || workers.some(item => Number(new URL(item.env.SCRIPTARR_SAGE_BASE_URL).port || 443) !== sageWorkerPort)) {
       throw new Error("Raven worker Sage URL must match its dedicated HTTPS listener port.");
     }
     for (const key of ["CERT", "KEY"]) {
@@ -310,7 +318,8 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
     image: resolveServiceImage("scriptarr-vault", {env}),
     env: {
       SCRIPTARR_VAULT_DRIVER: env.SCRIPTARR_VAULT_DRIVER || "mysql",
-      SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: String(resolveWebpChapterConcurrency(env)),
+      SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: String(resolveWebpPoolCapacity(env, workers)),
+      ...(workers.length ? {SCRIPTARR_RAVEN_WEBP_WORKER_LIMITS: JSON.stringify(workerLimits)} : {}),
       ...mysqlEnv,
       SCRIPTARR_SERVICE_TOKENS: JSON.stringify(serviceTokens),
       SCRIPTARR_VAULT_PORT: String(vaultPort),
@@ -337,6 +346,7 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
       SCRIPTARR_PUBLIC_BASE_URL: publicBaseUrl,
       SCRIPTARR_SERVICE_TOKEN: serviceTokens["scriptarr-sage"],
       SCRIPTARR_SERVICE_TOKENS: JSON.stringify(sageTokens),
+      ...(workers.length ? {SCRIPTARR_RAVEN_WORKER_IDENTITIES: JSON.stringify(Object.fromEntries(workers.map(item => [item.name, item.env.SCRIPTARR_RAVEN_WORKER_ID])))} : {}),
       ...sageWorkerTls,
       SCRIPTARR_DISCORD_CALLBACK_URL: callbackUrl,
       SCRIPTARR_SAGE_PORT: String(sagePort),
@@ -479,7 +489,7 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
     containerPort: oraclePort
   });
 
-  if (worker) services.push(worker);
+  services.push(...workers);
 
   for (const service of services) {
     const dnsServers = resolveServiceDnsServers(service.name, env);

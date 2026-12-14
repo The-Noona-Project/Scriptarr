@@ -423,7 +423,7 @@ export const runDetachedContainer = async ({
     if (!mount?.hostPath || !mount?.containerPath) {
       continue;
     }
-    args.push("-v", `${toDockerDesktopHostPath(mount.hostPath)}:${mount.containerPath}${mount.readOnly ? ":ro" : ""}`);
+    args.push("-v", `${mount.type === "volume" ? mount.hostPath : toDockerDesktopHostPath(mount.hostPath)}:${mount.containerPath}${mount.readOnly ? ":ro" : ""}`);
   }
 
   for (const publishedPort of publishedPorts) {

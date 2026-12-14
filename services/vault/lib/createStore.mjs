@@ -1485,7 +1485,7 @@ const createMemoryStore = (options = {}) => {
     return filtered.slice(0, normalized.limit);
   };
 
-  const conversions = createConversionJobs({repository: conversionRepository, now: options.conversionNow || Date.now, capacity: options.conversionCapacity ?? 1,
+  const conversions = createConversionJobs({repository: conversionRepository, now: options.conversionNow || Date.now, capacity: options.conversionCapacity ?? 1, workerLimits: options.conversionWorkerLimits,
     publishChapter: async (tx, job, chapter) => {
       const canonicalId = resolveMemoryRavenTitleId(job.spec.input.titleId);
       if (!state.ravenTitles.has(canonicalId)) throw Object.assign(new Error("The conversion title no longer exists."), {status: 409, code: "CONVERSION_CATALOG_CONFLICT"});
@@ -3337,7 +3337,7 @@ const createMysqlStore = (config) => {
     `, [normalizedWorkKeyHash, normalizedRequestId]);
   };
 
-  const conversions = createConversionJobs({repository: conversionRepository, capacity: config.conversionCapacity ?? 1,
+  const conversions = createConversionJobs({repository: conversionRepository, capacity: config.conversionCapacity ?? 1, workerLimits: config.conversionWorkerLimits,
     publishChapter: async (tx, job, chapter) => {
       const canonicalId = await resolveMysqlRavenTitleId(job.spec.input.titleId, tx.raw);
       const [titles] = await tx.raw.query("SELECT title_id FROM raven_titles WHERE title_id = ? FOR UPDATE", [canonicalId]);

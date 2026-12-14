@@ -13,16 +13,19 @@ export const createWorkerTlsServer = ({app, config}) => {
   if (config.workerTlsPort == null || config.workerTlsPort === 0) return null;
   if (!Number.isInteger(config.workerTlsPort) || config.workerTlsPort < 1 || config.workerTlsPort > 65535
     || config.workerTlsPort === config.port || !config.workerTlsCertFile || !config.workerTlsKeyFile
-    || !config.serviceTokens?.["scriptarr-raven-worker"]) throw new Error("Worker HTTPS requires a distinct port, certificate, key, and restricted worker identity.");
+    || !Object.keys(config.serviceTokens || {}).some(name => /^scriptarr-raven-worker(?:-[a-z][a-z0-9-]{0,31})?$/.test(name))) throw new Error("Worker HTTPS requires a distinct port, certificate, key, and restricted worker identity.");
   const worker = express();
+  const authenticate = createServiceAuth(config);
+  const authorizeWorker = authenticate(["scriptarr-raven-worker"]), authorizeSteward = authenticate(["scriptarr-warden"]);
   worker.get("/health", (_req, res) => res.json({ok: true, service: "sage-worker-broker"}));
   worker.use((req, res, next) => {
-    if (!/^\/api\/internal\/raven-ingest\/(?:claims|workers\/(?:heartbeat|status)|jobs\/[A-Za-z0-9_.:-]{1,160}\/(?:heartbeat|fail|input|artifact))$/.test(req.path)) {
+    const conversion = /^\/api\/internal\/raven-ingest\/(?:claims|workers\/(?:heartbeat|status)|jobs\/[A-Za-z0-9_.:-]{1,160}\/(?:heartbeat|fail|input|artifact))$/.test(req.path);
+    const stewardJobs = /^\/api\/internal\/jobs(?:\/[A-Za-z0-9_.:-]{1,160}(?:\/tasks(?:\/[A-Za-z0-9_.:-]{1,160})?)?)?$/.test(req.path);
+    if (!conversion && !stewardJobs) {
       res.status(404).json({error: "Worker broker route not found."}); return;
     }
-    next();
+    (stewardJobs ? authorizeSteward : authorizeWorker)(req, res, next);
   });
-  worker.use(createServiceAuth(config)(["scriptarr-raven-worker"]));
   worker.use(app);
   const server = createServer({key: readFileSync(config.workerTlsKeyFile), cert: readFileSync(config.workerTlsCertFile), minVersion: "TLSv1.2"}, worker);
   server.requestTimeout = 15 * 60 * 1000 + 5000;

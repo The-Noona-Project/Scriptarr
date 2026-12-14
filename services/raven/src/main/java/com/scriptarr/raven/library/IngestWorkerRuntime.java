@@ -123,25 +123,31 @@ public final class IngestWorkerRuntime {
         Path scratch = root.resolve(id + "-" + epoch); Thread owner = Thread.currentThread();
         AtomicReference<WebpChapterEncoder.Progress> progress = new AtomicReference<>(new WebpChapterEncoder.Progress(0, job.path("spec").path("input").path("sourcePageCount").asInt(), 0, 0));
         AtomicLong expires = new AtomicLong(Instant.parse(lease.path("expiresAt").asText()).toEpochMilli());
+        EncodingMetrics metrics = new EncodingMetrics();
+        AtomicReference<String> stage = new AtomicReference<>("input_transfer");
         var heartbeat = Executors.newSingleThreadScheduledExecutor();
         AtomicBoolean finished = new AtomicBoolean();
-        heartbeat.scheduleWithFixedDelay(() -> {
+        Runnable reportProgress = () -> {
             try { WebpChapterEncoder.Progress snapshot = progress.get(); JsonNode next = broker.jsonUntil("POST", "/jobs/" + id + "/heartbeat", Map.of("workerId", workerId, "epoch", epoch,
-                "completedLogicalPages", snapshot.completedLogicalPages(), "totalLogicalPages", snapshot.totalLogicalPages(), "completedSegments", snapshot.completedSegments(), "totalSegments", snapshot.totalSegments()), token, expires.get());
+                "completedLogicalPages", snapshot.completedLogicalPages(), "totalLogicalPages", snapshot.totalLogicalPages(), "completedSegments", snapshot.completedSegments(), "totalSegments", snapshot.totalSegments(),
+                "phase", stage.get(), "timingsMs", metrics.snapshot()), token, expires.get());
                 String until = next.path("lease").path("expiresAt").asText(); if (!until.isBlank()) expires.set(Instant.parse(until).toEpochMilli());
             } catch (Exception unavailable) { synchronized (finished) {
                 if (!finished.get() && (unavailable instanceof IngestBrokerClient.Rejected rejected && java.util.Set.of(403, 404, 409, 410).contains(rejected.status()) || System.currentTimeMillis() >= expires.get())) owner.interrupt();
             } }
-        }, 20, 20, TimeUnit.SECONDS);
+        };
+        heartbeat.scheduleWithFixedDelay(reportProgress, 20, 20, TimeUnit.SECONDS);
         String phase = "input_transfer";
         try {
             if (Files.exists(scratch)) delete(scratch); Files.createDirectories(scratch);
             Path input = scratch.resolve("input.cbz"); String query = "?workerId=" + workerId + "&epoch=" + epoch;
-            retryTransfer(() -> broker.download("/jobs/" + id + "/input" + query, input, token, job.path("spec").path("input").path("sourceFingerprint").path("size").asLong()), expires);
+            try (var timing = metrics.measure("inputTransfer")) { retryTransfer(() -> broker.download("/jobs/" + id + "/input" + query, input, token, job.path("spec").path("input").path("sourceFingerprint").path("size").asLong()), expires); }
             phase = "encoding";
-            Path output = new WebpChapterEncoder().encodeWithProgress(input, job.path("spec"), scratch.resolve("output"), progress::set);
+            stage.set(phase);
+            Path output = new WebpChapterEncoder().encodeMeasured(input, job.path("spec"), scratch.resolve("output"), progress::set, metrics);
             phase = "artifact_upload";
-            retryTransfer(() -> broker.upload("/jobs/" + id + "/artifact" + query, output, token), expires);
+            stage.set(phase); reportProgress.run();
+            try (var timing = metrics.measure("artifactUpload")) { retryTransfer(() -> broker.upload("/jobs/" + id + "/artifact" + query, output, token), expires); }
         } catch (IOException | RuntimeException failure) {
             try { broker.json("POST", "/jobs/" + id + "/fail", Map.of("workerId", workerId, "epoch", epoch,
                 "error", Map.of("code", phase + "_failed", "message", "Worker " + phase + " failed (" + failure.getClass().getSimpleName()

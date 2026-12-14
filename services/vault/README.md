@@ -2,6 +2,10 @@
 
 Vault is Scriptarr's shared auth, cache, and state broker over MySQL.
 
+Distributed conversion enforces a global limit of one through four active chapters and independent per-worker limits.
+Reducing capacity does not cancel accepted leases or remove finished reader pages. Worker readiness, active jobs and
+content-free conversion timings are available through the existing authenticated administration path.
+
 Vault is the only first-party service allowed to touch the shared MySQL database directly. It keeps a cache-first
 shared read layer in front of hot state and now stores durable generic jobs and job tasks for long-running work such
 as managed-service updates and Raven pipeline activity.

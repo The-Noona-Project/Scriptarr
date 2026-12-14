@@ -2,6 +2,7 @@
  * @file Scriptarr Warden module: services/warden/config/images.mjs.
  */
 import {DEFAULT_IMAGE_NAMESPACE, DEFAULT_IMAGE_TAG} from "./constants.mjs";
+import {isRavenWorkerService} from "./workerIdentity.mjs";
 
 const normalizeString = (value) => String(value ?? "").trim();
 
@@ -32,7 +33,7 @@ export const resolveImageTag = ({env = process.env} = {}) =>
  */
 export const resolveServiceImage = (serviceName, {env = process.env} = {}) => {
   const overrideKey = `${String(serviceName).toUpperCase().replace(/-/g, "_")}_IMAGE`;
-  if (serviceName === "scriptarr-raven-worker") {
+  if (isRavenWorkerService(serviceName)) {
     return normalizeString(env[overrideKey]) || resolveServiceImage("scriptarr-raven", {env});
   }
   return normalizeString(env[overrideKey]) || `${resolveImageNamespace({env})}/${serviceName}:${resolveImageTag({env})}`;

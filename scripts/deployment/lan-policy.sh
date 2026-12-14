@@ -7,6 +7,11 @@ case "${1:-}" in
   *) printf 'Usage: lan-policy.sh core|ai\n' >&2; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo 'Root is required for the Docker forwarding policy.' >&2; exit 1; }
+extra_worker_ips=${SCRIPTARR_RAVEN_EXTRA_WORKER_IPS:-}
+case "$extra_worker_ips" in *[!0-9.\ ]*) echo 'Extra worker addresses must be exact IPv4 addresses.' >&2; exit 2 ;; esac
+for worker_ip in $extra_worker_ips; do
+  printf '%s\n' "$worker_ip" | awk -F. 'NF != 4 {exit 1} {for(i=1;i<=4;i++) if($i !~ /^[0-9]+$/ || $i>255) exit 1}' || { echo 'Invalid extra worker IPv4 address.' >&2; exit 2; }
+done
 for attempt in $(seq 1 120); do
   if iptables -w 5 -nL DOCKER-USER >/dev/null 2>&1; then break; fi
   sleep 2
@@ -17,7 +22,7 @@ iptables -w 5 -N SCRIPTARR-LAN 2>/dev/null || true
 iptables -w 5 -F SCRIPTARR-LAN
 for port in $ports; do
   if [ "$port" = 3444 ]; then
-    sources='192.168.50.7'
+    sources="192.168.50.7 $extra_worker_ips"
   elif [ "$port" = 4401 ]; then
     sources='192.168.50.6'
   elif [ "$1" = core ]; then
