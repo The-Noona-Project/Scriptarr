@@ -3510,6 +3510,7 @@ export const registerMoonV3Routes = (app, {
       triviaRuntime,
       noonaMemory,
       moderationCases: adminUser ? await (async () => aiModeration.cases(await discordAiActor(adminUser)))().catch(() => []) : [],
+      moderationRollout: await aiModeration.rollout().catch(() => ({eligible: false})),
       appaAudit: {
         events: normalizeArray(appaAudit).slice(0, 10)
       },
@@ -3524,6 +3525,10 @@ export const registerMoonV3Routes = (app, {
       onboarding: {...existing.onboarding, ...patch.onboarding, readerRoleEnabledAt: existing.onboarding.readerRoleEnabledAt},
       trivia: {...existing.trivia, ...patch.trivia},
       notifications: {...existing.notifications, ...patch.notifications}});
+    if (nextSettings.appa.moderation.approvalPolicy === "limited-auto" && existing.appa.moderation.approvalPolicy !== "limited-auto"
+      && !(await aiModeration.rollout()).eligible) {
+      throw Object.assign(new Error("Limited automation requires a passing benchmark and clean observation window."), {status: 409});
+    }
     if (nextSettings.onboarding.autoReaderRoleEnabled && (!existing.onboarding.autoReaderRoleEnabled || existing.onboarding.readerRoleId !== nextSettings.onboarding.readerRoleId || !existing.onboarding.readerRoleEnabledAt)) {
       nextSettings.onboarding.readerRoleEnabledAt = new Date().toISOString();
     }

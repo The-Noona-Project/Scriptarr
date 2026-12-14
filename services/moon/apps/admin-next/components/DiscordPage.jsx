@@ -385,7 +385,7 @@ export const DiscordPage = ({user}) => {
         </article>
 
         <DiscordAiControls draft={draft} setNoonaChat={setNoonaChat} setAppa={setAppa} canWrite={canWrite}
-          cases={data?.moderationCases || []} decide={async body => {
+          cases={data?.moderationCases || []} rollout={data?.moderationRollout || {}} decide={async body => {
             const result = await requestJson("/api/moon/v3/admin/discord/ai/cases/action", {method: "POST", json: body});
             if (!result.ok) throw new Error(result.payload?.error || "Case action unavailable.");
             if (body.phase !== "preview") void refresh();

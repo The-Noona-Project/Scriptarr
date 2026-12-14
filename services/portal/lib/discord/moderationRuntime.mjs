@@ -1,7 +1,8 @@
 /** @file Appa moderation gateway. Sage owns policy, decisions and delivery receipts. */
 import {moderationCard, moderationPreview, moderationActionOutcome} from "./moderationCards.mjs";
 import {createHash} from "node:crypto";
-import {isDiscordAiStaff} from "@scriptarr/access";
+import {isDiscordModerator} from "@scriptarr/access";
+import {createModerationContext} from "./moderationContext.mjs";
 const checked = r => {if (!r?.ok) throw Object.assign(new Error(r?.status < 500 ? r.payload?.error || "Case action unavailable." : "Moderation broker unavailable. No action was confirmed."), {status: r?.status}); return r.payload;};
 const nonce = (id, action) => createHash("sha256").update(`${id}:${action}`).digest("hex").slice(0, 25);
 const actorFor = async (user, guild) => {const member = await guild.members.fetch({user: user.id, force: true});
@@ -36,6 +37,7 @@ export const moderationMedia = async message => {
  * @returns {object} Message screening, case controls, reconciliation and lifecycle.
  */
 export const createModerationRuntime = ({sage, getSettings, getDiscord, logger}) => {
+  const contextFor = createModerationContext({getSettings});
   let timer = null, busy = false;
   const request = async (action, body) => checked(await sage.moderation(action, body));
   const deliver = async (job, action, work, target) => {
@@ -73,7 +75,8 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
       const currentTarget = {discordUserId: member.id, guildId: guild.id, roleIds: [...member.roles.cache.keys()]};
       await deliver(job, action, async () => {
         const latest = getSettings(); if (latest.appa?.moderation?.mode !== "enforce") return {skipped: true, reason: "Report-only mode is active."};
-        if (action !== "untimeout" && isDiscordAiStaff(currentTarget, latest) && job.result.confirmationSource !== "staff") return {skipped: true, reason: "Staff messages require human approval."};
+        if (job.result.confirmationSource !== "staff" && ((latest.appa?.moderation?.approvalPolicy || "staff") !== "limited-auto" || !["remove", "warning-dm"].includes(action))) return {skipped: true, reason: "Staff approval is required."};
+        if (action !== "untimeout" && isDiscordModerator(currentTarget, latest) && job.result.confirmationSource !== "staff") return {skipped: true, reason: "Staff messages require human approval."};
         const channel = await guild.channels.fetch(job.payload.channelId);
         if (action === "remove") {
           const message = await channel.messages.fetch(job.payload.messageId).catch(error => error.code === 10008 ? null : Promise.reject(error));
@@ -81,7 +84,7 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
           if (message.editedTimestamp && message.editedTimestamp > Date.parse(job.createdAt)) {sourceChanged = true; await request("changed", {caseId: id}); return {skipped: true, reason: "The message changed after assessment; review it again."};}
           await message.delete(); return {};
         }
-        if (action === "warning-dm") return discord.sendDirectMessage(job.payload.discordUserId, {content: "A message was reviewed for the server’s SFW or respectful-conduct rules. Please contact a Pax-Kun moderator if you think this was a mistake.", nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
+        if (action === "warning-dm") return discord.sendDirectMessage(job.payload.discordUserId, {content: `${job.result.confirmationSource === "staff" ? "A staff member approved action on" : "Appa automatically flagged"} a message for the server’s SFW or respectful-conduct rules. Contact a server moderator if you think this was a mistake.`, nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
         if (action === "warning-public") return discord.sendChannelMessage(job.payload.channelId, {content: "Moderators reviewed a message for the server’s SFW or respectful-conduct rules. Please keep the conversation considerate.", nonce: nonce(id, action), enforceNonce: true, allowedMentions: {parse: []}, embeds: [{footer: {text: `Appa notice ${nonce(id, action)}`}}]});
         if (!member.moderatable) return {skipped: true, reason: "Discord role hierarchy prevents this timeout action."};
         if (action === "untimeout" && (!job.result.actions?.timeout?.timeoutUntil || Math.abs(member.communicationDisabledUntilTimestamp - job.result.actions.timeout.timeoutUntil) > 1000)) return {skipped: true, reason: "The timeout changed or belongs to another moderator."};
@@ -141,15 +144,15 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
     async screen(message, output = null) {
       const settings = getSettings(), m = settings.appa?.moderation;
       if (!m?.enabled || message.guildId !== settings.guildId || !m.channelIds.includes(message.channel?.parentId) && !m.channelIds.includes(message.channelId) || message.author?.bot && output == null) return {allowed: true};
-      const media = output == null ? await moderationMedia(message) : {};
+      const media = output == null ? await moderationMedia(message) : {}, context = await contextFor(message);
       const roleIds = [...(message.member?.roles?.cache?.keys?.() || [])];
       let result;
       try {result = await request("assess", {guildId: message.guildId, channelId: message.channelId,
         parentChannelId: m.channelIds.includes(message.channelId) ? "" : message.channel?.parentId,
-        messageId: message.id, message: output ?? message.content, direction: output == null ? "input" : "output", user: {discordUserId: message.author.id, roleIds}, ...media});}
+        messageId: message.id, message: output ?? message.content, direction: output == null ? "input" : "output", context, user: {discordUserId: message.author.id, roleIds}, ...media});}
       catch {logger?.warn?.("Appa checks unavailable; human input preserved and unverified generated replies withheld."); return {allowed: output == null, degraded: true};}
       if (result.caseId || result.healthCaseId) {void reconcile();}
-      return {allowed: result.decision?.verdict === "allow" || output == null && result.degraded === true, verdict: result.decision?.verdict};
+      return {allowed: result.decision?.verdict === "allow" || output == null && (result.degraded === true || result.decision?.verdict === "review"), verdict: result.decision?.verdict};
     },
     async component(interaction) {
       if (!interaction.customId?.startsWith("appa:")) return false;
@@ -158,7 +161,7 @@ export const createModerationRuntime = ({sage, getSettings, getDiscord, logger})
         const settings = getSettings(), discord = getDiscord();
         if (interaction.guildId !== settings.guildId || interaction.channelId !== settings.appa?.moderation?.reportChannelId || interaction.message?.author?.id !== discord?.client?.user?.id || interaction.user.bot) throw new Error("Invalid staff control.");
         const actor = await actorFor(interaction.user, interaction.guild);
-        if (!isDiscordAiStaff(actor, settings)) throw new Error("Appa is restricted to configured staff.");
+        if (!isDiscordModerator(actor, settings)) throw new Error("Appa is restricted to configured moderation staff.");
         const [, action, caseId, version] = interaction.customId.split(":");
         if (action === "cancel-preview") {await interaction.editReply({content: "Preview cancelled. No actions applied.", components: []}); return true;}
         if (action === "health") {

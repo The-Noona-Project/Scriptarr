@@ -323,4 +323,4 @@ export default {
   normalizeCapabilities,
   seedPermissionGroups
 };
-export {discordConversationPolicy, discordModerationPolicy, isDiscordAiStaff} from "./discordAi.mjs";
+export {discordConversationPolicy, discordModerationPolicy, isDiscordAiStaff, isDiscordModerator} from "./discordAi.mjs";

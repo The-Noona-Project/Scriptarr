@@ -1,7 +1,7 @@
 "use client";
 /** @file Versioned, preview-first staff decisions on brokered moderation cases. */
 import {useState} from "react";
-const labels = {confirm: "Review penalty", dismiss: "Dismiss", "undo-strike": "Undo this strike", timeout: "Preview timeout", untimeout: "Remove Appa timeout"};
+const labels = {confirm: "Review penalty", dismiss: "Dismiss", "false-positive": "False positive", "undo-strike": "Undo this strike", timeout: "Preview timeout", untimeout: "Remove Appa timeout"};
 const effects = {remove: "Remove the original message", "warning-dm": "Send a private warning", "warning-public": "Post a channel notice", timeout: "Apply timeout"};
 
 /** Render state-dependent case controls with explicit confirmation before penalties.
@@ -28,6 +28,7 @@ export default function ModerationCaseList({cases, canWrite, decide}) {
       <h4>{row.view?.health ? "Local check health" : row.result?.decision?.category || "Review"} · {row.view?.state || "needs review"}</h4>
       <p>{row.view?.health ? "A check failure is not evidence of a violation. No user strike." : row.payload.direction === "output" ? "Generated reply — no user strike." : `${row.view?.strikes || 0} confirmed strikes in the current window.`}</p>
       <p>{row.result?.decision?.reason}</p>{row.payload.excerpt && <blockquote>{row.payload.excerpt}</blockquote>}
+      {row.result?.decision?.evidence && <p className="admin-muted">Rule: {row.result.decision.category} · Evidence: {row.result.decision.evidence}</p>}
       <p className="admin-muted">{Object.entries(row.result?.actions || {}).filter(([name]) => name !== "report").map(([name, receipt]) => `${name}: ${receipt.phase}${receipt.reason ? ` (${receipt.reason})` : ""}`).join(" · ")}</p>
       {row.payload.messageId && <a href={`https://discord.com/channels/${row.payload.guildId}/${row.payload.channelId}/${row.payload.messageId}`} target="_blank" rel="noreferrer">Open original message</a>}
       <div className="admin-action-row">{(row.view?.health ? row.result?.dismissed ? [] : ["health"] : row.view?.controls || []).map(action => <button className="admin-button ghost" type="button" disabled={!canWrite || busy} key={action} onClick={() => act(row, action)}>{labels[action] || "Recheck health"}</button>)}</div>
