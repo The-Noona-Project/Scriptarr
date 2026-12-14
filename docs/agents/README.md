@@ -2,6 +2,8 @@
 
 This tree is the internal knowledge base for AI contributors.
 
+Appa moderation context, approval gates, Helper access and real-model tuning: [moderation.md](moderation.md).
+
 Audience split:
 
 - public and self-hosters: root and service `README.md`

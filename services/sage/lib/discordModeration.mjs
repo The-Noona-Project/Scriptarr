@@ -1,7 +1,9 @@
 /** @file Sage-owned moderation policy, durable cases, and idempotent action receipts. */
 import {createHash} from "node:crypto";
 import {failedModerationCheck, moderationRevision, moderationPolicyVersion, moderationCaseView, moderationOutcome} from "./moderationCaseState.mjs";
-import {isDiscordAiStaff} from "@scriptarr/access";
+import {isDiscordModerator} from "@scriptarr/access";
+import {MODERATION_POLICY_VERSION, moderationContext, groundedModerationDecision, automaticModerationCandidate} from "./moderationAssessment.mjs";
+import {createModerationRollout} from "./moderationRollout.mjs";
 const instances = new WeakMap();
 const text = v => typeof v === "string" ? v.trim() : "";
 const hash = v => createHash("sha256").update(v).digest("hex");
@@ -16,13 +18,16 @@ const excerpt = v => text(v).replace(/\b(?:https?:\/\/\S+|[\w-]{20,}\.[\w-]{6,}\
 export const createDiscordModeration = ({vault, serviceJson, config, readSettings, clock = Date.now, fetchMember}) => {
   if (instances.has(vault)) return instances.get(vault);
   const locks = new Map(), cache = new Map(), recent = new Map(); let inFlight = 0;
+  const rollout = createModerationRollout({vault, clock});
+  const canAutomate = async (job, settings) => settings.appa?.moderation?.approvalPolicy === "limited-auto"
+    && automaticModerationCandidate(job.result.decision) && await rollout.status().then(s => s.eligible && s.model === job.result.assessmentModel).catch(() => false);
   const serial = (key, fn) => {const p = (locks.get(key) || Promise.resolve()).catch(() => {}).then(fn); locks.set(key, p);
     void p.finally(() => {if (locks.get(key) === p) locks.delete(key);}).catch(() => {}); return p;};
   const now = () => new Date(clock()).toISOString();
   const save = (job, result) => vault.upsertJob(job.jobId, {...job, result, updatedAt: now()});
   const get = async id => {if (!/^appa_case_[a-f0-9]{40}$/.test(text(id))) throw fail(400, "Invalid case.");
     const row = await vault.getJob(id); if (!row || row.kind !== "discord-moderation") throw fail(404, "Case unavailable."); return row;};
-  const staff = async actor => {const settings = await readSettings(); if (!isDiscordAiStaff(actor, settings)) throw fail(403, "Appa is restricted to configured staff."); return settings;};
+  const staff = async actor => {const settings = await readSettings(); if (!isDiscordModerator(actor, settings)) throw fail(403, "Appa is restricted to configured moderation staff."); return settings;};
   const rows = async () => {const result = await vault.listJobs({kind: "discord-moderation", requestedBy: "scriptarr-portal"}); return Array.isArray(result) ? result : result?.items || result?.jobs || [];};
   const view = async job => moderationCaseView(job, strikesFor(await rows(), job));
   const memberFor = async job => {
@@ -49,12 +54,13 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
   const assess = async p => {
     const settings = await readSettings(), m = settings.appa?.moderation;
     if (!m?.enabled || p.guildId !== settings.guildId || !(m.channelIds || []).includes(p.parentChannelId || p.channelId)) return {ok: true, decision: {verdict: "allow"}, disabled: true};
-    let repeatedFlood = false, context = [];
+    let repeatedFlood = false, context = moderationContext(p.context);
     if (p.direction !== "output") {
       for (const [key, row] of recent) if (clock() - row.at > 60000) recent.delete(key);
       const key = [p.guildId, p.channelId, p.user?.discordUserId].join(":"), previous = recent.get(key)?.messages || [];
       const message = text(p.message).slice(0, 4000), fingerprint = hash(message.toLowerCase());
-      context = previous.slice(-4).map(row => row.excerpt);
+      // Legacy callers may omit channel context; never replace real conversation evidence with one user's fragments.
+      if (!context.length) context = previous.filter(row => /^\d+$/.test(row.id) && /^\d+$/.test(p.messageId) && BigInt(row.id) < BigInt(p.messageId)).slice(-4).map(row => ({speaker: "current-author", content: row.excerpt}));
       if (!previous.some(row => row.id === p.messageId)) {
         const messages = [...previous.filter(row => clock() - row.at < 10000), {id: p.messageId, at: clock(), fingerprint, excerpt: excerpt(message)}].slice(-20);
         repeatedFlood = message.length >= 8 && messages.filter(row => row.fingerprint === fingerprint).length >= 6;
@@ -62,7 +68,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
         while (recent.size > 500) recent.delete(recent.keys().next().value);
       }
     }
-    const cacheKey = hash(JSON.stringify([p.guildId, p.channelId, p.messageId, p.direction, p.message, (p.images || []).map(i => hash(i.data || "")), p.unsupportedMedia]));
+    const cacheKey = hash(JSON.stringify([MODERATION_POLICY_VERSION, p.guildId, p.channelId, p.messageId, p.direction, p.message, context, (p.images || []).map(i => hash(i.data || "")), p.unsupportedMedia]));
     for (const [key, row] of cache) if (clock() - row.at > 30000) cache.delete(key);
     // Edits must recheck durable ownership: an older content version may be cached.
     const cached = cache.get(cacheKey)?.result;
@@ -73,11 +79,14 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       return {ok: true, decision, healthCaseId: await health(settings, decision), degraded: true};
     }
     let result; inFlight++;
-    try {result = repeatedFlood ? {payload: {decision: {verdict: "block", category: "repeated-flood", confidence: 1, reason: "Six identical messages within ten seconds."}}} : await serviceJson(config.oracleBaseUrl, "/api/moderate", {method: "POST", body: {message: text(p.message).slice(0, 4000),
+    try {result = repeatedFlood ? {payload: {decision: {verdict: "block", category: "repeated-flood", confidence: 1, reason: "Six identical messages within ten seconds.", evidence: text(p.message).slice(0, 240), policyVersion: MODERATION_POLICY_VERSION}}} : await serviceJson(config.oracleBaseUrl, "/api/moderate", {method: "POST", body: {message: text(p.message).slice(0, 4000),
       direction: p.direction === "output" ? "output" : "input", images: (p.images || []).slice(0, 4), context, unsupportedMedia: p.unsupportedMedia === true}, timeoutMs: 20000}).catch(() => null);} finally {inFlight--;}
     const d = result?.ok === false ? null : result?.payload?.decision;
     const decision = d && ["allow", "review", "block"].includes(d.verdict) ? {verdict: d.verdict, category: text(d.category).slice(0, 60),
-      confidence: Number.isFinite(Number(d.confidence)) ? Math.max(0, Math.min(1, Number(d.confidence))) : 0, reason: excerpt(d.reason)} : {verdict: "review", category: "unavailable", confidence: 0, reason: "Local checks unavailable."};
+      confidence: Number.isFinite(Number(d.confidence)) ? Math.max(0, Math.min(1, Number(d.confidence))) : 0, reason: excerpt(d.reason),
+      evidence: excerpt(d.evidence), policyVersion: d.policyVersion, grounded: groundedModerationDecision(d, text(p.message).slice(0, 4000))} : {verdict: "review", category: "unavailable", confidence: 0, reason: "Local checks unavailable."};
+    if (decision.verdict === "review" && ["ambiguous", "uncertain", "insufficient-context", "safe"].includes(decision.category)) Object.assign(decision, {verdict: "allow", category: "safe", reason: "No concrete rule violation established."});
+    if (!failedModerationCheck(decision) && decision.verdict !== "allow" && !decision.grounded && !["explicit-image", "image-review", "unsupported-media"].includes(decision.category)) Object.assign(decision, {verdict: "review", category: "malformed", confidence: 0, reason: "Assessment did not establish current-message evidence."});
     if (decision.verdict === "block" && decision.confidence < 0.98) decision.verdict = "review";
     if (failedModerationCheck(decision) || result?.payload?.degraded === true) {
       decision.verdict = "review";
@@ -85,6 +94,8 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       cache.set(cacheKey, {at: clock(), result: outcome}); while (cache.size > 500) cache.delete(cache.keys().next().value); return outcome;
     }
     if (!repeatedFlood) await health(settings);
+    if (p.direction !== "output") await rollout.observe(cacheKey, result?.payload?.assessment).catch(() => {});
+    const assessmentModel = result?.payload?.assessment?.model || (repeatedFlood ? (await rollout.status().catch(() => ({}))).model : "");
     if (!/^\d{5,25}$/.test(text(p.messageId)) || !/^\d{5,25}$/.test(text(p.user?.discordUserId))) return {ok: true, decision};
     const id = `appa_case_${hash([p.guildId, p.messageId, p.direction || "input"].join(":")).slice(0, 40)}`;
     const job = await serial(id, async () => {
@@ -98,8 +109,8 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       }
       const row = await vault.upsertJob(revisionId, {jobId: revisionId, kind: "discord-moderation", ownerService: "scriptarr-sage", requestedBy: "scriptarr-portal",
         status: "running", label: "Appa moderation case", createdAt: now(), updatedAt: now(), payload: {guildId: p.guildId, channelId: p.channelId,
-          messageId: p.messageId, targetStaff: isDiscordAiStaff({...p.user, guildId: p.guildId}, settings), assessmentHash: cacheKey, parentChannelId: text(p.parentChannelId), discordUserId: p.user.discordUserId, direction: p.direction === "output" ? "output" : "input", excerpt: excerpt(p.message), expiresAt: new Date(clock() + 30 * 86400000).toISOString()},
-        result: {decision, confirmed: false, dismissed: decision.verdict === "allow", actions: decision.verdict === "allow" ? {report: {phase: "skipped", at: now()}} : {}, reportChannelId: m.reportChannelId, mode: m.mode}});
+          messageId: p.messageId, targetStaff: isDiscordModerator({...p.user, guildId: p.guildId}, settings), assessmentHash: cacheKey, parentChannelId: text(p.parentChannelId), discordUserId: p.user.discordUserId, direction: p.direction === "output" ? "output" : "input", excerpt: excerpt(p.message), expiresAt: new Date(clock() + 30 * 86400000).toISOString()},
+        result: {decision, assessmentModel, confirmed: false, dismissed: decision.verdict === "allow", actions: decision.verdict === "allow" ? {report: {phase: "skipped", at: now()}} : {}, reportChannelId: m.reportChannelId, mode: m.mode}});
       if (root) {const anchor = await vault.getJob(id); await save(anchor, {...anchor.result, latestCaseId: revisionId});}
       return row;
     });
@@ -121,7 +132,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     }
     const count = strikesFor(await rows(), job) + (job.result.confirmed ? 0 : 1);
     const enforcing = settings.appa?.moderation?.enabled && settings.appa.moderation.mode === "enforce" && job.payload.direction === "input";
-    const actions = enforcing ? ["remove", "warning-dm", "warning-public", ...(action === "timeout" || count >= settings.appa.moderation.strikesBeforeTimeout ? ["timeout"] : [])].filter(a => !job.result.actions?.[a] || job.result.actions[a].phase === "failed") : [];
+    const actions = enforcing ? ["remove", "warning-dm", ...(action === "timeout" ? ["timeout"] : [])].filter(a => !job.result.actions?.[a] || job.result.actions[a].phase === "failed") : [];
     const next = {previewId, action, actorId: actor.discordUserId, revision: options.expectedRevision, policy: moderationPolicyVersion(settings), targetRoles: target ? hash(JSON.stringify([...target.roleIds].sort())) : "", expiresAt: new Date(clock() + 300000).toISOString(), actions, strikes: enforcing ? count : 0, timeoutMinutes: settings.appa?.moderation?.timeoutMinutes || 10, mode: enforcing ? "enforce" : "observe"};
     previews[previewId] = next; await save(job, {...job.result, previews}); return {ok: true, preview: next};
   });
@@ -134,7 +145,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       return {ok: true, replayed: true, job: await view(job), outcome: moderationOutcome(job, action)};
     }
     if ((job.result.supersededBy || job.result.sourceChanged) && action !== "untimeout" || Date.parse(job.payload.expiresAt) <= clock()) throw fail(409, "Case changed or expired. Review the current case.");
-    if (!["confirm", "dismiss", "undo-strike", "timeout", "untimeout"].includes(action)) throw fail(400, "Unsupported case action.");
+    if (!["confirm", "dismiss", "false-positive", "undo-strike", "timeout", "untimeout"].includes(action)) throw fail(400, "Unsupported case action.");
     if (options.requireRequest && options.expectedRevision !== moderationRevision(job)) throw fail(409, "This card is outdated. Refresh it before deciding.");
     if (["confirm", "timeout"].includes(action)) {
       const p = job.result.previews?.[options.previewId];
@@ -145,7 +156,11 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     if (action === "untimeout" && (job.payload.direction !== "input" || settings.appa?.moderation?.mode !== "enforce" || job.result.actions?.timeout?.phase !== "accepted" || !(job.result.actions.timeout.timeoutUntil > clock()))) throw fail(409, "There is no active Appa-owned timeout to remove.");
     const result = {...job.result, actions: {...job.result.actions}, staffActor: actor.discordUserId, reviewedAt: now()};
     if (action === "confirm") {result.confirmed = true; result.dismissed = false; result.confirmationSource = "staff"; result.mode = settings.appa?.moderation?.enabled ? settings.appa.moderation.mode : "observe";}
-    if (action === "dismiss" || action === "undo-strike") {result.confirmed = false; result.dismissed = true; delete result.manualTimeout;}
+    if (["dismiss", "false-positive", "undo-strike"].includes(action)) {result.confirmed = false; result.dismissed = true; delete result.manualTimeout;}
+    if (action === "false-positive") {
+      if (job.result.decision?.policyVersion === MODERATION_POLICY_VERSION) await rollout.falsePositive(job.jobId);
+      result.feedback = {classification: "false-positive", actorId: actor.discordUserId, revision: moderationRevision(job), at: now()};
+    }
     if (action === "timeout" || action === "untimeout") {result.manualTimeout = action; result.mode = settings.appa.moderation.mode; if (action === "timeout") {result.confirmed = true; result.dismissed = false; result.confirmationSource = "staff";}}
     if (["confirm", "timeout"].includes(action)) {
       const p = job.result.previews[options.previewId];
@@ -166,17 +181,18 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     const empty = () => ({ok: true, job: moderationCaseView(job), actions: []});
     if ((job.result.supersededBy || job.result.sourceChanged) && job.result.manualTimeout !== "untimeout" || failedModerationCheck(job.result.decision) || job.payload.caseType === "health" || !m?.enabled || m.mode !== "enforce" || job.result.mode !== "enforce" || Date.parse(job.payload.expiresAt) <= clock()) return empty();
     if (job.payload.direction !== "input" || !verifiedTarget(target, job)) return empty();
-    const targetStaff = isDiscordAiStaff(target, settings);
+    const targetStaff = isDiscordModerator(target, settings);
     if (job.result.targetStaff !== targetStaff) {await save(job, {...job.result, targetStaff}); job = await get(id);}
     if (targetStaff && job.result.confirmationSource !== "staff" && job.result.manualTimeout !== "untimeout") return empty();
     if (job.result.manualTimeout === "untimeout") return {ok: true, job: await view(job), timeoutMinutes: m.timeoutMinutes, actions: job.result.actions?.untimeout ? [] : ["untimeout"]};
     if (job.result.dismissed) return empty();
-    if (!job.result.confirmed && job.result.decision.verdict === "block" && job.result.decision.confidence >= 0.98) {
+    if (job.result.confirmationSource !== "staff" && !await canAutomate(job, settings)) return empty();
+    if (!job.result.confirmed && await canAutomate(job, settings)) {
       await save(job, {...job.result, confirmed: true, confirmationSource: "automatic", targetStaff}); job = await get(id);
     }
     if (!job.result.confirmed) return empty();
-    const strikes = strikesFor(await rows(), job), actions = ["remove", "warning-dm", "warning-public"];
-    if (strikes >= m.strikesBeforeTimeout || job.result.manualTimeout === "timeout") actions.push("timeout");
+    const strikes = strikesFor(await rows(), job), actions = ["remove", "warning-dm"];
+    if (job.result.confirmationSource === "staff" && job.result.manualTimeout === "timeout") actions.push("timeout");
     let pendingActions = actions.filter(a => !job.result.actions?.[a]);
     if (job.result.confirmationSource === "staff" && pendingActions.length) {
       const approval = job.result.executionApproval;
@@ -195,8 +211,9 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     if ((job.result.supersededBy || job.result.sourceChanged) && !["report", "untimeout"].includes(action)) throw fail(409, "Message changed; delivery requires the current case.");
     if (action !== "report") {
       const settings = await readSettings();
-      if (failedModerationCheck(job.result.decision) || job.payload.caseType === "health" || !settings.appa?.moderation?.enabled || settings.appa.moderation.mode !== "enforce" || job.payload.direction !== "input" || Date.parse(job.payload.expiresAt) <= clock() || !verifiedTarget(target, job) || action !== "untimeout" && isDiscordAiStaff(target, settings) && job.result.confirmationSource !== "staff"
+      if (failedModerationCheck(job.result.decision) || job.payload.caseType === "health" || !settings.appa?.moderation?.enabled || settings.appa.moderation.mode !== "enforce" || job.payload.direction !== "input" || Date.parse(job.payload.expiresAt) <= clock() || !verifiedTarget(target, job) || action !== "untimeout" && isDiscordModerator(target, settings) && job.result.confirmationSource !== "staff"
         || action !== "untimeout" && (job.result.dismissed || !job.result.confirmed || job.result.mode !== "enforce") || action === "untimeout" && job.result.manualTimeout !== "untimeout") throw fail(409, "Case is not approved for enforcement with current member roles.");
+      if (action !== "untimeout" && job.result.confirmationSource !== "staff" && (!await canAutomate(job, settings) || !["remove", "warning-dm"].includes(action))) throw fail(409, "Staff approval is required for this action.");
       if (action !== "untimeout" && job.result.confirmationSource === "staff") {
         const p = job.result.executionApproval;
         if (!p || p.policy !== moderationPolicyVersion(settings) || p.targetRoles !== hash(JSON.stringify([...target.roleIds].sort())) || !p.actions.includes(action)) throw fail(409, "Discord execution needs a new penalty preview.");
@@ -241,12 +258,12 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       const dirtyCard = job.result.renderedRevision !== moderationRevision(job);
       const uncertain = Object.values(job.result.actions || {}).some(r => ["sending", "ambiguous"].includes(r.phase));
       const enforcement = settings.appa?.moderation?.enabled && settings.appa.moderation.mode === "enforce" && !(job.result.targetStaff && job.result.confirmationSource !== "staff") && !job.result.sourceChanged && !job.result.dismissed && !failedModerationCheck(job.result.decision) && job.payload.direction === "input" && (job.result.confirmed || job.result.decision.verdict === "block");
-      const missingActions = ["remove", "warning-dm", "warning-public"].some(a => !job.result.actions?.[a]) || !job.result.actions?.timeout && (job.result.manualTimeout === "timeout" || strikesFor(items, job) >= settings.appa?.moderation?.strikesBeforeTimeout);
+      const missingActions = ["remove", "warning-dm"].some(a => !job.result.actions?.[a]) || !job.result.actions?.timeout && job.result.manualTimeout === "timeout";
       if (dirtyCard || uncertain || enforcement && missingActions || job.result.manualTimeout === "untimeout" && !job.result.actions?.untimeout) result.push(moderationCaseView(job, strikesFor(items, job)));
     }
     return {ok: true, cases: result.slice(0, 100)};
   };
-  const api = {assess, confirm, preview, plan, claim, receipt, pending, snapshot, sourceChanged, rendered, checkHealth, async cases(actor) {await staff(actor); const items = await rows(); return items.filter(j => Date.parse(j.payload?.expiresAt) > clock()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 100).map(j => moderationCaseView(j, strikesFor(items, j)));}};
+  const api = {assess, confirm, preview, plan, claim, receipt, pending, snapshot, sourceChanged, rendered, checkHealth, rollout: rollout.status, async cases(actor) {await staff(actor); const items = await rows(); return items.filter(j => Date.parse(j.payload?.expiresAt) > clock()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 100).map(j => moderationCaseView(j, strikesFor(items, j)));}};
   const retention = setInterval(() => {void pending().catch(() => {});}, 300000); retention.unref?.();
   instances.set(vault, api); return api;
 };

@@ -3,15 +3,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createDiscordModeration} from "../lib/discordModeration.mjs";
 const actor = {discordUserId: "20000", guildId: "10000", roleIds: []};
-const input = {guildId: "10000", channelId: "40000", messageId: "70000", message: "private fixture", user: {discordUserId: "60000"}};
+const input = {guildId: "10000", channelId: "40000", messageId: "70000", message: "I will hurt you tonight.", user: {discordUserId: "60000"}};
 const fixture = () => {
-  let now = Date.parse("2026-12-10T20:00:00Z"), decision = {verdict: "block", confidence: 1, category: "fixture", reason: "Synthetic violation."};
+  let now = Date.parse("2026-12-10T20:00:00Z"), decision = {verdict: "block", confidence: 1, category: "threat", reason: "Synthetic threat.", evidence: "I will hurt you", policyVersion: "context-v2"};
   const target = {discordUserId: "60000", guildId: "10000", roleIds: []}, jobs = new Map();
   const settings = {guildId: "10000", superuserId: "20000", appa: {adminRoleIds: ["30000"], moderation: {enabled: true, mode: "enforce", channelIds: ["40000"], reportChannelId: "50000", strikesBeforeTimeout: 3, timeoutMinutes: 10}}};
   const vault = {async getJob(id) {return structuredClone(jobs.get(id));}, async upsertJob(id, row) {jobs.set(id, structuredClone(row)); return structuredClone(row);}, async listJobs() {return [...jobs.values()].map(row => structuredClone(row));}};
   const options = {vault, config: {}, readSettings: async () => settings, clock: () => now, fetchMember: async () => target, serviceJson: async () => ({ok: true, payload: {decision}})};
   const m = createDiscordModeration(options);
-  return {m, jobs, target, settings, options, time: ms => {now += ms;}, decision: d => {decision = d;}};
+  return {m, jobs, target, settings, options, time: ms => {now += ms;}, decision: d => {decision = {...decision, ...d};}};
 };
 const version = async (m, id) => (await m.snapshot(id)).job.view.revision;
 
@@ -35,7 +35,7 @@ test("fresh staff roles prevent automatic strike or action; explicit preview can
   await assert.rejects(f.m.claim(caseId, "remove", f.target), {status: 409});
   const expectedRevision = await version(f.m, caseId);
   const {preview} = await f.m.preview(caseId, actor, "confirm", {requestId: "preview", expectedRevision});
-  assert.deepEqual(preview.actions, ["remove", "warning-dm", "warning-public"]);
+  assert.deepEqual(preview.actions, ["remove", "warning-dm"]);
   const opts = {requireRequest: true, requestId: "click", previewId: preview.previewId, expectedRevision};
   const results = await Promise.all([f.m.confirm(caseId, actor, "confirm", opts), f.m.confirm(caseId, actor, "confirm", opts)]);
   assert.equal(results.filter(r => r.replayed).length, 1);
@@ -47,7 +47,7 @@ test("fresh staff roles prevent automatic strike or action; explicit preview can
 
 test("case, policy, role changes and expiry fence previews and web bypasses", async () => {
   for (const change of ["roles", "policy", "expiry", "case"]) {
-    const f = fixture(); f.decision({verdict: "review", category: "uncertain", confidence: 0.5});
+    const f = fixture(); f.decision({verdict: "review", category: "threat", confidence: 0.5});
     const {caseId} = await f.m.assess(input), expectedRevision = await version(f.m, caseId);
     const {preview} = await f.m.preview(caseId, actor, "confirm", {requestId: "p", expectedRevision});
     assert.equal((await f.m.snapshot(caseId)).job.result.confirmed, false);
@@ -75,7 +75,7 @@ test("owner protection uses current identity, failed receipts remain truthful an
 
 test("a queued staff approval cannot adopt a longer timeout or changed target roles", async () => {
   for (const change of ["policy", "roles"]) {
-    const f = fixture(); f.decision({verdict: "review", category: "uncertain", confidence: 0.5});
+    const f = fixture(); f.decision({verdict: "review", category: "threat", confidence: 0.5});
     const {caseId} = await f.m.assess(input), expectedRevision = await version(f.m, caseId);
     const {preview} = await f.m.preview(caseId, actor, "timeout", {requestId: "p", expectedRevision});
     assert.equal(preview.timeoutMinutes, 10);

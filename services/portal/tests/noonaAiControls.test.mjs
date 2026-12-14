@@ -50,7 +50,7 @@ test("recommendation cards hide private reasons and withhold unverified artwork"
 
 test("a lost accepted-warning acknowledgment retries the receipt, never the Discord send", async () => {
   let sends = 0, receipts = 0;
-  const job = {jobId: "fixture-case", payload: {guildId: "guild", channelId: "chat", messageId: "message", discordUserId: "reader"}, result: {actions: {report: {phase: "accepted"}}}};
+  const job = {jobId: "fixture-case", payload: {guildId: "guild", channelId: "chat", messageId: "message", discordUserId: "reader"}, result: {confirmationSource: "staff", actions: {report: {phase: "accepted"}}}};
   const guild = {id: "guild", roles: {everyone: {id: "everyone"}}, members: {async fetch() {return {id: "reader", roles: {cache: new Map()}};}}};
   const channel = {guild, messages: {async fetch() {return {}; }}, permissionsFor: () => ({has: () => false})}; guild.channels = {async fetch() {return channel;}};
   const discord = {client: {isReady: () => true, guilds: {async fetch() {return guild;}}, channels: {async fetch() {return channel;}}},

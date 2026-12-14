@@ -1,5 +1,6 @@
 """Local moderation outages cannot become confirmed violations."""
 import asyncio
+import json
 from types import SimpleNamespace
 from oracle_service.moderation import assess, image_status
 from oracle_service import moderation
@@ -30,7 +31,8 @@ def fake_client(monkeypatch, content, delay=0):
             return False
         async def create(self, **kwargs):
             await asyncio.sleep(delay)
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+            raw = content.pop(0) if isinstance(content, list) else content
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
     monkeypatch.setattr(moderation, "AsyncOpenAI", Client)
     return options
 
@@ -86,3 +88,18 @@ def test_busy_gate_and_image_failure_do_not_establish_violation(monkeypatch):
     assert result["degraded"] is True
     assert moderation.assessment_status()["text"]["state"] == "ready"
     assert moderation.assessment_status()["image"]["state"] == "unavailable"
+
+
+def test_independent_verifier_rejects_a_false_sexual_or_threat_classification(monkeypatch):
+    for message, category, evidence in [("The leads kissed in the final chapter.", "sexual-content", "kissed"),
+                                        ("A user sent me a threat. Can a mod help?", "threat", "a threat")]:
+        fake_client(monkeypatch, [json.dumps({"verdict": "review", "category": category, "confidence": 0.95, "evidence": evidence}),
+                                  '{"violation":false,"evidence":""}'])
+        assert asyncio.run(assess(runtime(), {"message": message}))["decision"]["verdict"] == "allow"
+
+
+def test_invalid_verifier_cannot_establish_a_violation(monkeypatch):
+    fake_client(monkeypatch, ['{"verdict":"block","category":"threat","confidence":1,"evidence":"I will hurt you"}',
+                              '{"violation":"true","evidence":"I will hurt you"}'])
+    result = asyncio.run(assess(runtime(), {"message": "I will hurt you tonight."}))
+    assert result["degraded"] is True
