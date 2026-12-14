@@ -4,6 +4,7 @@
 import {resolveServicePlan} from "../config/servicePlan.mjs";
 import {inspectDockerContainer, inspectDockerImage, pullDockerImage} from "../docker/dockerCli.mjs";
 import {createSageBrokerClient} from "./createSageBrokerClient.mjs";
+import {isRavenWorkerService} from "../config/workerIdentity.mjs";
 
 const normalizeString = (value) => String(value ?? "").trim();
 
@@ -38,16 +39,13 @@ const toServiceRow = ({descriptor, containerInspect, imageInspect}) => {
   };
 };
 
-const normalizeRequestedServices = (requestedServices) => {
+const normalizeRequestedServices = (requestedServices, services = []) => {
   const requested = Array.isArray(requestedServices)
     ? requestedServices.map((entry) => normalizeString(entry)).filter(Boolean)
     : [];
 
-  if (!requested.length) {
-    return [...UPDATABLE_SERVICE_ORDER];
-  }
-
-  return UPDATABLE_SERVICE_ORDER.filter((serviceName) => requested.includes(serviceName));
+  const supported = [...UPDATABLE_SERVICE_ORDER, ...services.filter(isRavenWorkerService).filter(name => !UPDATABLE_SERVICE_ORDER.includes(name))];
+  return requested.length ? supported.filter(name => requested.includes(name)) : supported;
 };
 
 /**
@@ -179,7 +177,7 @@ export const createUpdateRuntime = ({
   const loadRows = async () => {
     await managedStack.refreshStatus();
     const plan = resolvePlan({env});
-    const descriptors = plan.services.filter((service) => UPDATABLE_SERVICE_ORDER.includes(service.name));
+    const descriptors = plan.services.filter((service) => UPDATABLE_SERVICE_ORDER.includes(service.name) || isRavenWorkerService(service.name));
 
     return Promise.all(descriptors.map(async (descriptor) => toServiceRow({
       descriptor,
@@ -189,7 +187,7 @@ export const createUpdateRuntime = ({
   };
 
   const checkForUpdates = async (requestedServices = []) => {
-    const selected = new Set(normalizeRequestedServices(requestedServices));
+    const selected = new Set(normalizeRequestedServices(requestedServices, resolvePlan({env}).services.map(service => service.name)));
     const plan = resolvePlan({env});
     const descriptors = plan.services.filter((service) => selected.has(service.name));
 
@@ -212,7 +210,7 @@ export const createUpdateRuntime = ({
   };
 
   const installUpdates = async (requestedServices = [], {checkOnly = false} = {}) => {
-    const selected = normalizeRequestedServices(requestedServices);
+    const selected = normalizeRequestedServices(requestedServices, resolvePlan({env}).services.map(service => service.name));
     if (state.job?.status === "running") {
       if ((state.job.payload?.action || "install") !== (checkOnly ? "check" : "install")
         || JSON.stringify(state.job.requestedServices) !== JSON.stringify(selected)) {

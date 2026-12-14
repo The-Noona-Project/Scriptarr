@@ -25,6 +25,8 @@ MySQL.
 - Keep public docs concise and operational.
 - Conversion leases, epoch fences, result acceptance, and chapter-plus-job completion require the dedicated transactional
   conversion store, including the global encoding pool lock. Generic job upserts cannot implement these transitions.
+  Enforce 1–4 global slots and independently assigned 1–2 slots per worker inside that lock. Lowering limits preserves
+  accepted leases and replay receipts. Timing-only heartbeats do not count as meaningful page progress.
 - Scoped run cleanup must retain title/alias identities and all user/operational history. Authorize canonical scope only
   from persisted task/append references or exact source/type identity; never expand it from metadata aliases or names.
 - WebP readiness requires complete logical pages and every physical segment. Preserve omitted segment checkpoint fields

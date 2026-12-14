@@ -1,4 +1,5 @@
 import {createHash, randomUUID, timingSafeEqual} from "node:crypto";
+import {conversionCapacity, conversionWorkerLimits} from "./conversionWorkers.mjs";
 
 export const CONVERSION_LEASE_MS = 120000;
 const LEASE_RENEW_SECONDS = 20;
@@ -119,8 +120,11 @@ const rememberAcceptedPublication = job => {
 };
 
 /** Create authoritative conversion state transitions over a transactional repository. */
-export const createConversionJobs = ({repository, now = Date.now, publishChapter = null, repairChapter = null, capacity = 1}) => {
-  if (![1, 2].includes(capacity)) throw new Error("Conversion pool capacity must be 1 or 2.");
+export const createConversionJobs = ({repository, now = Date.now, publishChapter = null, repairChapter = null, capacity = 1, workerLimits = null}) => {
+  if (typeof capacity !== "number") throw new Error("Conversion pool capacity must be numeric.");
+  conversionCapacity(capacity);
+  const limits = conversionWorkerLimits(workerLimits);
+  if (limits && capacity > Object.values(limits).reduce((sum, lanes) => sum + lanes, 0)) throw new Error("Conversion pool capacity cannot exceed assigned worker lanes.");
   const time = tx => Number.isFinite(tx.now) ? tx.now : now();
   const requireJob = async (tx, id) => {
     const job = await tx.get(identifier(id, "job id"));
@@ -154,6 +158,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
   };
   const workerHeartbeat = async (tx, body, {existingOnly = false} = {}) => {
     const workerId = identifier(body.workerId, "worker id");
+    if (limits && !Object.hasOwn(limits, workerId)) fail(403, "CONVERSION_WORKER_UNASSIGNED", "This worker is not assigned conversion capacity.");
     const previous = await tx.getWorker?.(workerId);
     if (existingOnly && !previous) return;
     const capabilities = body.capabilities || previous?.capabilities || {};
@@ -171,7 +176,10 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
       return {capacity, activeJobs: snapshot.jobs.filter(j => j.status === "running" && Date.parse(j.expiresAt) > current).length,
         queuedJobs: snapshot.jobs.filter(j => j.status === "queued" || (j.status === "running" && Date.parse(j.expiresAt) <= current)).length,
         resultReadyJobs: snapshot.jobs.filter(j => j.status === "result-ready").length, publishingJobs: snapshot.jobs.filter(j => j.status === "publishing").length,
-        workers: snapshot.workers.map(w => ({workerId: w.workerId, instanceId: w.instanceId, ready: w.capabilities.selfTestPassed === true && Date.parse(w.lastSeenAt) + CONVERSION_LEASE_MS > current,
+        workers: snapshot.workers.map(w => ({workerId: w.workerId, instanceId: w.instanceId, ready: (!limits || Object.hasOwn(limits, w.workerId)) && w.capabilities.selfTestPassed === true && Date.parse(w.lastSeenAt) + CONVERSION_LEASE_MS > current,
+          capacity: limits?.[w.workerId] ?? (limits ? 0 : capacity),
+          activeJobs: snapshot.jobs.filter(j => j.workerId === w.workerId && j.status === "running" && Date.parse(j.expiresAt) > current).length,
+          progress: snapshot.jobs.filter(j => j.workerId === w.workerId && j.status === "running" && Date.parse(j.expiresAt) > current).map(j => j.progress || {}),
           lastSeenAt: w.lastSeenAt, format: w.capabilities.format, ...(w.hostId ? {hostId: w.hostId} : {})}))};
     },
     async heartbeatConversionWorker(body) { return repository.transaction(tx => workerHeartbeat(tx, body)); },
@@ -211,7 +219,8 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
           return {job: publicJob(previous), lease: {...previous.lease, renewAfterSeconds: LEASE_RENEW_SECONDS}};
         }
         const jobs = await tx.list();
-        if (jobs.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx)).length >= capacity) return null;
+        const active = jobs.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx));
+        if (active.length >= capacity || limits && active.filter(job => job.lease.workerId === workerId).length >= limits[workerId]) return null;
         const candidates = jobs.filter(job => job.status === "queued" || (job.status === "running" && Date.parse(job.lease.expiresAt) <= time(tx)))
           .sort((a, b) => PRIORITIES[a.priority || "interactive"] - PRIORITIES[b.priority || "interactive"] || a.createdAt.localeCompare(b.createdAt) || a.jobId.localeCompare(b.jobId));
         for (const job of candidates) {
@@ -219,7 +228,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
           job.status = "running";
           job.lease = {workerId, epoch: job.lease.epoch + 1, expiresAt: new Date(time(tx) + CONVERSION_LEASE_MS).toISOString()};
           job._leaseTokenHash = tokenHash;
-          job.progress = {completedLogicalPages: 0, totalLogicalPages: job.spec.input.sourcePageCount, actualProgressAt: new Date(time(tx)).toISOString()};
+          job.progress = {completedLogicalPages: 0, totalLogicalPages: job.spec.input.sourcePageCount, claimedAt: new Date(time(tx)).toISOString(), actualProgressAt: new Date(time(tx)).toISOString()};
           job.result = {};
           delete job.error;
           await save(tx, job);
@@ -253,6 +262,21 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
         if (progress.completedLogicalPages != null) job.progress.completedLogicalPages = Math.max(job.progress.completedLogicalPages, integer(progress.completedLogicalPages, "completed logical pages", 0, job.spec.input.sourcePageCount));
         for (const field of ["completedSegments", "totalSegments", "currentLogicalPage"]) if (progress[field] != null) job.progress[field] = Math.max(job.progress[field] || 0, integer(progress[field], field, 0, field === "currentLogicalPage" ? job.spec.input.sourcePageCount : 1000000));
         if (job.progress.totalSegments != null && (job.progress.completedSegments || 0) > job.progress.totalSegments) fail(400, "CONVERSION_INVALID", "Completed segments exceed the reported total.");
+        if (progress.phase != null) {
+          const phases = ["input_transfer", "encoding", "artifact_upload"];
+          if (!phases.includes(progress.phase)) fail(400, "CONVERSION_INVALID", "Invalid conversion phase.");
+          if (phases.indexOf(progress.phase) > phases.indexOf(job.progress.phase)) {
+            job.progress.phase = progress.phase;
+            job.progress.phaseStartedAt = new Date(time(tx)).toISOString();
+          }
+        }
+        if (progress.timingsMs != null) {
+          if (!progress.timingsMs || typeof progress.timingsMs !== "object" || Array.isArray(progress.timingsMs)
+            || Object.keys(progress.timingsMs).some(key => !["inputTransfer", "preparation", "encoding", "validation", "packaging", "artifactUpload"].includes(key))) fail(400, "CONVERSION_INVALID", "Invalid conversion timings.");
+          const timings = {...job.progress.timingsMs};
+          for (const [key, value] of Object.entries(progress.timingsMs)) timings[key] = Math.max(timings[key] || 0, integer(value, "stage duration", 0, 7 * 86400000));
+          job.progress.timingsMs = timings;
+        }
         if (job.progress.completedLogicalPages > previousLogical || (job.progress.completedSegments || 0) > previousSegments) job.progress.actualProgressAt = new Date(time(tx)).toISOString();
         job.lease.expiresAt = new Date(time(tx) + CONVERSION_LEASE_MS).toISOString();
         return save(tx, job);
@@ -402,7 +426,7 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
     async init() {},
     async get(id) { return copy(records.get(id) || null); },
     async list(filters = {}) { return Array.from(records.values()).filter(j => (!filters.titleId || j.spec.input.titleId === filters.titleId) && (!filters.status || j.status === filters.status)).map(copy); },
-    async pool() { return {now: now(), jobs: Array.from(records.values()).filter(j => ACTIVE.has(j.status) || j.status === "queued").map(j => ({status: j.status, expiresAt: j.lease.expiresAt})), workers: Array.from(workers.values()).map(copy)}; },
+    async pool() { return {now: now(), jobs: Array.from(records.values()).filter(j => ACTIVE.has(j.status) || j.status === "queued").map(j => ({status: j.status, expiresAt: j.lease.expiresAt, workerId: j.lease.workerId, progress: copy(j.progress)})), workers: Array.from(workers.values()).map(copy)}; },
     async transaction(action) {
       const work = tail.catch(() => {}).then(async () => {
         const working = new Map(Array.from(records, ([id, value]) => [id, copy(value)]));

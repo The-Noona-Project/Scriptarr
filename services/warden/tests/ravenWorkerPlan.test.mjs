@@ -24,6 +24,66 @@ const environment = (hostId = "core") => ({
 });
 const find = (plan, name) => plan.allServices.find(service => service.name === name);
 
+const multiWorkerEnvironment = (hostId = "core") => {
+  const placement = structuredClone(topology);
+  placement.hosts.push({id: "local-pc", address: "192.168.50.196", agentUrl: "https://192.168.50.196:4401", services: ["scriptarr-raven-worker-local-pc"]});
+  return {...environment(hostId), SCRIPTARR_WARDEN_TOPOLOGY: JSON.stringify(placement), SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: "2",
+    SCRIPTARR_RAVEN_WORKERS: JSON.stringify({"scriptarr-raven-worker-local-pc": {serviceToken: "isolated-local-credential", chapterConcurrency: 1, sageBaseUrl: "https://192.168.50.6:3444", caFile: "/isolated/tls/ca.crt", scratchVolume: "scriptarr-local-worker-scratch"}})};
+};
+
+test("multiple workers retain legacy identity, separate quotas and credentials, and three global lanes", () => {
+  const plan = resolveServicePlan({env: multiWorkerEnvironment()}), vault = find(plan, "scriptarr-vault"), sage = find(plan, "scriptarr-sage");
+  assert.equal(vault.env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY, "3");
+  assert.deepEqual(JSON.parse(vault.env.SCRIPTARR_RAVEN_WEBP_WORKER_LIMITS), {ai: 2, "local-pc": 1});
+  assert.deepEqual(JSON.parse(sage.env.SCRIPTARR_RAVEN_WORKER_IDENTITIES), {"scriptarr-raven-worker": "ai", "scriptarr-raven-worker-local-pc": "local-pc"});
+  assert.equal(JSON.parse(sage.env.SCRIPTARR_SERVICE_TOKENS)["scriptarr-raven-worker-local-pc"], "isolated-local-credential");
+  assert.equal(JSON.parse(vault.env.SCRIPTARR_SERVICE_TOKENS)["scriptarr-raven-worker-local-pc"], undefined);
+  assert.equal(find(plan, "scriptarr-raven-worker").env.SCRIPTARR_RAVEN_WORKER_ID, "ai");
+  const rollback = resolveServicePlan({env: {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: "2"}});
+  assert.equal(find(rollback, "scriptarr-vault").env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY, "2");
+  const duplicate = JSON.parse(multiWorkerEnvironment().SCRIPTARR_RAVEN_WORKERS);
+  duplicate["scriptarr-raven-worker-local-pc"].serviceToken = environment().SCRIPTARR_RAVEN_WORKER_SERVICE_TOKEN;
+  assert.throws(() => resolveServicePlan({env: {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WORKERS: JSON.stringify(duplicate)}}), /distinct/);
+  assert.throws(() => resolveServicePlan({env: {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: "4"}}), /assigned lanes/);
+});
+
+test("worker-only steward needs no database, Discord, coordinator, or provider credentials", () => {
+  const all = multiWorkerEnvironment("local-pc");
+  const env = Object.fromEntries(Object.entries(all).filter(([key]) => ["SCRIPTARR_WARDEN_TOPOLOGY", "SCRIPTARR_WARDEN_HOST_ID", "SCRIPTARR_DATA_ROOT", "SCRIPTARR_WARDEN_SERVICE_TOKEN", "SCRIPTARR_RAVEN_WORKERS"].includes(key)));
+  const plan = resolveServicePlan({env});
+  assert.equal(plan.installMode, "worker-only");
+  assert.equal(plan.services.length, 1);
+  assert.deepEqual(Object.keys(plan.serviceTokens), ["scriptarr-warden"]);
+  const worker = plan.services[0];
+  assert.equal(worker.name, "scriptarr-raven-worker-local-pc");
+  assert.equal(worker.env.SCRIPTARR_RAVEN_WORKER_ID, "local-pc");
+  assert.deepEqual(worker.mounts[0], {hostPath: "scriptarr-local-worker-scratch", containerPath: "/work", type: "volume"});
+  assert.deepEqual(worker.publishedPorts, []);
+  assert.equal(worker.extraArgs[1], "2");
+  assert.equal(worker.extraArgs[3], "4g");
+  assert.equal(Object.keys(worker.env).some(key => /MYSQL|WARDEN|DISCORD|VPN|NVIDIA|SERVICE_TOKENS/.test(key)), false);
+});
+
+test("an offline optional desktop does not fail core health or remove the server worker", async () => {
+  const calls = [], local = {getBootstrap: () => ({services: []}), getRuntime: async () => ({warden: {dockerSocketAvailable: true}, managedServices: []}),
+    getHealth: async () => ({ok: true}), getUpdates: async () => ({})};
+  const client = {request: async (host, route, options) => {
+    calls.push({hostId: host.id, route, body: options?.body});
+    if (host.id === "local-pc") throw new Error("Desktop asleep");
+    if (route === "/api/runtime") return {warden: {dockerSocketAvailable: true}, managedServices: [{name: "scriptarr-raven-worker", running: true, health: "healthy", managed: true}]};
+    return {services: []};
+  }};
+  const runtime = createClusterRuntime({env: multiWorkerEnvironment(), local, client});
+  const observed = await runtime.getRuntime();
+  assert.equal(observed.degraded, false); assert.equal(observed.ingestDegraded, false);
+  const health = await runtime.getHealth();
+  assert.equal(health.ok, true); assert.equal(health.degraded, false); assert.equal(health.ingestDegraded, false);
+  assert.equal(observed.hosts.find(host => host.hostId === "local-pc").available, false);
+  const updated = await runtime.installUpdates(["scriptarr-raven-worker-local-pc"]);
+  assert.equal(updated.ok, false);
+  assert.deepEqual(calls.at(-1), {hostId: "local-pc", route: "/api/updates/install", body: {services: ["scriptarr-raven-worker-local-pc"]}});
+});
+
 test("unassigned optional workers leave WebP conversion waiting without local encoding or extra TLS grants", () => {
   const single = resolveServicePlan({env: {SCRIPTARR_GPU_HINT: "cpu", SCRIPTARR_RAVEN_AVIF_ENCODER: "nvenc", SCRIPTARR_RAVEN_REMOTE_INGEST_REQUIRED: "false"}});
   assert.equal(find(single, "scriptarr-raven-worker"), undefined);

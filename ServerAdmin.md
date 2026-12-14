@@ -200,11 +200,13 @@ storage; only the coordinator validates and publishes the resulting reader pages
 
 Set `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY=2` on both Wardens for two independent chapter lanes using
 four CPU cores and 6 GiB of memory (including the combined memory/swap ceiling). The default `1` retains two cores/4 GiB.
-Warden passes the matching global lease capacity to Vault; reducing it blocks new claims without cancelling active work.
+For one worker, Warden defaults the global lease capacity to that worker's lane count. Multiple workers use their
+combined lanes, capped at four; `SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY` can explicitly reduce that total without cancelling
+active work. Each worker also has its own transactional lane limit.
 Signed-in page failures remain inside Sage's request error boundary; a temporary catalog timeout must not restart the broker.
 Each chapter retains two encoding threads and one page at a time. Saved jobs, source CBZs and completed reader pages
 are reused without resetting the download run. New output remains WebP quality 85/method 4. GPU access is not
-required, and Oracle's GPU/model settings are independent. Keep the existing six-title download limit unchanged.
+required, and Oracle's GPU/model settings are independent. Keep the configured title-download limits unchanged.
 `/admin/ingest` shows worker readiness, queued conversions, active encoding and results awaiting publication. Jobs
 wait durably when the worker is unavailable. Warden-managed WebP requires a worker even when none is assigned;
 it reports degraded ingestion while core platform health remains available, and never falls back to storage-host encoding.
@@ -216,7 +218,26 @@ the worker using `SCRIPTARR_RAVEN_WORKER_CA_FILE`. Existing Sage HTTP port 3004 
 unchanged. Never disable certificate verification or share the coordinator token with a worker.
 Apply the current `scripts/deployment/lan-policy.sh core` policy before publishing the new listener: TCP 3444 on the
 primary LAN address accepts only the assigned worker host. The existing 3004 and 4401 rules remain in place; the
-worker publishes no inbound port.
+worker publishes no inbound port. Additional exact IPv4 worker addresses are supplied through
+`SCRIPTARR_RAVEN_EXTRA_WORKER_IPS` when applying that policy; persist the same setting in its boot invocation. Verify
+desktop DHCP addresses before deployment rather than allowing a subnet. Desktop Warden control uses a separate
+LAN-restricted mTLS listener; the worker itself exposes no LAN port.
+
+For another worker, assign `scriptarr-raven-worker-<name>` to a distinct remote host in the existing topology. Configure
+`SCRIPTARR_RAVEN_WORKERS` as a private JSON object keyed by that service name. Each entry supplies `serviceToken`,
+`chapterConcurrency` (1 or 2), `sageBaseUrl`, and `caFile`; an optional `scratchVolume` selects a dedicated Docker-managed
+Linux volume. The legacy worker keeps its existing environment and identity. Tokens must differ from every other
+service and worker token. Named worker images use their own `SCRIPTARR_RAVEN_WORKER_<NAME>_IMAGE` pin or the Raven image.
+Worker-only hosts need only their own worker entry, Warden control credential, topology, image pin, storage paths and
+Warden TLS material: do not copy coordinator, database, Discord or provider credentials to them.
+
+On a desktop, start with one lane, two CPUs and 4 GiB. Leave the existing server worker at its saved limits. Use Linux
+Docker volume storage for scratch and read-only CA mounts. Configure that Warden's broker URL to Sage HTTPS3444 and
+its `NODE_EXTRA_CA_CERTS` to the dedicated Sage CA: only its authenticated update-job routes are exposed there, while
+ordinary settings/catalogue routes remain unavailable. Checkpoints, epochs and artifact hashes remain authoritative;
+sleeping a desktop removes capacity, not downloaded content. Review measured pages/segments per minute and reader
+latency before increasing concurrency. Full worker contracts and deployment checks are in
+[the internal conversion guide](docs/agents/conversion-workers.md).
 Chapter and result transfers have a 15-minute window; control requests retain their shorter two-minute limit.
 New conversions bind their frozen page order into both job identity and reader revision. If changed page naming
 settings change that order, a requested conversion creates separate output; existing saved revisions remain readable.

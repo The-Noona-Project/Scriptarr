@@ -11,6 +11,7 @@ import {createUpdateRuntime} from "./updateRuntime.mjs";
 import {createClusterRuntime} from "./clusterRuntime.mjs";
 import {storageReadiness} from "./storageReadiness.mjs";
 import {resolveHostFilesystemPath} from "../filesystem/storageLayout.mjs";
+import {isRavenWorkerService} from "../config/workerIdentity.mjs";
 
 /**
  * Assemble the Warden runtime object shared by the API routes and the repo
@@ -88,7 +89,7 @@ export const createWardenRuntime = ({
     initialize: async () => {
       await managedStack.initialize();
       try {
-        await localAi.initialize();
+        if (resolveWardenRuntimeSnapshot({env}).installMode !== "worker-only") await localAi.initialize();
       } catch (error) {
         logger.warn("LocalAI runtime refresh failed during Warden initialization.", {
           error: error instanceof Error ? error.message : String(error)
@@ -131,8 +132,8 @@ export const createWardenRuntime = ({
         storage,
         dependenciesReady: runtime.managedServices.length > 0 && runtime.managedServices.every(service => service.running && service.health === "healthy"),
         ok: Boolean(runtime.warden.dockerSocketAvailable) && !runtime.warden.lastError,
-        ingestDegraded: !(runtime.allServices || runtime.services || []).some(service => service.name === "scriptarr-raven-worker")
-          || runtime.managedServices.some(service => service.name === "scriptarr-raven-worker"
+        ingestDegraded: !(runtime.allServices || runtime.services || []).some(service => isRavenWorkerService(service.name))
+          || runtime.managedServices.some(service => isRavenWorkerService(service.name)
           && (!service.running || service.health !== "healthy" || !service.managed || service.conflict || (service.driftReasons || []).length)),
         service: "scriptarr-warden",
         stackMode: runtime.stackMode,

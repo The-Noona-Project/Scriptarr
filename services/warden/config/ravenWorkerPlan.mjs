@@ -4,6 +4,37 @@
 import path from "node:path";
 import {resolveServiceImage} from "./images.mjs";
 import {isWindowsAbsolutePath} from "../filesystem/storageLayout.mjs";
+import {ravenWorkerServices} from "./workerIdentity.mjs";
+
+/** @param {object} env Deployment environment. @returns {object} Explicit additional worker settings, never public configuration. */
+export const resolveAdditionalWorkers = env => {
+  let value;
+  try { value = JSON.parse(env.SCRIPTARR_RAVEN_WORKERS || "{}"); }
+  catch { throw new Error("SCRIPTARR_RAVEN_WORKERS must be a JSON object."); }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("SCRIPTARR_RAVEN_WORKERS must be a JSON object.");
+  return value;
+};
+
+/** @param {object} options Worker plan options. @returns {object[]} All assigned worker descriptors, or local descriptors for a worker-only steward. */
+export const resolveRavenWorkerPlans = options => {
+  const {env, topology, localOnly = false, containerNameFor = name => name} = options;
+  const extra = resolveAdditionalWorkers(env);
+  for (const name of Object.keys(extra)) if (!ravenWorkerServices(topology).includes(name) || name === "scriptarr-raven-worker") throw new Error("Additional worker configuration requires an assigned named worker.");
+  const workers = ravenWorkerServices(topology).filter(name => !localOnly || topology.owners[name] === topology.hostId)
+    .map(serviceName => resolveRavenWorkerPlan({...options, serviceName, containerName: containerNameFor(serviceName)}));
+  if (!localOnly && workers.reduce((sum, worker) => sum + Number(worker.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY), 0) > 4) throw new Error("The configured conversion pool cannot exceed four lanes.");
+  const tokens = workers.map(worker => worker.env.SCRIPTARR_SERVICE_TOKEN);
+  if (new Set(tokens).size !== tokens.length) throw new Error("Every conversion worker requires a distinct token.");
+  return workers;
+};
+
+/** @param {object} env Deployment environment. @param {object[]} workers Worker plans. @returns {number} Global pool bound, independently reducible without cancelling leases. */
+export const resolveWebpPoolCapacity = (env, workers) => {
+  const total = workers.reduce((sum, worker) => sum + Number(worker.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY), 0) || resolveWebpChapterConcurrency(env);
+  const raw = String(env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY || total);
+  if (!/^[1-4]$/.test(raw) || Number(raw) > total) throw new Error("WebP pool capacity must be 1 through 4 and cannot exceed assigned lanes.");
+  return Number(raw);
+};
 
 /**
  * Resolve the single deployment-owned bound shared by the worker and durable pool.
@@ -26,33 +57,39 @@ export const resolveWebpChapterConcurrency = env => {
  * @param {object} options.serviceTokens existing coordinator/service credentials
  * @param {object} options.storageLayout host-local storage layout
  * @param {string} options.containerName prefixed worker container name
+ * @param {string} [options.serviceName] Independent managed worker name.
  * @returns {object | null} optional service descriptor
  */
-export const resolveRavenWorkerPlan = ({env, topology, serviceTokens, storageLayout, containerName}) => {
-  const concurrency = resolveWebpChapterConcurrency(env);
-  const workerHostId = topology.owners["scriptarr-raven-worker"];
+export const resolveRavenWorkerPlan = ({env, topology, serviceTokens, storageLayout, containerName, serviceName = "scriptarr-raven-worker"}) => {
+  const additional = serviceName === "scriptarr-raven-worker" ? null : resolveAdditionalWorkers(env)[serviceName];
+  if (serviceName !== "scriptarr-raven-worker" && (!additional || typeof additional !== "object" || Array.isArray(additional))) throw new Error("Named workers require explicit configuration.");
+  const concurrency = additional ? Number(additional.chapterConcurrency ?? 1) : resolveWebpChapterConcurrency(env);
+  if (![1, 2].includes(concurrency)) throw new Error("WebP chapter concurrency must be 1 or 2.");
+  const workerHostId = topology.owners[serviceName];
   if (!topology.enabled || !workerHostId) return null;
   if (workerHostId === topology.primaryHostId) throw new Error("Raven ingest worker must be assigned to a remote host.");
-  const token = String(env.SCRIPTARR_RAVEN_WORKER_SERVICE_TOKEN || "").trim();
+  const token = String(additional ? additional.serviceToken || "" : env.SCRIPTARR_RAVEN_WORKER_SERVICE_TOKEN || "").trim();
   if (!token || /-dev-token$/i.test(token) || Object.values(serviceTokens).some(value => String(value).trim() === token)) {
     throw new Error("Raven worker requires an explicit non-development service token distinct from every other service.");
   }
   const primary = topology.hosts.find(host => host.id === topology.primaryHostId);
   let url;
-  try { url = new URL(env.SCRIPTARR_RAVEN_WORKER_SAGE_BASE_URL); } catch {
+  try { url = new URL(additional?.sageBaseUrl || env.SCRIPTARR_RAVEN_WORKER_SAGE_BASE_URL); } catch {
     throw new Error("Raven worker requires an explicit HTTPS Sage broker URL.");
   }
   if (url.protocol !== "https:" || url.hostname.replace(/^\[|\]$/g, "") !== primary.address
     || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
     throw new Error("Raven worker broker must use HTTPS on the primary host with no path or credentials.");
   }
-  const caFile = String(env.SCRIPTARR_RAVEN_WORKER_CA_FILE || "").trim();
+  const caFile = String(additional?.caFile || env.SCRIPTARR_RAVEN_WORKER_CA_FILE || "").trim();
   if ((!path.isAbsolute(caFile) && !isWindowsAbsolutePath(caFile)) || /[\0\r\n]/.test(caFile) || !/\.(crt|pem)$/i.test(caFile)) {
     throw new Error("Raven worker requires an absolute dedicated Sage CA file path.");
   }
   const folders = storageLayout.services["scriptarr-raven-worker"];
+  const scratchVolume = additional?.scratchVolume;
+  if (scratchVolume && !/^scriptarr-[a-z0-9][a-z0-9_-]{0,100}$/.test(scratchVolume)) throw new Error("Worker scratch volume requires a bounded Scriptarr volume name.");
   return {
-    name: "scriptarr-raven-worker", containerName, image: resolveServiceImage("scriptarr-raven-worker", {env}),
+    name: serviceName, containerName, image: resolveServiceImage(serviceName, {env}),
     optional: true,
     env: {
       SCRIPTARR_RAVEN_ROLE: "ingest-worker",
@@ -70,8 +107,8 @@ export const resolveRavenWorkerPlan = ({env, topology, serviceTokens, storageLay
       SCRIPTARR_RAVEN_WEBP_METHOD: "4",
       JAVA_TOOL_OPTIONS: `-Xms128m -Xmx1536m -XX:MaxDirectMemorySize=256m -XX:ActiveProcessorCount=${concurrency * 2}`
     },
-    mounts: [folders.scratch, folders.logs, {hostPath: caFile, containerPath: "/app/worker-tls/ca.crt", readOnly: true}],
-    networkAliases: ["scriptarr-raven-worker"], publishedPorts: [], containerPort: 8080,
+    mounts: [scratchVolume ? {hostPath: scratchVolume, containerPath: "/work", type: "volume"} : folders.scratch, folders.logs, {hostPath: caFile, containerPath: "/app/worker-tls/ca.crt", readOnly: true}],
+    networkAliases: [serviceName], publishedPorts: [], containerPort: 8080,
     extraArgs: ["--cpus", String(concurrency * 2), "--memory", concurrency === 2 ? "6g" : "4g", "--memory-swap", concurrency === 2 ? "6g" : "4g", "--runtime", "runc", "--cap-drop", "ALL"],
     healthCheck: {command: "curl -fsS http://127.0.0.1:8080/health | grep -Eq '\"ready\"[[:space:]]*:[[:space:]]*true'", interval: "15s", timeout: "5s", startPeriod: "25s", retries: 5}
   };

@@ -32,7 +32,7 @@ public final class WebpChapterEncoder {
             int[] dimensions = VipsImageSource.dimensions(input); if (dimensions[0] != 2 || dimensions[1] != 2) return false;
             Path region = directory.resolve("probe-region.png"); VipsImageSource.region(input, region, new WebpSegmentation.Rectangle(0, 0, 0, 2, 2));
             VipsImageSource.thumbnail(input, directory.resolve("probe-thumbnail.png"));
-            convert(region, output, "format=rgb24"); return Files.size(output) > 12;
+            convert(region, output, "format=rgb24", new EncodingMetrics()); return Files.size(output) > 12;
         } catch (Exception failure) { if (failure instanceof InterruptedException) Thread.currentThread().interrupt(); return false; }
         finally { try { if (Files.exists(directory)) try (var paths = Files.walk(directory)) { for (Path file : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(file); } } catch (IOException ignored) { /* Probe scratch is never canonical content. */ } }
     }
@@ -53,6 +53,11 @@ public final class WebpChapterEncoder {
 
     /** @param archive input CBZ @param spec immutable job @param scratch private output @param progress actual logical/physical completion @return encoded result ZIP @throws IOException when conversion fails @throws InterruptedException on cancellation */
     public Path encodeWithProgress(Path archive, JsonNode spec, Path scratch, java.util.function.Consumer<Progress> progress) throws IOException, InterruptedException {
+        return encodeMeasured(archive, spec, scratch, progress, new EncodingMetrics());
+    }
+
+    /** @param archive frozen input CBZ @param spec immutable conversion spec @param scratch private output @param progress logical progress @param metrics lease-local timings @return validated artifact @throws IOException on invalid output @throws InterruptedException on lease loss */
+    Path encodeMeasured(Path archive, JsonNode spec, Path scratch, java.util.function.Consumer<Progress> progress, EncodingMetrics metrics) throws IOException, InterruptedException {
         JsonNode profile = spec.path("profile");
         Map<String, Object> legacy = new LinkedHashMap<>(RemoteChapterProcessor.PROFILE); legacy.put("segmentationVersion", 1);
         if (!profile.equals(json.valueToTree(RemoteChapterProcessor.PROFILE)) && !profile.equals(json.valueToTree(legacy))) throw new IOException("Unsupported immutable WebP profile.");
@@ -69,7 +74,7 @@ public final class WebpChapterEncoder {
                 String name = entries.get(index).asText(); ZipEntry entry = zip.getEntry(name);
                 if (entry == null || entry.isDirectory() || !ArchiveImageEntries.isImage(name) || entry.getSize() <= 0 || entry.getSize() > 268_435_456L) throw new IOException("Invalid bounded source page.");
                 Path source = scratch.resolve("source-" + index + extension(name));
-                try (InputStream in = zip.getInputStream(entry)) { copyBounded(in, source, entry.getSize(), 268_435_456L); }
+                try (var timing = metrics.measure("preparation"); InputStream in = zip.getInputStream(entry)) { copyBounded(in, source, entry.getSize(), 268_435_456L); }
                 try {
                     int[] dimensions = dimensions(source);
                     List<Map<String, Object>> segments = new ArrayList<>();
@@ -78,7 +83,10 @@ public final class WebpChapterEncoder {
                         String slug = String.format(Locale.ROOT, "p%06d-s%04d.webp", index + 1, tile.index());
                         Path target = scratch.resolve(slug);
                         Path raster = scratch.resolve("region-" + index + "-" + tile.index() + ".png");
-                        try { VipsImageSource.region(source, raster, tile); convert(raster, target, "format=rgba"); }
+                        try {
+                            try (var timing = metrics.measure("preparation")) { VipsImageSource.region(source, raster, tile); }
+                            convert(raster, target, "format=rgba", metrics);
+                        }
                         finally { Files.deleteIfExists(raster); }
                         Map<String, Object> segment = new LinkedHashMap<>(file(target));
                         segment.putAll(Map.of("index", tile.index(), "x", tile.x(), "y", tile.y(), "width", tile.width(), "height", tile.height()));
@@ -91,7 +99,10 @@ public final class WebpChapterEncoder {
                     if (index == 0) {
                         Path thumb = scratch.resolve("p000001-thumbnail.webp");
                         Path raster = scratch.resolve("thumbnail-source.png");
-                        try { VipsImageSource.thumbnail(source, raster); convert(raster, thumb, "format=rgba"); }
+                        try {
+                            try (var timing = metrics.measure("preparation")) { VipsImageSource.thumbnail(source, raster); }
+                            convert(raster, thumb, "format=rgba", metrics);
+                        }
                         finally { Files.deleteIfExists(raster); }
                         int[] size = dimensions(thumb); Map<String, Object> thumbnail = new LinkedHashMap<>(file(thumb));
                         thumbnail.putAll(Map.of("width", size[0], "height", size[1])); page.put("thumbnail", thumbnail);
@@ -105,7 +116,7 @@ public final class WebpChapterEncoder {
         bundle.putAll(contentIdentity);
         Path metadata = scratch.resolve("bundle.json"); json.writeValue(metadata.toFile(), bundle);
         Path artifact = scratch.resolve("artifact.zip");
-        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(artifact))) {
+        try (var timing = metrics.measure("packaging"); ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(artifact))) {
             List<Path> files;
             try (var stream = Files.list(scratch)) { files = stream.filter(p -> p.equals(metadata) || p.getFileName().toString().endsWith(".webp")).sorted().toList(); }
             for (Path file : files) { out.putNextEntry(new ZipEntry(file.getFileName().toString())); Files.copy(file, out); out.closeEntry(); }
@@ -118,13 +129,14 @@ public final class WebpChapterEncoder {
      * @param source original worker-local image
      * @param target derived segment or whole-logical-page thumbnail
      * @param filter fixed geometry filter
+     * @param metrics lease-local timings
      * @throws IOException when encode or decode fails
      * @throws InterruptedException when conversion is cancelled
      */
-    private void convert(Path source, Path target, String filter) throws IOException, InterruptedException {
-        MediaProcess.run(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_threads", "1", "-threads", "2", "-i", source.toString(),
-            "-frames:v", "1", "-vf", filter, "-c:v", "libwebp", "-quality", "85", "-compression_level", "4", "-lossless", "0", "-threads", "2", "-f", "webp", target.toString()), false);
-        MediaProcess.run(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2", "-i", target.toString(), "-frames:v", "1", "-f", "null", "-"), false);
+    private void convert(Path source, Path target, String filter, EncodingMetrics metrics) throws IOException, InterruptedException {
+        try (var timing = metrics.measure("encoding")) { MediaProcess.run(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_threads", "1", "-threads", "2", "-i", source.toString(),
+            "-frames:v", "1", "-vf", filter, "-c:v", "libwebp", "-quality", "85", "-compression_level", "4", "-lossless", "0", "-threads", "2", "-f", "webp", target.toString()), false); }
+        try (var timing = metrics.measure("validation")) { MediaProcess.run(List.of("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2", "-i", target.toString(), "-frames:v", "1", "-f", "null", "-"), false); }
         if (Files.size(target) <= 12) throw new IOException("Converted WebP is empty.");
     }
 

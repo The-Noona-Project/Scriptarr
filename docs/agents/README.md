@@ -3,6 +3,7 @@
 This tree is the internal knowledge base for AI contributors.
 
 Appa moderation context, approval gates, Helper access and real-model tuning: [moderation.md](moderation.md).
+Multi-host WebP conversion, desktop worker isolation and lane quotas: [conversion-workers.md](conversion-workers.md).
 
 Audience split:
 

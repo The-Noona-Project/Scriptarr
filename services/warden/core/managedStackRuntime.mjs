@@ -26,6 +26,7 @@ import {toDockerDesktopHostPath} from "../filesystem/storageLayout.mjs";
 import {resolveClusterTopology} from "../config/clusterTopology.mjs";
 import {resolveMysqlConfig} from "../config/mysqlConfig.mjs";
 import {containerDnsMatchesInspect} from "../config/containerDns.mjs";
+import {isRavenWorkerService} from "../config/workerIdentity.mjs";
 
 const normalizeString = (value) => String(value ?? "").trim();
 
@@ -52,13 +53,13 @@ const mapFromEnvList = (envList = []) =>
 const desiredMountsFor = (mounts) =>
   (mounts || [])
     .filter((mount) => mount?.hostPath && mount?.containerPath)
-    .map((mount) => `${toDockerDesktopHostPath(mount.hostPath)}=>${mount.containerPath}`)
+    .map((mount) => `${mount.type === "volume" ? "volume:" + mount.hostPath : toDockerDesktopHostPath(mount.hostPath)}=>${mount.containerPath}`)
     .sort();
 
 const actualMountsFor = (inspect) =>
   (inspect?.Mounts || [])
-    .filter((mount) => mount.Type === "bind" && mount.Source && mount.Destination)
-    .map((mount) => `${mount.Source}=>${mount.Destination}`)
+    .filter((mount) => ["bind", "volume"].includes(mount.Type) && mount.Source && mount.Destination)
+    .map((mount) => `${mount.Type === "volume" ? "volume:" + mount.Name : mount.Source}=>${mount.Destination}`)
     .sort();
 
 const readOnlyMountsMatch = (mounts, inspect) => (mounts || []).filter(mount => mount.readOnly).every(mount =>
@@ -615,7 +616,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
     if (!resourceLimitsMatchExtraArgs(descriptor.extraArgs, inspect)) {
       reasons.push("resourceLimits");
     }
-    if (descriptor.name === "scriptarr-raven-worker" && (inspect.HostConfig?.Privileged
+    if (isRavenWorkerService(descriptor.name) && (inspect.HostConfig?.Privileged
       || actualCapabilitiesForInspect(inspect).length || actualDevicesForInspect(inspect).length
       || !(inspect.HostConfig?.CapDrop || []).includes("ALL"))) reasons.push("workerIsolation");
 

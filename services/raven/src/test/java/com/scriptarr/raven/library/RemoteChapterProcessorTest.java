@@ -30,7 +30,7 @@ class RemoteChapterProcessorTest {
     /** Pool diagnostics reflect observed capacity and never claim jobs or report malformed capacity as ready. */
     @Test void hardwareDiagnosticsObservePoolWithoutMutations(@TempDir Path root) throws Exception {
         var json = new ObjectMapper(); AtomicInteger calls = new AtomicInteger();
-        var pool = json.createObjectNode().put("capacity", 2).put("activeJobs", 2);
+        var pool = json.createObjectNode().put("capacity", 3).put("activeJobs", 3);
         pool.putArray("workers").addObject().put("ready", true);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/internal/raven-ingest/pool", exchange -> {
@@ -41,9 +41,11 @@ class RemoteChapterProcessorTest {
         try {
             var processor = new RemoteChapterProcessor(new FakeRavenBrokerClient(), root,
                 new IngestBrokerClient(Map.of("SCRIPTARR_SAGE_BASE_URL", "http://127.0.0.1:" + server.getAddress().getPort())), true);
-            assertEquals(2, processor.hardwareStatus().get("encoderSlots"));
-            assertEquals(2, processor.hardwareStatus().get("activeJobs")); assertEquals(2, calls.get());
-            pool.put("capacity", 0);
+            assertEquals(3, processor.hardwareStatus().get("encoderSlots"));
+            assertEquals(3, processor.hardwareStatus().get("activeJobs")); assertEquals(2, calls.get());
+            pool.put("capacity", 4);
+            assertEquals(4, processor.hardwareStatus().get("encoderSlots"));
+            pool.put("capacity", 5);
             assertEquals("waiting-for-worker", processor.hardwareStatus().get("state"));
         } finally { server.stop(0); }
     }

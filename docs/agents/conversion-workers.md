@@ -1,0 +1,30 @@
+# Multiple WebP workers
+
+Raven on the canonical-storage host owns downloads, deterministic chapter specs, archive reuse, validation and atomic
+publication. Sage brokers all worker traffic; Vault owns transactional leases and epoch fences. Workers convert only
+leased chapter input in disposable scratch. Warden owns placement and resource limits. No worker mounts canonical
+storage, receives provider/coordinator credentials, publishes a catalogue, or falls back to local storage-host encoding.
+
+Keep the legacy `scriptarr-raven-worker` identity stable. Additional topology services use
+`scriptarr-raven-worker-<name>` on separate remote hosts, with host id as durable worker id. All Wardens that build the
+full plan require the corresponding private `SCRIPTARR_RAVEN_WORKERS` entries. A worker-only steward receives only its
+own entry and control/TLS configuration. Global capacity is 1–4, per-worker capacity is 1–2, and assigned total cannot
+exceed four. Preserve exact claim replay when limits shrink; outstanding leases survive a restart or reduced capacity.
+
+Sage maps each named credential to the worker role and a fixed worker id, rejecting mismatched body/query identities
+before reaching storage or binary transport. Vault rechecks assignment and both limits inside the existing global
+pool transaction. Pool status includes per-worker capacity, active counts, readiness and content-free live progress.
+An optional desktop being unavailable must not fail core platform health when another healthy worker is available.
+The dedicated verified-TLS listener permits worker protocol routes plus Warden-only generic update-job storage routes.
+Worker tokens cannot access the latter. Do not expose settings or weaken TLS to make the desktop connect.
+
+Scratch may use a dedicated Docker named volume; reconciliation compares volume name/type as well as bind mounts and
+read-only CA flags. Restrict Windows Warden control to the primary host using mTLS and a host firewall rule. Persist
+exact worker-IP allowances in the core boot policy. Never grant a worker the Docker socket or GPU/provider/VPN flags.
+
+Measure queue wait, preparation, encoding, decode validation, packaging, transfers and publication separately. Worker
+stage durations are monotonic per-lease diagnostics outside immutable job/profile hashes. Timings alone must never
+advance meaningful-progress clocks or hide a stalled page. Keep q85/m4, exact segmentation, thumbnails and decode
+checks unchanged. Benchmark using read-only CBZ inputs in isolation, then a bounded live canary. Test PC sleep,
+duplicate/concurrent claims, quota rollback, stale epochs, cancellation, partial uploads and lost responses. Preserve
+source archives and valid reader revisions; do not reset the bulk run to deploy worker capacity.

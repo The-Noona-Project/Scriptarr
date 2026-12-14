@@ -21,7 +21,7 @@ const close = server => new Promise(resolve => {server.closeAllConnections?.(); 
 const listen = server => new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const auth = name => ({Authorization: `Bearer ${serviceTokens[name]}`, "Content-Type": "application/json"});
 
-const fixture = async (t, {secure = true} = {}) => {
+const fixture = async (t, {secure = true, namedWorkers = false} = {}) => {
   let clock = Date.now();
   const vault = await createVaultApp({config: {driver: "memory", serviceTokens, conversionNow: () => clock}, logger: {info() {}, warn() {}}});
   const vaultServer = http.createServer(vault.app); await listen(vaultServer);
@@ -32,7 +32,7 @@ const fixture = async (t, {secure = true} = {}) => {
     const url = new URL(req.url, "http://fixture");
     if (url.pathname.includes("scoped-content-reset") || url.pathname.startsWith("/v1/ingest/migration/")) {res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({operationId: "safe-operation", scoped: true})); return;}
     assert.equal(req.headers["x-scriptarr-lease-token"], claim.leaseToken);
-    assert.equal(url.searchParams.get("workerId"), claim.workerId);
+    assert.equal(url.searchParams.get("workerId"), namedWorkers ? "local-pc" : claim.workerId);
     transfers.push({path: url.pathname, query: url.search, bytes: 0});
     const transfer = transfers.at(-1);
     if (req.method === "GET") {
@@ -45,7 +45,9 @@ const fixture = async (t, {secure = true} = {}) => {
     req.on("end", () => {res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({staged: true, bytes: transfer.bytes}));});
   });
   await listen(main);
-  const config = {serviceTokens, serviceToken: serviceTokens["scriptarr-sage"], vaultBaseUrl: `http://127.0.0.1:${vaultServer.address().port}`, ravenBaseUrl: `http://127.0.0.1:${main.address().port}`};
+  const config = {serviceTokens: {...serviceTokens, ...(namedWorkers ? {"scriptarr-raven-worker-local-pc": "local-test-only"} : {})},
+    ...(namedWorkers ? {conversionWorkerIdentities: {"scriptarr-raven-worker": "worker-1", "scriptarr-raven-worker-local-pc": "local-pc"}} : {}),
+    serviceToken: serviceTokens["scriptarr-sage"], vaultBaseUrl: `http://127.0.0.1:${vaultServer.address().port}`, ravenBaseUrl: `http://127.0.0.1:${main.address().port}`};
   const app = express(); app.use(express.json({limit: "10mb"}));
   registerRavenIngestBroker(app, {config, vaultClient: createVaultClient(config), requireService: createServiceAuth(config), secureWorkerTransport: () => secure});
   const server = http.createServer(app); await listen(server);
@@ -64,6 +66,24 @@ test("worker auth cannot impersonate coordinator, read jobs or storage, and requ
   assert.equal((await fetch(f.base + "/api/internal/raven-ingest/pool", {headers: auth("scriptarr-raven-worker")})).status, 403);
   assert.equal((await fetch(f.vaultBase + "/api/service/raven-ingest/pool", {headers: auth("scriptarr-raven-worker")})).status, 403);
   assert.throws(() => createServiceAuth({serviceTokens: {...serviceTokens, "scriptarr-raven-worker": serviceTokens["scriptarr-raven"]}}), /distinct/);
+});
+
+test("named worker credentials are bound to one identity for claims, heartbeats, and binary transfers", async t => {
+  const f = await fixture(t, {namedWorkers: true}), headers = {Authorization: "Bearer local-test-only", "Content-Type": "application/json", "X-Scriptarr-Lease-Token": claim.leaseToken};
+  const post = (route, body) => fetch(f.base + "/api/internal/raven-ingest" + route, {method: "POST", headers, body: JSON.stringify(body)});
+  const job = await (await f.send("/jobs", request)).json();
+  for (const route of ["/claims", "/workers/heartbeat"]) assert.equal((await post(route, claim)).status, 403);
+  const own = {...claim, workerId: "local-pc"};
+  const leased = await (await post("/claims", own)).json();
+  assert.equal(leased.lease.workerId, "local-pc");
+  assert.equal((await post(`/jobs/${job.jobId}/heartbeat`, {...own, epoch: leased.lease.epoch})).status, 200);
+  const base = f.base + `/api/internal/raven-ingest/jobs/${job.jobId}/input?epoch=${leased.lease.epoch}&workerId=`;
+  const binaryHeaders = {...headers, "X-Scriptarr-Lease-Token": own.leaseToken};
+  assert.equal((await fetch(base + "worker-1", {headers: binaryHeaders})).status, 403);
+  assert.equal((await fetch(base + "local-pc", {headers: binaryHeaders})).status, 200);
+  assert.equal((await fetch(f.base + "/api/internal/raven-ingest/jobs", {headers})).status, 403);
+  assert.throws(() => createServiceAuth({serviceTokens: {...serviceTokens, "scriptarr-raven-worker-other": "worker-test-only"}, conversionWorkerIdentities: {"scriptarr-raven-worker-other": "other"}}), /distinct/);
+  assert.throws(() => createServiceAuth({serviceTokens: {...serviceTokens, "scriptarr-raven-worker-other": "unique"}}), /assigned/);
 });
 
 test("claim retries and segment heartbeat use authoritative storage, while workers see only their chapter", async t => {
@@ -145,6 +165,7 @@ test("dedicated worker HTTPS validates trust and excludes settings/coordinator/r
   const cert = path.join(dir, "leaf.crt"), key = path.join(dir, "leaf.key");
   execFileSync(openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], {stdio: "ignore", windowsHide: true});
   const tlsConfig = {...f.config, port: 3004, workerTlsPort: 3444, workerTlsCertFile: cert, workerTlsKeyFile: key};
+  f.app.get("/api/internal/jobs", createServiceAuth(f.config)(["scriptarr-warden"]), (_req, res) => res.json({jobs: []}));
   const server = createWorkerTlsServer({app: f.app, config: tlsConfig}); await listen(server);
   t.after(async () => {
     await close(server);
@@ -160,6 +181,8 @@ test("dedicated worker HTTPS validates trust and excludes settings/coordinator/r
   assert.equal(await get("/api/internal/raven-ingest/workers/status", "scriptarr-raven"), 403);
   for (const pathname of ["/api/internal/raven-ingest/jobs", "/api/internal/raven-ingest/pool", "/api/internal/raven-ingest/content-reset/apply", "/api/moon-v3/admin/settings"]) assert.equal(await get(pathname), 404);
   await assert.rejects(get("/api/internal/raven-ingest/workers/status", "scriptarr-raven-worker", false), /self.signed|certificate/i);
+  assert.equal(await get("/api/internal/jobs", "scriptarr-warden"), 200);
+  assert.equal(await get("/api/internal/jobs", "scriptarr-raven-worker"), 403);
   assert.throws(() => createWorkerTlsServer({app: f.app, config: {...tlsConfig, workerTlsPort: NaN}}), /distinct port/);
   assert.equal(createWorkerTlsServer({app: f.app, config: {workerTlsPort: 0}}), null);
 });

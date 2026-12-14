@@ -72,6 +72,8 @@ HTTP broker.
 - Keep full JSDoc on exported Sage `.mjs` source and test files. `npm test` should enforce that gate.
 - Keep the conversion worker on its distinct token and verified worker-only HTTPS listener. Workers may claim/renew
   their fenced chapter and stream binary input/output; they must not read arbitrary jobs/settings or publish catalogues.
+  Named worker tokens bind to one worker id. The same listener permits Warden-authenticated durable update-job routes,
+  never with conversion credentials; ordinary catalogue/settings routes remain excluded.
   Proxy protected main Raven operations with Raven's coordinator token without disclosing it to workers.
 - Preserve reader segment/thumbnail selectors and exact response identity on cold streams and warm probes. WebP cover
   fallback must use a whole logical-page thumbnail; tile count must never replace logical page count.

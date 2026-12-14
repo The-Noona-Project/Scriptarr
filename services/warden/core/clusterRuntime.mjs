@@ -3,6 +3,7 @@
  */
 import {resolveClusterTopology} from "../config/clusterTopology.mjs";
 import {createClusterAgentClient} from "./clusterAgentClient.mjs";
+import {isRavenWorkerService} from "../config/workerIdentity.mjs";
 
 const UPDATABLE = new Set(["scriptarr-vault", "scriptarr-sage", "scriptarr-moon", "scriptarr-raven", "scriptarr-portal", "scriptarr-oracle", "scriptarr-raven-worker"]);
 const errorMessage = (error) => error instanceof Error ? error.message : String(error);
@@ -17,6 +18,9 @@ export const createClusterRuntime = ({env = process.env, local, client = createC
   const topology = resolveClusterTopology({env});
   if (!topology.enabled) return local;
   const remoteHosts = topology.isPrimary ? topology.hosts.filter((host) => host.id !== topology.hostId) : [];
+  const workerOnlyHost = id => topology.hosts.find(host => host.id === id)?.services.every(isRavenWorkerService);
+  const readyWorker = service => isRavenWorkerService(service.name) && service.running && service.health === "healthy"
+    && service.managed && !service.conflict && !(service.driftReasons || []).length;
   let cachedHosts = [];
   let cacheAt = 0;
   let pending;
@@ -58,8 +62,8 @@ export const createClusterRuntime = ({env = process.env, local, client = createC
     };
   };
   const updates = async (operation, requested) => {
-    const selected = requested?.length ? [...new Set(requested)] : [...UPDATABLE].filter(service => topology.owners[service]);
-    if (selected.some((service) => !UPDATABLE.has(service) || !topology.owners[service])) {
+    const selected = requested?.length ? [...new Set(requested)] : Object.keys(topology.owners).filter(service => UPDATABLE.has(service) || isRavenWorkerService(service));
+    if (selected.some((service) => (!UPDATABLE.has(service) && !isRavenWorkerService(service)) || !topology.owners[service])) {
       const error = new Error("Only assigned first-party managed services can be updated.");
       error.status = 400;
       throw error;
@@ -110,9 +114,7 @@ export const createClusterRuntime = ({env = process.env, local, client = createC
       : topology.hosts.find((entry) => entry.id === host.hostId).services.map((name) => ({name, hostId: host.hostId, status: "unavailable", health: "unavailable", running: false, error: host.error})));
     return {
       ...runtime,
-      ingestDegraded: ![...(runtime.managedServices || []), ...remoteServices].some(service =>
-        service.name === "scriptarr-raven-worker" && service.running && service.health === "healthy" && service.managed
-        && !service.conflict && !(service.driftReasons || []).length),
+      ingestDegraded: ![...(runtime.managedServices || []), ...remoteServices].some(readyWorker),
       ...bootstrap(),
       storage: localStorage(runtime.storage || {}),
       managedServices: [...(runtime.managedServices || []).map((service) => ({...service, hostId: topology.hostId})), ...remoteServices],
@@ -120,7 +122,7 @@ export const createClusterRuntime = ({env = process.env, local, client = createC
         {hostId: topology.hostId, available: Boolean(runtime.warden?.dockerSocketAvailable), warden: runtime.warden},
         ...remotes.map(({hostId, available, healthy, runtime: remote, error}) => ({hostId, available, healthy: Boolean(healthy), ...(remote ? {warden: remote.warden} : {error})}))
       ],
-      degraded: remotes.some((host) => !host.available || !host.healthy)
+      degraded: remotes.some((host) => !workerOnlyHost(host.hostId) && (!host.available || !host.healthy))
     };
   };
   const rejectStandaloneLocalAiMutation = async () => {
@@ -142,11 +144,8 @@ export const createClusterRuntime = ({env = process.env, local, client = createC
       void remoteStates();
       const hosts = remoteHosts.map((host) => cachedHosts.find((entry) => entry.hostId === host.id)
         || {hostId: host.id, available: false, healthy: false, error: "Agent state has not yet been refreshed."});
-      const ingestDegraded = !topology.owners["scriptarr-raven-worker"] || hosts.some(host =>
-        host.hostId === topology.owners["scriptarr-raven-worker"] && (!host.available
-          || !(host.runtime?.managedServices || []).some(service => service.name === "scriptarr-raven-worker" && service.running && service.health === "healthy"
-            && service.managed && !service.conflict && !(service.driftReasons || []).length)));
-      return {...health, hostId: topology.hostId, ingestDegraded: Boolean(health.ingestDegraded || ingestDegraded), degraded: hosts.some((host) => !host.available || !host.healthy), hosts: hosts.map(({hostId, available, healthy, error}) => ({hostId, available, healthy: Boolean(healthy), ...(error ? {error} : {})}))};
+      const ingestDegraded = topology.isPrimary ? !hosts.some(host => host.available && (host.runtime?.managedServices || []).some(readyWorker)) : Boolean(health.ingestDegraded);
+      return {...health, hostId: topology.hostId, ingestDegraded, degraded: hosts.some((host) => !workerOnlyHost(host.hostId) && (!host.available || !host.healthy)), hosts: hosts.map(({hostId, available, healthy, error}) => ({hostId, available, healthy: Boolean(healthy), ...(error ? {error} : {})}))};
     },
     getUpdates: () => updates("getUpdates"),
     checkUpdates: (services) => updates("checkUpdates", services),

@@ -43,9 +43,9 @@ export const createMysqlConversionRepository = pool => {
     async list(filters = {}) { return list(pool, filters); },
     async pool() {
       const [clock] = await pool.query("SELECT UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS now_ms");
-      const [jobs] = await pool.query("SELECT status_name, JSON_UNQUOTE(JSON_EXTRACT(record_json, '$.lease.expiresAt')) AS expires_at FROM raven_conversion_jobs WHERE status_name IN ('queued','running','result-ready','publishing')");
+      const [jobs] = await pool.query("SELECT status_name, JSON_UNQUOTE(JSON_EXTRACT(record_json, '$.lease.expiresAt')) AS expires_at, JSON_UNQUOTE(JSON_EXTRACT(record_json, '$.lease.workerId')) AS worker_id, JSON_EXTRACT(record_json, '$.progress') AS progress_json FROM raven_conversion_jobs WHERE status_name IN ('queued','running','result-ready','publishing')");
       const [workers] = await pool.query("SELECT record_json FROM raven_conversion_workers ORDER BY worker_id");
-      return {now: Number(clock[0].now_ms), jobs: jobs.map(j => ({status: j.status_name, expiresAt: j.expires_at})), workers: workers.map(w => parse(w.record_json))};
+      return {now: Number(clock[0].now_ms), jobs: jobs.map(j => ({status: j.status_name, expiresAt: j.expires_at, workerId: j.worker_id, progress: parse(j.progress_json) || {}})), workers: workers.map(w => parse(w.record_json))};
     },
     async transaction(action) {
       const connection = await pool.getConnection();
