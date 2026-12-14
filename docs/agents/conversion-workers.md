@@ -11,6 +11,12 @@ full plan require the corresponding private `SCRIPTARR_RAVEN_WORKERS` entries. A
 own entry and control/TLS configuration. Global capacity is 1–4, per-worker capacity is 1–2, and assigned total cannot
 exceed four. Preserve exact claim replay when limits shrink; outstanding leases survive a restart or reduced capacity.
 
+When multiple workers are configured, `raven_conversion_title_workers` keeps every title on one worker. Existing
+chapter records seed the original assignment; new titles choose the next worker able to claim within its lane limit.
+Workers may own several titles, but chapter gaps, sleep and lease expiry never move a title automatically. An explicit
+coordinator/Warden handoff uses expected-worker and request-id fences and rejects live leases or publishing chapters.
+The handoff retains history and affects only remaining work. There is no reader-facing mutation route.
+
 Sage maps each named credential to the worker role and a fixed worker id, rejecting mismatched body/query identities
 before reaching storage or binary transport. Vault rechecks assignment and both limits inside the existing global
 pool transaction. Pool status includes per-worker capacity, active counts, readiness and content-free live progress.

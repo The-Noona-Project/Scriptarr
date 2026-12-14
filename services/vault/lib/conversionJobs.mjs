@@ -1,5 +1,6 @@
 import {createHash, randomUUID, timingSafeEqual} from "node:crypto";
 import {conversionCapacity, conversionWorkerLimits} from "./conversionWorkers.mjs";
+import {createTitleAffinity} from "./conversionTitleAffinity.mjs";
 
 export const CONVERSION_LEASE_MS = 120000;
 const LEASE_RENEW_SECONDS = 20;
@@ -126,6 +127,8 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
   const limits = conversionWorkerLimits(workerLimits);
   if (limits && capacity > Object.values(limits).reduce((sum, lanes) => sum + lanes, 0)) throw new Error("Conversion pool capacity cannot exceed assigned worker lanes.");
   const time = tx => Number.isFinite(tx.now) ? tx.now : now();
+  const affinityEnabled = Boolean(limits && Object.keys(limits).length > 1);
+  const affinity = createTitleAffinity({enabled: affinityEnabled, limits, identifier, conflict, now: time});
   const requireJob = async (tx, id) => {
     const job = await tx.get(identifier(id, "job id"));
     if (!job) fail(404, "CONVERSION_NOT_FOUND", "Conversion job not found.");
@@ -173,7 +176,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
     async getConversionPool() {
       const snapshot = await repository.pool();
       const current = snapshot.now ?? now();
-      return {capacity, activeJobs: snapshot.jobs.filter(j => j.status === "running" && Date.parse(j.expiresAt) > current).length,
+      return {capacity, titleAffinity: affinityEnabled, activeJobs: snapshot.jobs.filter(j => j.status === "running" && Date.parse(j.expiresAt) > current).length,
         queuedJobs: snapshot.jobs.filter(j => j.status === "queued" || (j.status === "running" && Date.parse(j.expiresAt) <= current)).length,
         resultReadyJobs: snapshot.jobs.filter(j => j.status === "result-ready").length, publishingJobs: snapshot.jobs.filter(j => j.status === "publishing").length,
         workers: snapshot.workers.map(w => ({workerId: w.workerId, instanceId: w.instanceId, ready: (!limits || Object.hasOwn(limits, w.workerId)) && w.capabilities.selfTestPassed === true && Date.parse(w.lastSeenAt) + CONVERSION_LEASE_MS > current,
@@ -183,6 +186,8 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
           lastSeenAt: w.lastSeenAt, format: w.capabilities.format, ...(w.hostId ? {hostId: w.hostId} : {})}))};
     },
     async heartbeatConversionWorker(body) { return repository.transaction(tx => workerHeartbeat(tx, body)); },
+    async getConversionTitleWorker(titleId) { return repository.transaction(tx => tx.getTitleWorker(identifier(titleId, "title id"))); },
+    async reassignConversionTitleWorker(titleId, body) { return repository.transaction(tx => affinity.reassign(tx, identifier(titleId, "title id"), body)); },
     async createConversionJob(body) {
       const normalized = normalizeConversionSpec(body);
       return repository.transaction(async tx => {
@@ -225,7 +230,10 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
           .sort((a, b) => PRIORITIES[a.priority || "interactive"] - PRIORITIES[b.priority || "interactive"] || a.createdAt.localeCompare(b.createdAt) || a.jobId.localeCompare(b.jobId));
         for (const job of candidates) {
           if (await tx.isTitleFenced?.(job.spec.input.titleId, job.spec.owner)) continue;
+          const worker = await affinity.workerFor(tx, job.spec.input.titleId, workerId);
+          if (worker !== workerId) continue;
           job.status = "running";
+          if (affinityEnabled) job.assignedWorkerId = workerId;
           job.lease = {workerId, epoch: job.lease.epoch + 1, expiresAt: new Date(time(tx) + CONVERSION_LEASE_MS).toISOString()};
           job._leaseTokenHash = tokenHash;
           job.progress = {completedLogicalPages: 0, totalLogicalPages: job.spec.input.sourcePageCount, claimedAt: new Date(time(tx)).toISOString(), actualProgressAt: new Date(time(tx)).toISOString()};
@@ -419,10 +427,10 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
 };
 
 /** In-memory transactional repository used by development and deterministic tests. */
-export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map()} = {}) => {
+export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map()} = {}) => {
   let tail = Promise.resolve();
   return {
-    records, claims, fences, workers,
+    records, claims, fences, workers, titleWorkers,
     async init() {},
     async get(id) { return copy(records.get(id) || null); },
     async list(filters = {}) { return Array.from(records.values()).filter(j => (!filters.titleId || j.spec.input.titleId === filters.titleId) && (!filters.status || j.status === filters.status)).map(copy); },
@@ -433,9 +441,13 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         const claimWorking = new Map(Array.from(claims, ([id, value]) => [id, copy(value)]));
         const fenceWorking = new Map(Array.from(fences, ([id, value]) => [id, copy(value)]));
         const workerWorking = new Map(Array.from(workers, ([id, value]) => [id, copy(value)]));
+        const titleWorking = new Map(Array.from(titleWorkers, ([id, value]) => [id, copy(value)]));
         const commits = [];
         const result = await action({now: now(), raw: null, afterCommit: fn => commits.push(fn), get: async id => copy(working.get(id) || null), put: async job => working.set(job.jobId, copy(job)), list: async () => Array.from(working.values()).map(copy), getClaim: async (worker, id) => copy(claimWorking.get(`${worker}:${id}`) || null), putClaim: async (worker, id, value) => claimWorking.set(`${worker}:${id}`, copy(value)),
           getWorker: async id => copy(workerWorking.get(id) || null), putWorker: async w => workerWorking.set(w.workerId, copy(w)),
+          getTitleWorker: async id => copy(titleWorking.get(id) || null), putTitleWorker: async row => titleWorking.set(row.titleId, copy(row)),
+          priorTitleWorker: async id => Array.from(working.values()).filter(job => job.spec.input.titleId === id && job.lease.workerId && ["running", "result-ready", "publishing", "completed"].includes(job.status))
+            .sort((a, b) => Number(a.status === "completed") - Number(b.status === "completed") || b.updatedAt.localeCompare(a.updatedAt))[0]?.lease.workerId || null,
           getReset: async id => copy(fenceWorking.get(id) || null), putReset: async reset => fenceWorking.set(reset.operationId, copy(reset)),
           clearContent: async () => {
             const counts = {conversionJobs: working.size, conversionClaims: claimWorking.size, contentResetOperations: fenceWorking.size};
@@ -448,6 +460,7 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         claims.clear(); for (const [id, value] of claimWorking) claims.set(id, value);
         fences.clear(); for (const [id, value] of fenceWorking) fences.set(id, value);
         workers.clear(); for (const [id, value] of workerWorking) workers.set(id, value);
+        titleWorkers.clear(); for (const [id, value] of titleWorking) titleWorkers.set(id, value);
         return copy(result);
       });
       tail = work;

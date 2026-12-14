@@ -27,6 +27,9 @@ MySQL.
   conversion store, including the global encoding pool lock. Generic job upserts cannot implement these transitions.
   Enforce 1–4 global slots and independently assigned 1–2 slots per worker inside that lock. Lowering limits preserves
   accepted leases and replay receipts. Timing-only heartbeats do not count as meaningful page progress.
+  Multi-worker titles retain one durable worker assignment, seeded from legacy chapter history. Workers may handle
+  several titles within their lane limits. Never auto-spread a title on sleep/expiry; explicit handoff waits for live
+  leases/publication to settle and preserves idempotent receipts and completed content.
 - Scoped run cleanup must retain title/alias identities and all user/operational history. Authorize canonical scope only
   from persisted task/append references or exact source/type identity; never expand it from metadata aliases or names.
 - WebP readiness requires complete logical pages and every physical segment. Preserve omitted segment checkpoint fields

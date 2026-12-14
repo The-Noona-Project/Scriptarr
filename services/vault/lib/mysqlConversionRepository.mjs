@@ -38,6 +38,7 @@ export const createMysqlConversionRepository = pool => {
         scope_digest CHAR(64) NOT NULL, record_json JSON NOT NULL
       ) ENGINE=InnoDB`);
       await pool.query(`CREATE TABLE IF NOT EXISTS raven_conversion_workers (worker_id VARCHAR(160) PRIMARY KEY, record_json JSON NOT NULL) ENGINE=InnoDB`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS raven_conversion_title_workers (title_id VARCHAR(160) PRIMARY KEY, record_json JSON NOT NULL) ENGINE=InnoDB`);
     },
     async get(id) { return read(pool, id); },
     async list(filters = {}) { return list(pool, filters); },
@@ -70,6 +71,9 @@ export const createMysqlConversionRepository = pool => {
           },
           async getWorker(id) { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_workers WHERE worker_id = ?", [id]); return rows[0] ? parse(rows[0].record_json) : null; },
           async putWorker(worker) { await connection.query("INSERT INTO raven_conversion_workers (worker_id,record_json) VALUES (?,?) ON DUPLICATE KEY UPDATE record_json=VALUES(record_json)", [worker.workerId, JSON.stringify(worker)]); },
+          async getTitleWorker(id) { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_title_workers WHERE title_id = ?", [id]); return rows[0] ? parse(rows[0].record_json) : null; },
+          async putTitleWorker(row) { await connection.query("INSERT INTO raven_conversion_title_workers (title_id,record_json) VALUES (?,?) ON DUPLICATE KEY UPDATE record_json=VALUES(record_json)", [row.titleId, JSON.stringify(row)]); },
+          async priorTitleWorker(id) { const [rows] = await connection.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(record_json,'$.lease.workerId')) AS worker_id FROM raven_conversion_jobs WHERE title_id = ? AND status_name IN ('running','result-ready','publishing','completed') AND JSON_TYPE(JSON_EXTRACT(record_json,'$.lease.workerId')) = 'STRING' ORDER BY (status_name = 'completed'), updated_at DESC LIMIT 1", [id]); return rows[0]?.worker_id || null; },
           async isTitleFenced(titleId, owner = {}) {
             const [rows] = await connection.query("SELECT record_json FROM raven_content_resets WHERE status_name IN ('maintenance', 'catalog-cleared')");
             return rows.some(row => { const reset = parse(row.record_json); return (reset.fencedTitleIds || reset.titleIds).includes(titleId) || (owner.logicalKey && reset.logicalKeys.includes(owner.logicalKey)); });

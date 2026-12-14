@@ -3,6 +3,8 @@
 Distributed conversion supports separately authenticated worker hosts. A worker can claim and transfer only jobs
 leased to its assigned identity. The verified HTTPS worker listener also permits Warden's authenticated durable
 update-job operations; conversion credentials cannot use those operations or access catalogue/settings routes.
+Title assignments are durable. A worker cannot take another worker's title; coordinator-authorized handoff waits for
+active chapter leases and publication to settle and retains an idempotent audit receipt.
 
 Appa moderation decisions are shared by Discord and **Admin → Discord**. Staff preview penalties before Apply; stale previews and repeated requests cannot apply a second decision. Owner/configured staff messages require explicit approval. Check outages produce a grouped, recoverable health alert without member strikes. Case history preserves permission failures, closed DMs and uncertain sends.
 
