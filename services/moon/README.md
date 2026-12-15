@@ -114,11 +114,9 @@ The post-login prep pass writes only the existing allowlisted browser-local JSON
 count/cards, exact library or browse card queries, and profile data for profile returns. It skips admin return targets
 entirely and never preloads admin data, API-key payloads, reader page/image data, request mutations, title detail, or
 internal service URLs.
-The catalogue keeps a quick-jump index rail on the left, tighter search against titles, aliases, types, and tags, a
-remembered Grid/Rows view toggle, and paged InfiniteScroll with a manual fallback button. The home route is
-intentionally simpler too: it starts with a personalized "Your Bookshelf" continue-reading shelf, then stacks cover-led
-scroller rows for recently added titles by library type and tag-driven suggestions based on explicit tag likes or hides
-plus inferred taste from read history, follows, and the active bookshelf.
+The catalogue combines compact search against titles, aliases, types, and tags with an A–Z index above the results,
+a remembered Grid/Rows choice, and paged InfiniteScroll with a manual fallback button. Home starts with your
+continue-reading bookshelf, followed by a responsive four-library overview and updates from titles you follow.
 Moon's reader is now a dedicated fullscreen app at `/reader/<type>/<titleId>/<chapterId>` with isolated
 `/reader/_next` assets, own auth/loading/error states, overlay controls, progress controls, settings drawer, and
 layout preferences for webtoon, single page, double page, manga double, LTR/RTL direction, and width/height/contain
@@ -311,7 +309,9 @@ Appa is the staff assistant and moderation bot. Configure staff roles, monitored
 
 ## Library browsing
 
-The library keeps search and type choices visible on phones, with A–Z choices under **Filters**. Choose **A–Z** or **Recently updated**, switch between Grid and Rows, or reset the filters. URLs retain your selections.
+The library matches the home page with a wide cover grid, amber controls, and compact search. New visitors start in Grid; an explicit URL or your remembered Grid/Rows choice takes precedence. Search and type choices stay visible on phones, with A–Z choices under **Filters**. Choose **A–Z** or **Recently updated**, switch views, or reset filters; URLs retain your selections.
+
+Cover art opens your next readable chapter; title text opens full details. **Info** opens a quick summary, author, and tags without leaving the library. Chapter counts mean reader-ready chapters, while a separate preparation label shows when more are being processed. Preparing titles remain visible and already-ready chapters stay readable. Catalogue updates offer **Refresh results** without rearranging the titles you are browsing.
 
 While loading, totals remain unknown rather than showing zero. Temporary failures keep your filters and previously loaded results, with Retry available. **Retry loading more** retries only the next page. New download activity shows **Library updated**; refresh when ready without losing your place unexpectedly.
 

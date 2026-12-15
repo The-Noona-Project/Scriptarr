@@ -1372,3 +1372,7 @@ The admin queue preserves bulk-run identity and source-failure codes from both l
 
 Automatic protected-network recovery honors unchanged owner-held source failures without retrying them. Changed held identities, new failures, missing tasks and persistence faults still stop automatic recovery.
 Run messages are persisted in the bulk-run payload so status reads retain recovery explanations through storage and restart.
+
+### Cover-led library browsing
+
+The library shares the home page's wide layout and uses compact paginated catalogue reads. Grid is the default for new visitors; saved Grid/Rows preferences and explicit URLs remain supported. Info panels use already-loaded card summaries and tags without full chapter reads. Ready counts represent WebP chapters, independently of saved CBZ coverage, and partially prepared titles retain access to ready chapters. New catalogue events offer manual refresh without shifting the current results. This interface update requires only a Moon image replacement; download runs, workers and media storage require no reset or restart.

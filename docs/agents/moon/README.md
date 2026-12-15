@@ -388,6 +388,10 @@ Missing Content art must use coverThumbUrl before raw provider artwork so the au
 
 ## Catalogue reliability
 
+The Concept A catalogue uses `catalogue-overview.css` and dedicated cover cards; shared legacy `TitleCard` consumers are unchanged. The route-scoped wide shell shares Home's 2560px cap. New visits default to Grid; explicit URL and saved view preferences retain priority. `catalogueCardState` uses `ingestedChapterCount`, never archive coverage, and falls back to title details when no readable authorized target exists. Partial preparation does not disable ready chapters. The lazy native-dialog Info panel reads only the selected compact card and must not fetch full title state, source details, or chapter manifests. Close it on filter/account changes or access denial; retain native focus containment, Escape, and opener restoration.
+
+Publisher artwork returned as `application/octet-stream` requires JPEG/PNG/WebP signatures plus a successful Sharp decode under the existing byte/pixel bounds. HTML, SVG, corrupt images and image bombs remain rejected. Cover corrections write only artwork metadata and preserve chapter rows, manifests and files.
+
 `CataloguePageClient` debounces requests by 250 ms and owns URL `q`, `type`, `letter`, `sort`, `view`, and `pageSize`. Grid/row changes preserve loaded cards. `useMoonJson` supports opt-in payload validation, a 15-second catalogue deadline, and manual live invalidation. Data URL/user ownership fences persistent cache writes. Only successful complete pages can produce an empty state.
 
 Catalogue live events set a dirty indicator; explicit Refresh replaces the first page. Appends require an exact current request and advancing matching cursor, and cannot reset the accepted prefix on failure. Authentication/permission failures clear protected results. Keep the mobile A–Z panel inline and keyboard-accessible.

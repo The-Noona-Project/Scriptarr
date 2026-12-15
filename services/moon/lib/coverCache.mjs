@@ -58,7 +58,17 @@ export const validateCoverFallbackPath = (titleId, value = "") => {
  */
 const convert = async (input, contentType, portrait = false) => {
   const type = String(contentType || "").split(";")[0].trim().toLowerCase();
-  if (!Buffer.isBuffer(input) || !input.length || input.length > MAX_BYTES || (type && !RASTER_TYPES.has(type))) {
+  if (!Buffer.isBuffer(input) || !input.length || input.length > MAX_BYTES) {
+    throw new Error("Cover source did not return a supported bounded raster image.");
+  }
+  // Publisher archives sometimes download real JPEG covers as generic binary files.
+  // That header alone grants nothing: require raster magic, then Sharp's bounded decode below.
+  const binaryRaster = type === "application/octet-stream" && (
+    input.length >= 3 && input.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+    || input.length >= 8 && input.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    || input.length >= 12 && input.toString("ascii", 0, 4) === "RIFF" && input.toString("ascii", 8, 12) === "WEBP"
+  );
+  if (type && !RASTER_TYPES.has(type) && !binaryRaster) {
     throw new Error("Cover source did not return a supported bounded raster image.");
   }
   return sharp(input, {limitInputPixels: 24_000_000}).rotate()
