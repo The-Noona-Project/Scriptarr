@@ -156,6 +156,11 @@ public class RavenSageClient implements RavenBrokerClient {
     }
 
     @Override
+    public JsonNode listDownloadTasks(String taskId) throws IOException, InterruptedException {
+        return get("/api/internal/vault/raven/download-tasks?taskId=" + encode(taskId));
+    }
+
+    @Override
     public JsonNode putDownloadTask(String taskId, Map<String, Object> payload) throws IOException, InterruptedException {
         return put("/api/internal/vault/raven/download-tasks/" + encode(taskId), payload);
     }

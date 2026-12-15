@@ -305,6 +305,12 @@ public class FakeRavenBrokerClient implements RavenBrokerClient {
     }
 
     @Override
+    public JsonNode listDownloadTasks(String taskId) {
+        JsonNode task = downloadTasks.get(taskId);
+        return objectMapper.valueToTree(task == null ? List.of() : List.of(task));
+    }
+
+    @Override
     public JsonNode putDownloadTask(String taskId, Map<String, Object> payload) {
         downloadTasks.put(taskId, objectMapper.valueToTree(payload));
         return downloadTasks.get(taskId);

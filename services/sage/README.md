@@ -351,3 +351,6 @@ three per type), and existing archives, reader pages, title assignments and qual
 
 If a saved conversion control cannot refresh the downloader immediately, the admin page reports a pending refresh.
 Background retries retain the running limits until the authoritative settings can be read successfully.
+
+Bulk retry verification reads the exact durable title task through the broker. It does not reload the full task
+history for each retry; ownership, execution receipts, cancellation and checkpoint fences remain authoritative.

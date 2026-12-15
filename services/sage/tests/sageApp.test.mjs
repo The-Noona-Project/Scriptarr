@@ -6616,6 +6616,13 @@ test("sage brokers service-to-service routes with internal service auth", async 
   assert.equal(ravenTask.taskId, "task-broker-1");
   assert.deepEqual(taskReads.at(-1), {taskId: "task-broker-1"});
 
+  const exactTask = await fetch(`${baseUrl}/api/internal/vault/raven/download-tasks?taskId=task-broker-1`, {headers: ravenHeaders}).then(r => r.json());
+  assert.equal(exactTask.length, 1); assert.equal(exactTask[0].taskId, "task-broker-1");
+  assert.deepEqual(taskReads.at(-1), {taskId: "task-broker-1"});
+  const readsBeforeInvalid = taskReads.length;
+  assert.equal((await fetch(`${baseUrl}/api/internal/vault/raven/download-tasks?taskId=x&taskId=y`, {headers: ravenHeaders})).status, 400);
+  assert.equal(taskReads.length, readsBeforeInvalid);
+
   const durableEvents = await fetch(`http://127.0.0.1:${vaultPort}/api/service/events?domain=requests&domain=activity&domain=system`, {
     headers: vaultHeaders
   }).then((response) => response.json());

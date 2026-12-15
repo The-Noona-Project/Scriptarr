@@ -57,6 +57,30 @@ class DownloaderBulkRetryTest {
         assertEquals(1, executions.get());
     }
 
+    /** Retry fencing reads one exact durable task even when terminal history is large. */
+    @Test
+    void retryNeverHydratesUnrelatedTaskHistory() throws Exception {
+        AtomicBoolean forbidHistory = new AtomicBoolean();
+        AtomicInteger boundedReads = new AtomicInteger();
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override public JsonNode listDownloadTasks() {
+                if (forbidHistory.get()) throw new AssertionError("Retry loaded complete history");
+                return super.listDownloadTasks();
+            }
+            @Override public JsonNode listDownloadTasks(String id) {
+                assertEquals("owned", id); boundedReads.incrementAndGet();
+                return super.listDownloadTasks(id);
+            }
+        };
+        Context c = context(broker, Map.of());
+        for (int i = 0; i < 2001; i++) broker.putDownloadTask("unrelated-" + i, Map.of("taskId", "unrelated-" + i, "status", "completed"));
+        forbidHistory.set(true);
+        doThrow(new IllegalStateException("Source offline.")).when(c.provider()).getChapters(anyString());
+        retry("retry-2", 2, 1, 2); awaitFailure();
+        assertTrue(boundedReads.get() > 0);
+        verify(c.provider(), times(1)).getChapters(anyString());
+    }
+
     /** An uncommitted retry shadow cannot become a local accepted receipt or enqueue executable work. */
     @Test
     void rejectedDurableWriteDoesNotPublishOrConsumeRetry() throws Exception {
