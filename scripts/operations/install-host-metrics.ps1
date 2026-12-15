@@ -19,14 +19,14 @@ $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $directoryInfo = [IO.DirectoryInfo]::new($folder)
 $directoryAcl = [IO.FileSystemAclExtensions]::GetAccessControl($directoryInfo,[Security.AccessControl.AccessControlSections]::Access)
 $directoryAcl.SetAccessRuleProtection($true,$false)
-foreach ($rule in @($directoryAcl.Access)) { $directoryAcl.RemoveAccessRuleSpecific($rule) }
+foreach ($rule in $directoryAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) { $directoryAcl.RemoveAccessRuleSpecific($rule) }
 foreach ($sid in @($identity.User,[Security.Principal.SecurityIdentifier]::new('S-1-5-18'))) { $directoryAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')) }
 [IO.FileSystemAclExtensions]::SetAccessControl($directoryInfo,$directoryAcl)
 foreach ($privateFile in @($configurationFile,$destination)) {
   $fileInfo = [IO.FileInfo]::new($privateFile)
   $acl = [IO.FileSystemAclExtensions]::GetAccessControl($fileInfo,[Security.AccessControl.AccessControlSections]::Access)
   $acl.SetAccessRuleProtection($true,$false)
-  foreach ($rule in @($acl.Access)) { $acl.RemoveAccessRuleSpecific($rule) }
+  foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) { $acl.RemoveAccessRuleSpecific($rule) }
   foreach ($sid in @($identity.User,[Security.Principal.SecurityIdentifier]::new('S-1-5-18'))) { $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow')) }
   [IO.FileSystemAclExtensions]::SetAccessControl($fileInfo,$acl)
 }
