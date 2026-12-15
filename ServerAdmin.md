@@ -1419,3 +1419,7 @@ reader deadlines. Telemetry missing for 90 seconds withholds extra capacity. Sam
 or count as download progress. Preserve a measured reader baseline before a capacity trial. Start at validated 2+2,
 trial 3+3 for at least thirty minutes, and only consider 3+4 after an isolated equivalent-input benchmark improves
 published-page throughput by at least 10% with healthy live backlog. Do not promote from underloaded measurements.
+
+Publication rates disclose the shorter observation window after first enabling monitoring. Rates stay unestimated
+until at least one minute and two committed chapters are observed; the display settles to a rolling thirty-minute
+window. Retrying a completed upload never adds another publication.

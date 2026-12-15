@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createConversionJobs, createMemoryConversionRepository} from "../lib/conversionJobs.mjs";
 import {conversionPressure, hasConversionTelemetryCoverage} from "../lib/conversionTelemetry.mjs";
+import {summarizePublications} from "../lib/conversionPublicationMetrics.mjs";
 
 const capabilities = n => ({format: "webp", profileVersion: 1, selfTestPassed: true, chapterConcurrency: n});
 const claim = (workerId, claimId, n = 4) => ({workerId, instanceId: workerId + "-instance", claimId, leaseToken: "T".repeat(40) + claimId, capabilities: capabilities(n)});
@@ -174,4 +175,15 @@ test("every pressure threshold uses real window coverage and repeated reader dea
   assert.deepEqual(conversionPressure(policy, sparse, time), {});
   assert.equal(hasConversionTelemetryCoverage(policy, sparse, time, 300000), false);
   assert.equal(hasConversionTelemetryCoverage(policy, healthy(), time, 300000), true);
+});
+
+test("control replay ignores map key order and initial throughput discloses its shorter observation window", async () => {
+  const f = fixture(), body = {capacity: 4, workerLimits: {ai: 2, pc: 2}, requestId: "reordered", expectedRevision: 0};
+  const receipt = await f.store.applyConversionPlan(body);
+  assert.deepEqual(await f.store.applyConversionPlan({...body, workerLimits: {pc: 2, ai: 2}}), receipt);
+  const rows = [0, 1].map(() => ({workerId: "ai", pages: 2, segments: 2, queueWaitMs: 10, publicationWaitMs: 20, timingsMs: {}}));
+  assert.equal(summarizePublications(rows, 30000, "1970-01-01T00:00:00Z").pagesPerMinute, null);
+  const warming = summarizePublications(rows, 60000, "1970-01-01T00:00:00Z");
+  assert.equal(warming.coverageComplete, false); assert.equal(warming.windowMinutes, 1); assert.equal(warming.pagesPerMinute, 4);
+  assert.equal(summarizePublications(rows, 1800000, "1970-01-01T00:00:00Z").coverageComplete, true);
 });

@@ -28,6 +28,7 @@ export const createMysqlConversionRepository = pool => {
         job_id VARCHAR(96) NOT NULL, epoch_value BIGINT UNSIGNED NOT NULL, completed_at DATETIME(3) NOT NULL,
         record_json JSON NOT NULL, PRIMARY KEY (job_id, epoch_value), INDEX idx_conversion_publication_time (completed_at)
       ) ENGINE=InnoDB`);
+      await pool.query("INSERT IGNORE INTO raven_conversion_controls (control_id,record_json) VALUES ('publication-observation',JSON_OBJECT('startedAt', DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%dT%H:%i:%s.%fZ')))");
       await pool.query(`CREATE TABLE IF NOT EXISTS raven_conversion_jobs (
         job_id VARCHAR(96) PRIMARY KEY, title_id VARCHAR(160) NOT NULL, chapter_id VARCHAR(160) NOT NULL,
         status_name VARCHAR(24) NOT NULL, record_json JSON NOT NULL,
@@ -55,7 +56,8 @@ export const createMysqlConversionRepository = pool => {
       const [workers] = await pool.query("SELECT record_json FROM raven_conversion_workers ORDER BY worker_id");
       const time = Number(clock[0].now_ms);
       const [publications] = await pool.query("SELECT record_json FROM raven_conversion_publications WHERE completed_at >= ? ORDER BY completed_at", [date(time - PUBLICATION_WINDOW_MS)]);
-      return {now: time, throughput: summarizePublications(publications.map(r => parse(r.record_json)), time), jobs: jobs.map(j => ({status: j.status_name, expiresAt: j.expires_at, workerId: j.worker_id, assignedWorkerId: j.assigned_worker_id, progress: parse(j.progress_json) || {}})), workers: workers.map(w => parse(w.record_json))};
+      const [observed] = await pool.query("SELECT record_json FROM raven_conversion_controls WHERE control_id='publication-observation'");
+      return {now: time, throughput: summarizePublications(publications.map(r => parse(r.record_json)), time, observed[0] ? parse(observed[0].record_json).startedAt : null), jobs: jobs.map(j => ({status: j.status_name, expiresAt: j.expires_at, workerId: j.worker_id, assignedWorkerId: j.assigned_worker_id, progress: parse(j.progress_json) || {}})), workers: workers.map(w => parse(w.record_json))};
     },
     async transaction(action) {
       const connection = await pool.getConnection();

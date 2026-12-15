@@ -135,6 +135,22 @@ test("host sampler reports deltas and numeric worker memory without process or a
   assert.deepEqual(result, {cpuPercent: 40, ioWaitPercent: 20, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .245});
 });
 
+test("default telemetry responsibility excludes a separate bot/model host without conversion workers", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"}, placement = JSON.parse(env.SCRIPTARR_WARDEN_TOPOLOGY);
+  placement.hosts[1].services = ["scriptarr-raven-worker"];
+  placement.hosts.push({id: "bots", address: "192.168.50.9", agentUrl: "https://192.168.50.9:4401", services: ["scriptarr-oracle", "scriptarr-portal"]});
+  env.SCRIPTARR_WARDEN_TOPOLOGY = JSON.stringify(placement);
+  let saved;
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith("/pool")) return Response.json({control: {revision: 0, configured: false}});
+    saved = JSON.parse(options.body); return Response.json({revision: 1});
+  };
+  await createConversionAdmissionRuntime({env, fetchImpl}).syncPlan();
+  assert.deepEqual(saved.hostRoles, {core: "storage", ai: "worker", "local-pc": "worker"});
+  const background = createConversionAdmissionRuntime({env: {...env, SCRIPTARR_WARDEN_HOST_ID: "bots"}, fetchImpl: async () => assert.fail("A non-conversion host must not submit worker telemetry"), sampleHost: async () => assert.fail("No worker counters exist here")});
+  const stop = background.start(); await new Promise(resolve => setTimeout(resolve, 10)); stop();
+});
+
 test("worker-only steward needs no database, Discord, coordinator, or provider credentials", () => {
   const all = multiWorkerEnvironment("local-pc");
   const env = Object.fromEntries(Object.entries(all).filter(([key]) => ["SCRIPTARR_WARDEN_TOPOLOGY", "SCRIPTARR_WARDEN_HOST_ID", "SCRIPTARR_DATA_ROOT", "SCRIPTARR_WARDEN_SERVICE_TOKEN", "SCRIPTARR_RAVEN_WORKERS"].includes(key)));

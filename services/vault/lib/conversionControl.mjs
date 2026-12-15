@@ -6,7 +6,7 @@ import {conversionPressure, hasConversionTelemetryCoverage} from "./conversionTe
 const clone = value => structuredClone(value);
 const error = (status, code, message) => Object.assign(new Error(message), {status, code});
 const conflict = message => { throw error(409, "CONVERSION_CONTROL_CONFLICT", message); };
-const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const digest = value => createHash("sha256").update(JSON.stringify(value, (_key, entry) => entry && typeof entry === "object" && !Array.isArray(entry) ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b))) : entry)).digest("hex");
 const sum = map => Object.values(map || {}).reduce((a, b) => a + b, 0);
 const validated = (normalize, value) => { try { return normalize(value); } catch { throw error(400, "CONVERSION_CONTROL_INVALID", "Invalid configured conversion capacity."); } };
 const id = value => { if (typeof value !== "string" || !/^[A-Za-z0-9_.:-]{1,160}$/.test(value)) throw error(400, "CONVERSION_CONTROL_INVALID", "A bounded control identity is required."); return value; };

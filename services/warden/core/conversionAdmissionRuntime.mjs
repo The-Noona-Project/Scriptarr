@@ -25,6 +25,7 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
   const enabled = env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY === "true", topology = enabled ? resolveClusterTopology({env}) : null;
   const base = enabled ? String(env.SCRIPTARR_CONVERSION_BROKER_BASE_URL || env.SCRIPTARR_SAGE_BASE_URL || resolveClusterServiceUrl(topology, "scriptarr-sage", 3004)).replace(/\/$/, "") : "";
   const token = env.SCRIPTARR_WARDEN_SERVICE_TOKEN;
+  const hostRolesFor = workers => JSON.parse(env.SCRIPTARR_HOST_METRICS_ROLES || JSON.stringify(Object.fromEntries([[topology.primaryHostId, "storage"], ...workers.map(worker => [worker.env.SCRIPTARR_RAVEN_WORKER_ID, "worker"])])));
   const request = async (path, body) => {
     let last;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -50,7 +51,7 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
     const plan = planFactory({env}), workers = plan.allServices.filter(s => isRavenWorkerService(s.name));
     if (!workers.length) return;
     const workerLimits = Object.fromEntries(workers.map(w => [w.env.SCRIPTARR_RAVEN_WORKER_ID, Number(w.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY)]));
-    const hostRoles = JSON.parse(env.SCRIPTARR_HOST_METRICS_ROLES || JSON.stringify(Object.fromEntries(topology.hosts.map(h => [h.id, h.id === topology.primaryHostId ? "storage" : "worker"]))));
+    const hostRoles = hostRolesFor(workers);
     const capacity = resolveWebpPoolCapacity(env, workers), pool = await request("/pool"), control = pool.control;
     if (control?.configured && control.configuredCapacity === capacity && JSON.stringify(ordered(control.configuredWorkerLimits)) === JSON.stringify(ordered(workerLimits)) && JSON.stringify(ordered(control.hostRoles)) === JSON.stringify(ordered(hostRoles))) return;
     const hash = createHash("sha256").update(JSON.stringify([capacity, ordered(workerLimits), ordered(hostRoles)])).digest("hex").slice(0, 32);
@@ -93,13 +94,13 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
   const start = () => {
     if (!enabled) return () => {};
     let busy = false, sequence = 0;
-    const bootId = randomUUID(), hostRoles = JSON.parse(env.SCRIPTARR_HOST_METRICS_ROLES || "{}"), role = hostRoles[topology.hostId] || (topology.isPrimary ? "storage" : "worker");
-    const sample = sampleHost || createHostMetricsSampler({workerNames: planFactory({env}).services.filter(s => isRavenWorkerService(s.name)).map(s => s.containerName)});
+    const plan = planFactory({env}), bootId = randomUUID(), role = hostRolesFor(plan.allServices.filter(s => isRavenWorkerService(s.name)))[topology.hostId];
+    const sample = sampleHost || createHostMetricsSampler({workerNames: plan.services.filter(s => isRavenWorkerService(s.name)).map(s => s.containerName)});
     const tick = async () => {
       if (busy) return; busy = true;
       try {
         await syncPlan();
-        if (role !== "desktop") {
+        if (role && role !== "desktop") {
           const metrics = await sample();
           if (topology.isPrimary) { const reader = await request("/reader-metrics"); for (const key of ["readerP95Ms", "readerTimeouts"]) if (Number.isFinite(reader[key])) metrics[key] = reader[key]; }
           await request("/telemetry", {hostId: topology.hostId, bootId, sequence: ++sequence, sampledAt: new Date(now()).toISOString(), metrics});

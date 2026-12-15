@@ -463,13 +463,14 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
 /** In-memory transactional repository used by development and deterministic tests. */
 export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map(), controls = new Map(), publications = new Map()} = {}) => {
   let tail = Promise.resolve();
+  if (!controls.has("publication-observation")) controls.set("publication-observation", {startedAt: new Date(now()).toISOString()});
   return {
     records, claims, fences, workers, titleWorkers, controls, publications,
     async init() {},
     async get(id) { return copy(records.get(id) || null); },
     async getControl(id) { return copy(controls.get(id) || null); },
     async list(filters = {}) { return Array.from(records.values()).filter(j => (!filters.titleId || j.spec.input.titleId === filters.titleId) && (!filters.status || j.status === filters.status)).map(copy); },
-    async pool() { return {now: now(), throughput: summarizePublications(Array.from(publications.values()).filter(r => Date.parse(r.completedAt) >= now() - PUBLICATION_WINDOW_MS), now()), jobs: Array.from(records.values()).filter(j => ACTIVE.has(j.status) || j.status === "queued").map(j => ({status: j.status, expiresAt: j.lease.expiresAt, workerId: j.lease.workerId, assignedWorkerId: titleWorkers.get(j.spec.input.titleId)?.workerId, progress: copy(j.progress)})), workers: Array.from(workers.values()).map(copy)}; },
+    async pool() { return {now: now(), throughput: summarizePublications(Array.from(publications.values()).filter(r => Date.parse(r.completedAt) >= now() - PUBLICATION_WINDOW_MS), now(), controls.get("publication-observation").startedAt), jobs: Array.from(records.values()).filter(j => ACTIVE.has(j.status) || j.status === "queued").map(j => ({status: j.status, expiresAt: j.lease.expiresAt, workerId: j.lease.workerId, assignedWorkerId: titleWorkers.get(j.spec.input.titleId)?.workerId, progress: copy(j.progress)})), workers: Array.from(workers.values()).map(copy)}; },
     async transaction(action) {
       const work = tail.catch(() => {}).then(async () => {
         const working = new Map(Array.from(records, ([id, value]) => [id, copy(value)]));
