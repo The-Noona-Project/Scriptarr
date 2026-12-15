@@ -13,6 +13,7 @@ const parsePositiveInteger = (value, fallback) => {
 export const resolveVaultConfig = (env = process.env) => ({
   conversionCapacity: conversionCapacity(env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY || 1),
   conversionWorkerLimits: conversionWorkerLimits(env.SCRIPTARR_RAVEN_WEBP_WORKER_LIMITS),
+  managedConversionCapacity: env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY === "true",
   port: Number.parseInt(env.SCRIPTARR_VAULT_PORT || "3005", 10),
   driver: env.SCRIPTARR_VAULT_DRIVER || "mysql",
   mysql: {

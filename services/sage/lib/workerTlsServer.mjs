@@ -17,14 +17,17 @@ export const createWorkerTlsServer = ({app, config}) => {
   const worker = express();
   const authenticate = createServiceAuth(config);
   const authorizeWorker = authenticate(["scriptarr-raven-worker"]), authorizeSteward = authenticate(["scriptarr-warden"]);
+  const authorizeTelemetry = authenticate(["scriptarr-host-metrics", "scriptarr-warden"]);
   worker.get("/health", (_req, res) => res.json({ok: true, service: "sage-worker-broker"}));
   worker.use((req, res, next) => {
-    const conversion = /^\/api\/internal\/raven-ingest\/(?:claims|workers\/(?:heartbeat|status)|jobs\/[A-Za-z0-9_.:-]{1,160}\/(?:heartbeat|fail|input|artifact))$/.test(req.path);
+    const conversion = /^\/api\/internal\/raven-ingest\/(?:claims|workers\/(?:heartbeat|status)|jobs\/[A-Za-z0-9_.:-]{1,160}\/(?:heartbeat|fail|input|artifact|timings))$/.test(req.path);
     const stewardJobs = /^\/api\/internal\/jobs(?:\/[A-Za-z0-9_.:-]{1,160}(?:\/tasks(?:\/[A-Za-z0-9_.:-]{1,160})?)?)?$/.test(req.path);
-    if (!conversion && !stewardJobs) {
+    const telemetry = req.method === "POST" && req.path === "/api/internal/raven-ingest/telemetry";
+    const stewardControls = req.path === "/api/internal/raven-ingest/pool" && req.method === "GET" || /^\/api\/internal\/raven-ingest\/control\/(?:action|evaluate)$/.test(req.path) && req.method === "POST";
+    if (!conversion && !stewardJobs && !telemetry && !stewardControls) {
       res.status(404).json({error: "Worker broker route not found."}); return;
     }
-    (stewardJobs ? authorizeSteward : authorizeWorker)(req, res, next);
+    (telemetry ? authorizeTelemetry : stewardJobs || stewardControls ? authorizeSteward : authorizeWorker)(req, res, next);
   });
   worker.use(app);
   const server = createServer({key: readFileSync(config.workerTlsKeyFile), cert: readFileSync(config.workerTlsCertFile), minVersion: "TLSv1.2"}, worker);

@@ -27,6 +27,7 @@ import {resolveClusterTopology} from "../config/clusterTopology.mjs";
 import {resolveMysqlConfig} from "../config/mysqlConfig.mjs";
 import {containerDnsMatchesInspect} from "../config/containerDns.mjs";
 import {isRavenWorkerService} from "../config/workerIdentity.mjs";
+import {createConversionAdmissionRuntime} from "./conversionAdmissionRuntime.mjs";
 
 const normalizeString = (value) => String(value ?? "").trim();
 
@@ -472,6 +473,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
     inspectDockerContainer, listContainersByLabel, removeDockerContainer, runDetachedContainer,
     startDockerContainer, waitForContainerHealthy, waitForMySqlReady
   } = dockerOps;
+  const conversionAdmission = createConversionAdmissionRuntime({env, logger});
   const stackMode = resolveStackMode({env});
   const stackId = normalizeString(env.SCRIPTARR_STACK_ID) || DEFAULT_STACK_ID;
   const topology = resolveClusterTopology({env});
@@ -675,6 +677,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
   const reconcileDescriptor = async (descriptor) => {
     const inspect = await inspectDockerContainer(descriptor.containerName);
     if (!inspect) {
+      const maintenance = await conversionAdmission.recover(descriptor);
       logger.info("Creating missing managed container.", {
         service: descriptor.name,
         container: descriptor.containerName,
@@ -696,6 +699,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
         logger
       });
       await waitForContainerHealthy(descriptor.containerName);
+      await conversionAdmission.finish(descriptor, maintenance);
       logger.info("Managed container created.", {
         service: descriptor.name,
         container: descriptor.containerName
@@ -721,6 +725,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
 
     const driftReasons = compareDescriptor(inspect, descriptor);
     if (driftReasons.length > 0) {
+      const maintenance = await conversionAdmission.begin(descriptor);
       logger.warn("Recreating managed container because configuration drift was detected.", {
         service: descriptor.name,
         container: descriptor.containerName,
@@ -743,6 +748,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
         logger
       });
       await waitForContainerHealthy(descriptor.containerName);
+      await conversionAdmission.finish(descriptor, maintenance);
       logger.info("Managed container recreated.", {
         service: descriptor.name,
         container: descriptor.containerName
@@ -769,10 +775,8 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
       });
     }
 
-    return buildServiceStatus({
-      descriptor,
-      inspect: await inspectDockerContainer(descriptor.containerName)
-    });
+    await conversionAdmission.finish(descriptor, await conversionAdmission.recover(descriptor));
+    return buildServiceStatus({descriptor, inspect: await inspectDockerContainer(descriptor.containerName)});
   };
 
   const removeStaleManagedContainers = async (plannedNames) => {
@@ -807,6 +811,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
       container: descriptor.containerName,
       image: descriptor.image
     });
+    const maintenance = inspect ? await conversionAdmission.begin(descriptor) : await conversionAdmission.recover(descriptor);
     await removeDockerContainer(descriptor.containerName, {ignoreMissing: true});
     await runDetachedContainer({
       name: descriptor.containerName,
@@ -824,6 +829,7 @@ export const createManagedStackRuntime = ({env = process.env, logger, resolvePla
       logger
     });
     await waitForContainerHealthy(descriptor.containerName);
+    await conversionAdmission.finish(descriptor, maintenance);
     return buildServiceStatus({
       descriptor,
       inspect: await inspectDockerContainer(descriptor.containerName)

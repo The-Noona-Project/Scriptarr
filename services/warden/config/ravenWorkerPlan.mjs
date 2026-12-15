@@ -22,7 +22,7 @@ export const resolveRavenWorkerPlans = options => {
   for (const name of Object.keys(extra)) if (!ravenWorkerServices(topology).includes(name) || name === "scriptarr-raven-worker") throw new Error("Additional worker configuration requires an assigned named worker.");
   const workers = ravenWorkerServices(topology).filter(name => !localOnly || topology.owners[name] === topology.hostId)
     .map(serviceName => resolveRavenWorkerPlan({...options, serviceName, containerName: containerNameFor(serviceName)}));
-  if (!localOnly && workers.reduce((sum, worker) => sum + Number(worker.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY), 0) > 4) throw new Error("The configured conversion pool cannot exceed four lanes.");
+  if (!localOnly && workers.reduce((sum, worker) => sum + Number(worker.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY), 0) > 8) throw new Error("The configured conversion pool cannot exceed eight lanes.");
   const tokens = workers.map(worker => worker.env.SCRIPTARR_SERVICE_TOKEN);
   if (new Set(tokens).size !== tokens.length) throw new Error("Every conversion worker requires a distinct token.");
   return workers;
@@ -32,18 +32,18 @@ export const resolveRavenWorkerPlans = options => {
 export const resolveWebpPoolCapacity = (env, workers) => {
   const total = workers.reduce((sum, worker) => sum + Number(worker.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY), 0) || resolveWebpChapterConcurrency(env);
   const raw = String(env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY || total);
-  if (!/^[1-4]$/.test(raw) || Number(raw) > total) throw new Error("WebP pool capacity must be 1 through 4 and cannot exceed assigned lanes.");
+  if (!/^[1-8]$/.test(raw) || Number(raw) > total) throw new Error("WebP pool capacity must be 1 through 8 and cannot exceed assigned lanes.");
   return Number(raw);
 };
 
 /**
  * Resolve the single deployment-owned bound shared by the worker and durable pool.
  * @param {NodeJS.ProcessEnv} env Deployment environment.
- * @returns {number} One or two independent chapter lanes.
+ * @returns {number} One through four independent chapter lanes.
  */
 export const resolveWebpChapterConcurrency = env => {
   const value = env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY || "1";
-  if (!["1", "2"].includes(value)) throw new Error("WebP chapter concurrency must be 1 or 2.");
+  if (!["1", "2", "3", "4"].includes(value)) throw new Error("WebP chapter concurrency must be 1 through 4.");
   return Number(value);
 };
 
@@ -64,7 +64,7 @@ export const resolveRavenWorkerPlan = ({env, topology, serviceTokens, storageLay
   const additional = serviceName === "scriptarr-raven-worker" ? null : resolveAdditionalWorkers(env)[serviceName];
   if (serviceName !== "scriptarr-raven-worker" && (!additional || typeof additional !== "object" || Array.isArray(additional))) throw new Error("Named workers require explicit configuration.");
   const concurrency = additional ? Number(additional.chapterConcurrency ?? 1) : resolveWebpChapterConcurrency(env);
-  if (![1, 2].includes(concurrency)) throw new Error("WebP chapter concurrency must be 1 or 2.");
+  if (![1, 2, 3, 4].includes(concurrency)) throw new Error("WebP chapter concurrency must be 1 through 4.");
   const workerHostId = topology.owners[serviceName];
   if (!topology.enabled || !workerHostId) return null;
   if (workerHostId === topology.primaryHostId) throw new Error("Raven ingest worker must be assigned to a remote host.");
@@ -109,7 +109,7 @@ export const resolveRavenWorkerPlan = ({env, topology, serviceTokens, storageLay
     },
     mounts: [scratchVolume ? {hostPath: scratchVolume, containerPath: "/work", type: "volume"} : folders.scratch, folders.logs, {hostPath: caFile, containerPath: "/app/worker-tls/ca.crt", readOnly: true}],
     networkAliases: [serviceName], publishedPorts: [], containerPort: 8080,
-    extraArgs: ["--cpus", String(concurrency * 2), "--memory", concurrency === 2 ? "6g" : "4g", "--memory-swap", concurrency === 2 ? "6g" : "4g", "--runtime", "runc", "--cap-drop", "ALL"],
+    extraArgs: ["--cpus", String(concurrency * 2), "--memory", `${2 + concurrency * 2}g`, "--memory-swap", `${2 + concurrency * 2}g`, "--runtime", "runc", "--cap-drop", "ALL"],
     healthCheck: {command: "curl -fsS http://127.0.0.1:8080/health | grep -Eq '\"ready\"[[:space:]]*:[[:space:]]*true'", interval: "15s", timeout: "5s", startPeriod: "25s", retries: 5}
   };
 };

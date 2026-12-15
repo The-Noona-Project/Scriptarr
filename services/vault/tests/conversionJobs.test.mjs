@@ -55,8 +55,8 @@ test("restart and capacity rollback retain both live leases, and expired epochs 
 test("deployment capacity validation is strict and reaches the cached store without changing job identity", async () => {
   assert.equal(resolveVaultConfig({}).conversionCapacity, 1);
   assert.equal(resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: "2"}).conversionCapacity, 2);
-  for (const capacity of [0, 5, "2", NaN]) assert.throws(() => createConversionJobs({repository: {}, capacity}), /capacity/);
-  for (const value of ["0", "5", "2.0", "bad"]) assert.throws(() => resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: value}), /capacity/);
+  for (const capacity of [0, 9, "2", NaN]) assert.throws(() => createConversionJobs({repository: {}, capacity}), /capacity/);
+  for (const value of ["0", "9", "2.0", "bad"]) assert.throws(() => resolveVaultConfig({SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: value}), /capacity/);
   const single = createStore({driver: "memory"}), parallel = createStore({driver: "memory", conversionCapacity: 2});
   await single.init(); await parallel.init();
   try {
@@ -133,7 +133,7 @@ test("already converted chapters seed affinity and explicit handoff is fenced an
 });
 
 test("worker limits and progress telemetry reject invalid input without changing output identity", async () => {
-  for (const limits of [[], {}, {ai: 0}, {ai: 3}, {ai: "2"}, {a: 2, b: 2, c: 1}]) assert.throws(() => createConversionJobs({repository: {}, capacity: 1, workerLimits: limits}), /worker limits/);
+  for (const limits of [[], {}, {ai: 0}, {ai: 5}, {ai: "2"}, {a: 4, b: 4, c: 1}]) assert.throws(() => createConversionJobs({repository: {}, capacity: 1, workerLimits: limits}), /worker limits/);
   assert.throws(() => createConversionJobs({repository: {}, capacity: 3, workerLimits: {ai: 2}}), /assigned/);
   const {store} = fixture(), job = await store.createConversionJob(spec()), leased = await store.claimConversionJob(claim());
   const before = await store.getConversionJob(job.jobId);

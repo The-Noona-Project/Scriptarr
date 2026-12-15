@@ -16,6 +16,10 @@ export const registerConversionRoutes = (app, {store, requireJson}) => {
     }
   });
   route("get", "/pool", () => store.getConversionPool());
+  route("post", "/control/plan", req => store.applyConversionPlan(req.body));
+  route("post", "/control/action", req => store.controlConversionWorker(req.body));
+  route("post", "/control/evaluate", () => store.evaluateConversionSafety());
+  route("post", "/telemetry", req => store.recordConversionTelemetry(req.body));
   route("post", "/workers/heartbeat", req => store.heartbeatConversionWorker(req.body));
   route("post", "/jobs", req => store.createConversionJob(req.body));
   route("get", "/jobs", req => store.listConversionJobs(req.query));
@@ -29,6 +33,7 @@ export const registerConversionRoutes = (app, {store, requireJson}) => {
   route("post", "/titles/:titleId/worker", req => store.reassignConversionTitleWorker(req.params.titleId, req.body));
   route("post", "/jobs/:jobId/lease", req => store.authorizeConversionLease(req.params.jobId, req.body, {artifactReplay: req.body.artifactReplay === true}));
   route("post", "/jobs/:jobId/heartbeat", req => store.renewConversionJob(req.params.jobId, req.body, {coordinator: req.body.coordinator === true}));
+  route("post", "/jobs/:jobId/timings", req => store.recordConversionTimings(req.params.jobId, req.body));
   for (const [suffix, method] of [["submit", "submitConversionJob"], ["publish", "publishConversionJob"], ["complete", "completeConversionJob"], ["cancel", "cancelConversionJob"], ["retry", "retryConversionJob"], ["fail", "failConversionJob"]]) {
     route("post", `/jobs/:jobId/${suffix}`, req => store[method](req.params.jobId, req.body));
   }

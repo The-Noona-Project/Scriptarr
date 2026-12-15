@@ -5,11 +5,12 @@ import express from "express";
 import {registerBulkContinuationRoutes} from "../lib/registerBulkContinuationRoutes.mjs";
 import {normalizeRavenDownloadRuntimeSettings,validateActiveTitleDownloads,validateActiveTitleDownloadsPerType} from "../lib/ravenDownloadRuntimeSettings.mjs";
 
-test("runtime retains legacy defaults and validates eight global/two per-type limits",()=>{
+test("runtime retains legacy defaults and validates eight global/three per-type limits",()=>{
   assert.equal(normalizeRavenDownloadRuntimeSettings({activeTitleDownloads:4}).activeTitleDownloadsPerType,1);
   assert.equal(validateActiveTitleDownloads(8).ok,true);assert.equal(validateActiveTitleDownloads(9).ok,false);
   assert.equal(validateActiveTitleDownloadsPerType(2).ok,true);
-  for(const bad of [0,3,1.5,"02",true])assert.equal(validateActiveTitleDownloadsPerType(bad).ok,false);
+  assert.equal(validateActiveTitleDownloadsPerType(3).ok,true);
+  for(const bad of [0,4,1.5,"02",true])assert.equal(validateActiveTitleDownloadsPerType(bad).ok,false);
 });
 
 test("owner continuation ignores forged actor fields and requires a captured approval",async()=>{

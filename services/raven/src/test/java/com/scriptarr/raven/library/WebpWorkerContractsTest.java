@@ -18,7 +18,9 @@ class WebpWorkerContractsTest {
     @Test void workerLaneCountIsBoundedWithoutChangingPagePolicy() {
         assertEquals(1, IngestWorkerRuntime.chapterConcurrency(Map.of()));
         assertEquals(2, IngestWorkerRuntime.chapterConcurrency(Map.of("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", "2")));
-        for (String value : List.of("", "0", "3", "2.0", "bad")) assertThrows(IllegalArgumentException.class,
+        assertEquals(3, IngestWorkerRuntime.chapterConcurrency(Map.of("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", "3")));
+        assertEquals(4, IngestWorkerRuntime.chapterConcurrency(Map.of("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", "4")));
+        for (String value : List.of("", "0", "5", "2.0", "bad")) assertThrows(IllegalArgumentException.class,
             () -> IngestWorkerRuntime.chapterConcurrency(Map.of("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", value)));
         assertEquals(1, RemoteChapterProcessor.PROFILE.get("pageConcurrency"));
         assertEquals(85, RemoteChapterProcessor.PROFILE.get("quality"));

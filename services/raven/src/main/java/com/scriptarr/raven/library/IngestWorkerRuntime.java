@@ -47,7 +47,7 @@ public final class IngestWorkerRuntime {
         var liveness = Executors.newSingleThreadScheduledExecutor();
         liveness.scheduleWithFixedDelay(() -> {
             try { broker.json("POST", "/workers/heartbeat", Map.of("workerId", workerId, "instanceId", instanceId,
-                "capabilities", Map.of("format", "webp", "profileVersion", 1, "selfTestPassed", selfTest.get())), null); brokerSeen.set(System.currentTimeMillis()); }
+                "capabilities", Map.of("format", "webp", "profileVersion", 1, "selfTestPassed", selfTest.get(), "chapterConcurrency", concurrency)), null); brokerSeen.set(System.currentTimeMillis()); }
             catch (Exception unavailable) { brokerSeen.set(0); }
         }, 0, 20, TimeUnit.SECONDS);
         Runtime.getRuntime().addShutdownHook(new Thread(liveness::shutdownNow));
@@ -58,7 +58,7 @@ public final class IngestWorkerRuntime {
             }
             var tasks = new java.util.ArrayList<java.util.concurrent.Future<?>>();
             for (int index = 0; index < concurrency; index++) tasks.add(lanes.submit(() -> {
-                try { poll(broker, workerId, instanceId, root, active, stopping, brokerSeen); }
+                try { poll(broker, workerId, instanceId, concurrency, root, active, stopping, brokerSeen); }
                 catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
             }));
             lanes.shutdown();
@@ -72,7 +72,7 @@ public final class IngestWorkerRuntime {
     /** @param env worker-only runtime settings @return bounded independent lane count */
     static int chapterConcurrency(Map<String, String> env) {
         String value = env.getOrDefault("SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY", "1");
-        if (!java.util.Set.of("1", "2").contains(value)) throw new IllegalArgumentException("WebP chapter concurrency must be 1 or 2.");
+        if (!java.util.Set.of("1", "2", "3", "4").contains(value)) throw new IllegalArgumentException("WebP chapter concurrency must be 1 through 4.");
         return Integer.parseInt(value);
     }
 
@@ -81,19 +81,20 @@ public final class IngestWorkerRuntime {
      * @param broker thread-safe Sage transport
      * @param workerId shared worker identity
      * @param instanceId current process instance
+     * @param concurrency actual independent process lane count
      * @param root scratch-only storage
      * @param active actual active claim count
      * @param stopping process shutdown fence
      * @param brokerSeen last successful broker contact
      * @throws InterruptedException when the lane is stopped
      */
-    private static void poll(IngestBrokerClient broker, String workerId, String instanceId, Path root, AtomicInteger active,
+    private static void poll(IngestBrokerClient broker, String workerId, String instanceId, int concurrency, Path root, AtomicInteger active,
                              AtomicBoolean stopping, AtomicLong brokerSeen) throws InterruptedException {
         String claimId = UUID.randomUUID().toString(), leaseToken = UUID.randomUUID().toString() + UUID.randomUUID();
         while (!Thread.currentThread().isInterrupted() && !stopping.get()) {
             JsonNode claim;
             try { claim = broker.json("POST", "/claims", Map.of("workerId", workerId, "instanceId", instanceId, "claimId", claimId, "leaseToken", leaseToken,
-                "capabilities", Map.of("format", "webp", "profileVersion", 1, "selfTestPassed", true)), null); brokerSeen.set(System.currentTimeMillis()); }
+                "capabilities", Map.of("format", "webp", "profileVersion", 1, "selfTestPassed", true, "chapterConcurrency", concurrency)), null); brokerSeen.set(System.currentTimeMillis()); }
             catch (IOException unavailable) {
                 if (unavailable instanceof IngestBrokerClient.Rejected rejected && java.util.Set.of(409, 410).contains(rejected.status())) {
                     claimId = UUID.randomUUID().toString(); leaseToken = UUID.randomUUID().toString() + UUID.randomUUID();
@@ -148,9 +149,11 @@ public final class IngestWorkerRuntime {
             phase = "artifact_upload";
             stage.set(phase); reportProgress.run();
             try (var timing = metrics.measure("artifactUpload")) { retryTransfer(() -> broker.upload("/jobs/" + id + "/artifact" + query, output, token), expires); }
+            try { broker.jsonUntil("POST", "/jobs/" + id + "/timings", Map.of("workerId", workerId, "epoch", epoch, "timingsMs", metrics.snapshot()), token, System.currentTimeMillis() + 3000); }
+            catch (IOException ignored) { /* Optional timing delivery cannot fail an accepted chapter. */ }
         } catch (IOException | RuntimeException failure) {
             try { broker.json("POST", "/jobs/" + id + "/fail", Map.of("workerId", workerId, "epoch", epoch,
-                "error", Map.of("code", phase + "_failed", "message", "Worker " + phase + " failed (" + failure.getClass().getSimpleName()
+                "error", Map.of("code", phase + "_failed", "message", "Worker " + phase + " failed (" + failureClasses(failure)
                     + (failure instanceof IngestBrokerClient.Rejected rejected ? ", HTTP " + rejected.status() : "") + "); canonical input is unchanged.")), token); }
             catch (IOException ignored) { /* A lost lease cannot publish or mutate another execution. */ }
         } finally {
@@ -158,6 +161,16 @@ public final class IngestWorkerRuntime {
             heartbeat.shutdownNow();
             try { delete(scratch); } catch (IOException ignored) { /* Only disposable worker scratch may remain. */ }
         }
+    }
+
+    /** @param failure transport or processing failure @return bounded class names without messages, URLs or secrets */
+    private static String failureClasses(Throwable failure) {
+        StringBuilder result = new StringBuilder();
+        for (int index = 0; failure != null && index < 4; index++, failure = failure.getCause()) {
+            if (index > 0) result.append("/");
+            result.append(failure.getClass().getSimpleName());
+        }
+        return result.toString();
     }
 
     private static void retryTransfer(Transfer operation, AtomicLong expires) throws IOException, InterruptedException {

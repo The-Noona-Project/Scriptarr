@@ -11,6 +11,7 @@ import {formatDate, normalizeString} from "../lib/format.js";
 import {useAdminToast} from "./AdminToasts.jsx";
 import {AdminActionBanner, AdminDenseTable, AdminStatusBadge} from "./AdminUi.jsx";
 import {IngestRunsPanel} from "./IngestRunsPanel.jsx";
+import {ConversionWorkersPanel} from "./ConversionWorkersPanel.jsx";
 
 const normalizeArray = (value) => Array.isArray(value) ? value : [];
 const ACTIVE_INGEST_POLL_INTERVAL_MS = 5_000;
@@ -52,8 +53,6 @@ export const IngestPage = ({user}) => {
   const summary = data?.summary || {};
   const hardware = summary.hardware || {};
   const conversionPool = summary.conversionPool || null;
-  const workers = normalizeArray(conversionPool?.workers);
-  const readyWorkers = workers.filter((worker) => worker.ready === true).length;
   const titles = normalizeArray(data?.titles);
   const activeRuns = normalizeArray(data?.runs?.active);
   const hasActiveRuns = activeRuns.length > 0;
@@ -191,22 +190,7 @@ export const IngestPage = ({user}) => {
         <AdminActionBanner tone="bad">The configured page encoder is unavailable.</AdminActionBanner>
       ) : null}
 
-      <section className="admin-panel" aria-label="Ingest workers">
-        <div className="admin-section-heading"><div><div className="admin-kicker">Conversion pool</div><h2>Ingest workers</h2></div>
-          <AdminStatusBadge tone={readyWorkers ? "good" : "warning"}>{conversionPool ? `${readyWorkers} ready` : "Status unavailable"}</AdminStatusBadge>
-        </div>
-        {conversionPool ? <>
-          <p>{conversionPool.activeJobs ?? 0}/{conversionPool.capacity ?? 1} encoding · {conversionPool.queuedJobs ?? 0} queued · {(conversionPool.resultReadyJobs ?? 0) + (conversionPool.publishingJobs ?? 0)} awaiting publication</p>
-          {!readyWorkers ? <AdminActionBanner tone="warning">Conversion jobs wait safely until a worker is ready. Existing reader pages remain available.</AdminActionBanner> : null}
-          <AdminDenseTable rows={workers} getKey={(row) => `${row.workerId}:${row.instanceId}`} columns={[
-            {key: "worker", label: "Worker", render: (row) => normalizeString(row.workerId, "Unknown")},
-            {key: "host", label: "Host", render: (row) => normalizeString(row.hostId, "—")},
-            {key: "format", label: "Output", render: (row) => normalizeString(row.format, "unknown").toUpperCase()},
-            {key: "ready", label: "State", render: (row) => <AdminStatusBadge tone={row.ready ? "good" : "warning"}>{row.ready ? "Ready" : "Unavailable"}</AdminStatusBadge>},
-            {key: "seen", label: "Last seen", render: (row) => formatDate(row.lastSeenAt)}
-          ]} />
-        </> : <p className="admin-muted">The conversion pool has not reported its status.</p>}
-      </section>
+      <ConversionWorkersPanel pool={conversionPool} user={user} onRefresh={refreshOverview} />
 
       <IngestRunsPanel
         runs={data?.runs || {}}

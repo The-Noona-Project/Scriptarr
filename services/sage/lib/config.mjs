@@ -72,6 +72,8 @@ export const resolveSageConfig = () => {
     workerTlsCertFile: process.env.SCRIPTARR_SAGE_WORKER_TLS_CERT_FILE || "",
     workerTlsKeyFile: process.env.SCRIPTARR_SAGE_WORKER_TLS_KEY_FILE || "",
     conversionWorkerIdentities: JSON.parse(process.env.SCRIPTARR_RAVEN_WORKER_IDENTITIES || "{}"),
+    conversionTelemetryIdentities: JSON.parse(process.env.SCRIPTARR_HOST_METRICS_IDENTITIES || "{}"),
+    managedConversionCapacity: process.env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY === "true",
     vaultBaseUrl: normalizeBaseUrl(process.env.SCRIPTARR_VAULT_BASE_URL, "http://127.0.0.1:3005"),
     wardenBaseUrl: normalizeBaseUrl(process.env.SCRIPTARR_WARDEN_BASE_URL, "http://127.0.0.1:4001"),
     portalBaseUrl: normalizeBaseUrl(process.env.SCRIPTARR_PORTAL_BASE_URL, "http://127.0.0.1:3003"),

@@ -7,6 +7,11 @@ import {
   normalizeToastDraft
 } from "../apps/admin-next/lib/settingsDraft.js";
 
+test("settings draft preserves three titles per type within the shared eight-title bound", () => {
+  const draft = buildSettingsDraft({ravenDownloadRuntime: {activeTitleDownloads: 8, activeTitleDownloadsPerType: 3}});
+  assert.deepEqual(draft.ravenDownloadRuntime, {activeTitleDownloads: 8, activeTitleDownloadsPerType: 3});
+});
+
 test("settings draft prefers public branding when full branding is absent", () => {
   const draft = buildSettingsDraft({
     publicBranding: {siteName: "Pax-Kun"},

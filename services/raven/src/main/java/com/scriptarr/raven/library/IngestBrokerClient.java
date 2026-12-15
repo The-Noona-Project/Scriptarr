@@ -108,11 +108,15 @@ public final class IngestBrokerClient {
     /** @param error transport failure @return whether retry preserves an existing fenced operation */
     static boolean transientFailure(IOException error) {
         if (error instanceof Rejected rejected) return java.util.Set.of(502, 503, 504).contains(rejected.status());
+        if (error instanceof java.nio.file.FileSystemException || error instanceof javax.net.ssl.SSLHandshakeException
+            || error instanceof com.fasterxml.jackson.core.JsonProcessingException) return false;
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-            if (cause instanceof java.net.ConnectException || cause instanceof java.net.SocketException
-                || cause instanceof java.net.http.HttpTimeoutException || cause instanceof java.io.EOFException) return true;
+            if (cause instanceof java.nio.file.FileSystemException || cause instanceof javax.net.ssl.SSLHandshakeException
+                || cause instanceof com.fasterxml.jackson.core.JsonProcessingException) return false;
         }
-        return false;
+        // Plain HttpClient IOExceptions can lose an upload response without a typed socket cause.
+        // Fenced operations replay the same identity/epoch/artifact and remain bounded by the lease.
+        return true;
     }
 
     /**

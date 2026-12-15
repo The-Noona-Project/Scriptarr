@@ -8,6 +8,8 @@ import {createLogger, requestDiagnostics, transportFailureCode} from "@scriptarr
 import {resolveSageConfig} from "./config.mjs";
 import {createServiceJson} from "./serviceRequest.mjs";
 import {createVaultClient} from "./vaultClient.mjs";
+import {createConversionReaderMetrics} from "./conversionReaderMetrics.mjs";
+import {startConversionSafetyRuntime} from "./conversionSafetyRuntime.mjs";
 import {getReaderEngagement} from "./readerEngagement.mjs";
 import {startReaderTrackingWorker} from "./readerTrackingRoutes.mjs";
 import {
@@ -571,6 +573,8 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   const vaultClient = createVaultClient(config);
   const liveEventHub = createLiveEventHub({vaultClient, logger});
   const app = express();
+  app.locals.conversionReaderMetrics = createConversionReaderMetrics();
+  app.use(app.locals.conversionReaderMetrics.middleware);
   app.locals.logger = logger;
   app.use(requestDiagnostics(logger));
   const requireUser = requireSession(vaultClient);
@@ -1949,6 +1953,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   app.locals.systemTaskRuntime = systemTaskRuntime;
   if (process.env.NODE_ENV !== "test" || process.env.SCRIPTARR_ENABLE_TEST_SCHEDULER === "1") {
     systemTaskRuntime.start();
+    if (config.managedConversionCapacity) app.locals.stopConversionSafety = startConversionSafetyRuntime({config, vaultClient, serviceJson, logger});
     app.locals.stopReaderTrackingWorker=startReaderTrackingWorker(vaultClient,getReaderEngagement(vaultClient,config),logger);
   }
 

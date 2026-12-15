@@ -328,7 +328,7 @@ An owner-wide reading reset clears positions, read history and bookmarks while k
 An already-open reader refreshes when it detects that reset. Downloaded chapters remain available.
 
 
-Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–2 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
+Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–3 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
 
@@ -337,3 +337,14 @@ For a failed source title, the site owner can choose **Continue other titles** i
 My Requests opens on active requests, with Completed and Closed history. Request a title opens an edition-aware search with cover art and optional notes. If a title is already requested, choose **Track this request** to join it. Tracking does not let you edit or cancel another reader’s request. Downloaded and ready-to-read chapter counts are separate.
 
 New requests and newly tracked requests default to **Follow when ready**, which you can turn off before completion. You still receive the completion alert. Following has **Updates**, **Following**, and **Saved for later** tabs, search, type filters, and responsive cover grids. **Mark seen** clears only the displayed update snapshot; it never marks chapters read. Chapter DMs can be muted per title, with a separate default for future follows. Saving a title does not enable DMs.
+
+
+### Conversion capacity safeguards
+
+Admin **Ingest** shows configured and admitted lanes, current workers, host resource counters, drain state and the
+last 30 minutes of published reader pages. The owner can drain/resume admissions without cancelling active chapters.
+Workers support 1–4 lanes each, with a shared ceiling of eight. Increasing limits requires a ready worker process
+and fresh host telemetry. A safety reduction retains work and lowers new admissions to the last validated limits;
+acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
+marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
+three per type), and existing archives, reader pages, title assignments and quality settings are preserved.

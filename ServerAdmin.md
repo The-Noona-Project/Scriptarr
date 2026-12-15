@@ -245,6 +245,17 @@ ordinary settings/catalogue routes remain unavailable. Checkpoints, epochs and a
 sleeping a desktop removes capacity, not downloaded content. Review measured pages/segments per minute and reader
 latency before increasing concurrency. Full worker contracts and deployment checks are in
 [the internal conversion guide](docs/agents/conversion-workers.md).
+To increase an existing named desktop to two lanes, set its `chapterConcurrency` to `2` in the private worker entry
+on every Warden that plans it, including its own steward. This selects four CPUs and a 6 GiB memory/swap ceiling.
+Raise the primary's shared pool capacity only within the assigned total (for example, two server lanes plus two
+desktop lanes allow four). Preserve image pins, credentials, mounts, TLS and per-page quality settings.
+Enable `SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY=true` consistently on deployment Wardens before using expanded
+capacity. Warden publishes configured ceilings through Sage; Vault persists independently admitted limits. Initial
+managed startup waits for this plan, initially admitting at most two lanes per worker and four globally. Subsequent
+lane changes do not change Vault's container configuration.
+Warden drains the worker durably before replacement, waits for active chapters and publication, then requires a new
+ready worker instance before resuming. A 20-minute timeout preserves the worker and drain for diagnosis. Owner drains
+remain held until the owner resumes them. Never stop an active worker merely to change its lane limit.
 Chapter and result transfers have a 15-minute window; control requests retain their shorter two-minute limit.
 New conversions bind their frozen page order into both job identity and reader revision. If changed page naming
 settings change that order, a requested conversion creates separate output; existing saved revisions remain readable.
@@ -1362,7 +1373,7 @@ stale writes. Persistent infrastructure failures and genuine source gaps remain 
 
 ### Bulk concurrency and held source failures
 
-Admin download settings own the shared active-title limit (1–8, default 2) and `activeTitleDownloadsPerType` (1–2, default 1 for compatibility). A setting of 8 total and 2 per type permits eight titles across four types, but only two when a single type remains. Changes apply live and reductions drain active work; encoder slots, page concurrency, VPN rules and download files remain unchanged.
+Admin download settings own the shared active-title limit (1–8, default 2) and `activeTitleDownloadsPerType` (1–3, default 1 for compatibility). A setting of 8 total and 2 per type permits eight titles across four types, but only two when a single type remains. Changes apply live and reductions drain active work; encoder slots, page concurrency, VPN rules and download files remain unchanged.
 
 The owner-only **Continue other titles** queue action captures the current approval and persists the exact failed execution plus a reason before dispatch. The admin endpoint is `POST /api/moon-v3/admin/downloads/bulk-runs/:runId/continue`, with `approvalId`, stable `requestId`, `deferTaskIds`, and `deferReason`. GET on the run path is observational. Only owned terminal source failures may be held; missing identities and infrastructure faults cannot be bypassed. Changed options or stale approvals return 409. Lost responses replay the same request and token.
 
@@ -1384,3 +1395,27 @@ The library shares the home page's wide layout and uses compact paginated catalo
 `/myrequests` lists a reader’s owned and explicitly tracked requests, with separate downloaded and ready counts. Request ownership, approval settings, cancellation rules, and staff recovery controls remain unchanged. A new request or tracked participation defaults to following the canonical title after verified completion, unless that reader opts out. Historical requests are not retroactively followed. An explicit unfollow is never undone by completion reconciliation.
 
 `/following` separates newly ready updates, followed titles, and saved titles. Per-title DM preferences and the future-follow default are independent of website seen checkpoints, reading history, notification roles, and accepted Discord receipts. Closed or uncertain DMs retain recovery evidence. Initial deployment seeds the first-ready ledger and existing follow baselines without sending historical updates. The migration is additive; do not clear reader or content state. Deploy Vault before Sage, then Portal and Moon, and verify active downloads across each service replacement.
+
+
+### Host metrics and guarded capacity trials
+
+Use `SCRIPTARR_HOST_METRICS_ROLES` as a private JSON host-id map to `storage`, `worker` or `desktop`. Linux Wardens
+send numeric CPU, available RAM, storage I/O wait and managed-worker memory counters through Sage. Windows uses
+`scripts/operations/install-host-metrics.ps1` with a protected JSON configuration in a dedicated `host-metrics` folder.
+It installs one hidden current-user logon task, not another container. Configuration contains the assigned `hostId`,
+HTTPS `baseUrl`, dedicated `token`, read-only `caFile`, `workerContainer` and optional bounded `logFile`. Keep it outside
+the repository with current-user/SYSTEM ACLs. HTTPS validates the private CA and server name; redirects are refused.
+The helper sends only numeric system counters, time and sample identity, never application or desktop activity.
+
+Provision its distinct token through private `SCRIPTARR_HOST_METRICS_TOKENS` and bind the token's service name to the
+host in `SCRIPTARR_HOST_METRICS_IDENTITIES`. Only Sage receives these token maps. This identity can submit counters
+for its own host on the verified worker HTTPS listener and cannot claim jobs, read settings or control workers.
+Never reuse worker, coordinator, Warden or Discord credentials for telemetry.
+
+The 30-second safety evaluator reduces admissions for five-minute desktop/worker CPU averages above 65%/75%,
+available RAM below 8 GiB for five minutes, worker memory above 80% for two minutes, storage I/O wait above 15%
+for five minutes, sustained reader p95 above the greater of 1.5 times baseline or baseline plus 250 ms, or repeated
+reader deadlines. Telemetry missing for 90 seconds withholds extra capacity. Sampling and timing do not renew leases
+or count as download progress. Preserve a measured reader baseline before a capacity trial. Start at validated 2+2,
+trial 3+3 for at least thirty minutes, and only consider 3+4 after an isolated equivalent-input benchmark improves
+published-page throughput by at least 10% with healthy live backlog. Do not promote from underloaded measurements.

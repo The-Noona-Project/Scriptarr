@@ -42,9 +42,9 @@ managed services.
 - `scriptarr-raven-worker` is optional and must belong to a remote host. It reuses the Raven image in `ingest-worker`
   role, with a distinct worker token present only in Sage's token map. Its only persistent mounts are scratch, logs,
   and the exact read-only Sage CA file. Never grant canonical storage, Docker socket, provider/VPN secrets or NET_ADMIN.
-- Worker chapter concurrency is Warden-owned: `1` (default) selects 2 CPUs/4 GiB; `2` selects 4 CPUs/6 GiB. Named
+- Worker chapter concurrency is Warden-owned: `1` (default) selects 2 CPUs/4 GiB; `2` selects 4 CPUs/6 GiB, `3` selects 6 CPUs/8 GiB, and `4` selects 8 CPUs/10 GiB. Named
   `scriptarr-raven-worker-<name>` placements use distinct remote hosts and credentials. Inject per-worker limits and
-  a separate global Vault pool capacity of 1 through 4, bounded by assigned lanes. Swap ceiling equals memory; JVM heap stays 1536 MiB, one page per chapter,
+  a separate global Vault pool capacity of 1 through 8, bounded by assigned lanes. Swap ceiling equals memory; JVM heap stays 1536 MiB, one page per chapter,
   two encode threads, WebP q85/method4. A missing/unhealthy worker degrades ingest; matching unhealthy containers must
   not be repeatedly recreated. Worker placement makes coordinator ingest remote-required with no local fallback.
 - Worker artifacts use Sage's dedicated HTTPS3444 listener on the core LAN IP; ordinary Sage3004 stays unchanged.

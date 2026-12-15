@@ -8,8 +8,19 @@ storage, receives provider/coordinator credentials, publishes a catalogue, or fa
 Keep the legacy `scriptarr-raven-worker` identity stable. Additional topology services use
 `scriptarr-raven-worker-<name>` on separate remote hosts, with host id as durable worker id. All Wardens that build the
 full plan require the corresponding private `SCRIPTARR_RAVEN_WORKERS` entries. A worker-only steward receives only its
-own entry and control/TLS configuration. Global capacity is 1–4, per-worker capacity is 1–2, and assigned total cannot
-exceed four. Preserve exact claim replay when limits shrink; outstanding leases survive a restart or reduced capacity.
+own entry and control/TLS configuration. Global capacity is 1–8, per-worker capacity is 1–4, and assigned total cannot
+exceed eight. Preserve exact claim replay when limits shrink; outstanding leases survive a restart or reduced capacity.
+
+Managed capacity (`SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY=true`) separates Warden's configured resource ceiling
+from Vault's durable admission policy. The primary publishes its full plan through Sage under revision/request-id
+fences. A managed broker with no plan admits nothing; existing leases remain renewable. Heartbeats report actual
+process lanes and never clear drains, guards or owner intent. Status GETs do not initialize or reconcile policy.
+
+Warden acquires a durable maintenance drain before replacing a worker. Claims stop transactionally, while existing
+leases, uploads and publication finish. Replacement waits for no live running/result-ready/publishing work. A
+20-minute timeout retains the worker and drain. Restart recovers only the same target fingerprint, then clears that
+drain after the new instance passes its real self-test and reports the intended lane count. Owner drains are never
+automatically cleared. Preserve canonical hashes, ready revisions, title affinity and the existing bulk execution.
 
 When multiple workers are configured, `raven_conversion_title_workers` keeps every title on one worker. Existing
 chapter records seed the original assignment; new titles choose the next worker able to claim within its lane limit.
@@ -34,3 +45,16 @@ advance meaningful-progress clocks or hide a stalled page. Keep q85/m4, exact se
 checks unchanged. Benchmark using read-only CBZ inputs in isolation, then a bounded live canary. Test PC sleep,
 duplicate/concurrent claims, quota rollback, stale epochs, cancellation, partial uploads and lost responses. Preserve
 source archives and valid reader revisions; do not reset the bulk run to deploy worker capacity.
+
+
+Admission controls, drain ownership, request receipts and telemetry live in dedicated conversion control records under
+the same pool transaction lock as claims. Publication metrics are inserted in the chapter completion transaction,
+keyed by job and epoch; retries cannot inflate counts. A time-indexed 30-minute projection avoids scanning terminal
+history. Best-effort post-accept timings retain exact worker/epoch/token proof and cannot change leases, meaningful
+progress, completion times or chapter state. Absent timing measurements remain absent. Transient transfer retries
+reuse immutable inputs/artifacts within the existing lease; permanent TLS and filesystem errors do not retry.
+
+Managed safety caps are applied to brokered runtime reads without overwriting owner settings. Sage's lifecycle
+loop evaluates pressure and retries live Raven refreshes independently of status GETs. UI actions pass only an
+allowlisted owner payload. Maintenance resumes require the replacement instance; browser actions cannot fabricate
+maintenance targets. Never clear a guard or owner drain from a worker heartbeat or settings reconciliation.
