@@ -47,7 +47,7 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
         p.capacity = first ? Math.min(next, 4, sum(p.workerLimits)) : Math.min(p.capacity, next);
         p.hostRoles = body.hostRoles || p.hostRoles || {};
         if (Object.entries(p.hostRoles).some(([host, role]) => !/^[A-Za-z0-9_-]{1,100}$/.test(host) || !["desktop", "worker", "storage"].includes(role))) throw error(400, "CONVERSION_CONTROL_INVALID", "Invalid host telemetry assignment.");
-        if (first) p.lastHealthy = {capacity: p.capacity, workerLimits: clone(p.workerLimits), downloadPerTypeLimit: p.downloadPerTypeLimit};
+        if (first) { p.lastHealthy = {capacity: p.capacity, workerLimits: clone(p.workerLimits), downloadPerTypeLimit: p.downloadPerTypeLimit}; p.baselineHealthy = clone(p.lastHealthy); }
       });
     },
     async action(tx, body) {
@@ -109,7 +109,9 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
       if (result.reason) {
         if (p.guard?.active && p.guard.reason === result.reason && !p.guard.healthySince) return publicPolicy(p);
         const trial = p.capacity > p.lastHealthy.capacity || p.downloadPerTypeLimit > p.lastHealthy.downloadPerTypeLimit || Object.entries(p.workerLimits || {}).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
-        const last = trial ? p.lastHealthy : p.previousHealthy || p.lastHealthy;
+        const candidates = [trial ? p.lastHealthy : p.previousHealthy || p.lastHealthy, p.previousHealthy, p.baselineHealthy];
+        const affected = result.reason.split(":").at(-1), lanes = p.workerLimits?.[affected];
+        const last = candidates.find(candidate => candidate && (lanes == null || (candidate.workerLimits?.[affected] ?? lanes) < lanes)) || candidates[0];
         p.capacity = Math.min(p.capacity, last.capacity); p.workerLimits = Object.fromEntries(Object.entries(p.workerLimits || {}).map(([w, n]) => [w, Math.min(n, last.workerLimits?.[w] || 1)]));
         p.downloadPerTypeLimit = Math.min(p.downloadPerTypeLimit, last.downloadPerTypeLimit);
         p.guard = {active: true, reason: result.reason, at: p.guard?.active ? p.guard.at : new Date(tx.now ?? now()).toISOString(), healthySince: null};

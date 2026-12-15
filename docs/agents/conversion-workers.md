@@ -64,3 +64,5 @@ a missing-host incident. The first Linux CPU snapshot establishes a baseline and
 Default metric roles cover the storage host and actual conversion placements only. Honor the configured Sage port
 when no explicit broker origin is supplied. Keep the previous validated admission limits when certifying a higher
 setting so later pressure at that setting can still reduce admissions. Each new guard incident has its own timestamp.
+Retain the initial bounded baseline too. Host-specific pressure must choose a validated fallback that lowers the
+affected worker, rather than only undoing another worker's increase.

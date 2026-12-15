@@ -202,3 +202,21 @@ test("pressure at validated higher capacity still has the prior healthy admissio
   const policy = (await f.store.getConversionPool()).control;
   assert.equal(policy.capacity, 4); assert.equal(policy.lastHealthy.capacity, 6); assert.equal(policy.guard.active, true); assert.equal(policy.downloadPerTypeLimit, 2);
 });
+
+test("host pressure selects a healthy fallback that lowers the affected worker, even after another worker's increase", async () => {
+  const f = fixture(), roles = {pc: "desktop"}; await f.plan(4, {ai: 2, pc: 2}, roles); await f.plan(6, {ai: 3, pc: 3}, roles);
+  let sequence = 0;
+  const sample = async cpu => f.store.recordConversionTelemetry({hostId: "pc", bootId: "boot", sequence: ++sequence, sampledAt: new Date(f.time()).toISOString(), metrics: {cpuPercent: cpu, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .2}});
+  await sample(10);
+  for (const [capacity, limits] of [[6, {ai: 3, pc: 3}], [7, {ai: 4, pc: 3}]]) {
+    if (capacity === 7) await f.plan(capacity, limits, roles);
+    for (const [id, n] of Object.entries(limits)) await f.heartbeat(id, n);
+    await f.action({action: "admit", capacity, workerLimits: limits, downloadPerTypeLimit: 3});
+    for (let i = 0; i < 60; i++) {f.advance(30000); await sample(10); await f.store.evaluateConversionSafety();}
+    await f.action({action: "validate"});
+  }
+  assert.equal((await f.store.getConversionPool()).control.previousHealthy.capacity, 6);
+  for (let i = 0; i < 11; i++) {f.advance(30000); await sample(90); await f.store.evaluateConversionSafety();}
+  const policy = (await f.store.getConversionPool()).control;
+  assert.equal(policy.capacity, 4); assert.equal(policy.workerLimits.pc, 2); assert.equal(policy.baselineHealthy.capacity, 4);
+});
