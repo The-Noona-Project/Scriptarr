@@ -151,3 +151,10 @@ test("invalid limits are client errors and owner actions cannot release a mainte
   await assert.rejects(f.action({action: "resume", workerId: "pc", drainId: drain.drains.pc.id}), /replacement/);
   await assert.rejects(f.action({action: "resume", workerId: "pc", drainId: drain.drains.pc.id, instanceId: "pc-instance"}), /replacement/);
 });
+
+test("a download-only increase cannot replace healthy recovery limits before its observation window", async () => {
+  const f = fixture(); await f.plan(4, {ai: 2, pc: 2});
+  await f.action({action: "admit", capacity: 4, workerLimits: {ai: 2, pc: 2}, downloadPerTypeLimit: 3});
+  await assert.rejects(f.action({action: "validate"}), /Thirty observed healthy minutes/);
+  assert.equal((await f.store.getConversionPool()).control.lastHealthy.downloadPerTypeLimit, 2);
+});

@@ -82,7 +82,7 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
           p.capacity = next; p.workerLimits = limits; p.downloadPerTypeLimit = bounded(body.downloadPerTypeLimit ?? p.downloadPerTypeLimit, 1, 3);
         } else if (body.action === "validate") {
           if (p.guard?.active || Object.keys(p.drains).length) conflict("Draining or guarded capacity cannot be validated.");
-          const expanded = p.capacity > p.lastHealthy.capacity || Object.entries(p.workerLimits).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
+          const expanded = p.capacity > p.lastHealthy.capacity || p.downloadPerTypeLimit > p.lastHealthy.downloadPerTypeLimit || Object.entries(p.workerLimits).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
           if (expanded) {
             const hosts = (await tx.getControl("telemetry"))?.hosts || {};
             if (!p.admittedAt || time - Date.parse(p.admittedAt) < 1800000 || conversionPressure(p, hosts, time).reason

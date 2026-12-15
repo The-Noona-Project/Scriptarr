@@ -54,7 +54,7 @@ try {
       $disk = ($counters | Where-Object Path -Like '*\physicaldisk(_total)\% disk time' | Measure-Object CookedValue -Average).Average
       if ($null -eq $cpu -or $null -eq $available -or $null -eq $disk) { throw 'System counters unavailable.' }
       $metrics = @{ cpuPercent=[Math]::Clamp([double]$cpu,0,100); availableMemoryBytes=[long]($available * 1MB); diskBusyPercent=[Math]::Clamp([double]$disk,0,100) }
-      if ($configuration.workerContainer -match '^scriptarr-raven-worker-[a-z0-9-]+$') {
+      if ($configuration.workerContainer -match '^scriptarr-raven-worker(?:-[a-z0-9-]+)?$') {
         $stats = & docker stats --no-stream --format '{{json .}}' $configuration.workerContainer 2>$null
         if ($LASTEXITCODE -ne 0) { throw 'Worker counters unavailable.' }
         $memoryPercent = [double]::Parse(($stats | ConvertFrom-Json).MemPerc.TrimEnd('%'), [Globalization.CultureInfo]::InvariantCulture); $metrics.workerMemoryRatio = $memoryPercent / 100
