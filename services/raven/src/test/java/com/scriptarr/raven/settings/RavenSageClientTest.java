@@ -24,6 +24,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Unit coverage for Raven's Sage broker HTTP client.
  */
 class RavenSageClientTest {
+    /** Exact task lookups preserve the bounded identity on the broker request.
+     * @throws Exception when the isolated HTTP server fails */
+    @Test void exactDownloadTaskLookupUsesQueryFilter() throws Exception {
+        AtomicReference<String> query = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/internal/vault/raven/download-tasks", exchange -> {
+            query.set(exchange.getRequestURI().getRawQuery());
+            byte[] body = "[]".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length); exchange.getResponseBody().write(body); exchange.close();
+        });
+        server.start();
+        try {
+            var client = new RavenSageClient("http://127.0.0.1:" + server.getAddress().getPort(), "isolated",
+                HttpClient.newHttpClient(), Duration.ofSeconds(2), Duration.ofSeconds(2), Duration.ofMillis(1));
+            assertEquals(0, client.listDownloadTasks("owned:retry").size());
+            assertEquals("taskId=owned%3Aretry", query.get());
+        } finally { server.stop(0); }
+    }
+
     /** Status-based recovery tolerates an outage beyond three responses without replaying a different checkpoint.
      * @throws Exception when the isolated server fails
      */

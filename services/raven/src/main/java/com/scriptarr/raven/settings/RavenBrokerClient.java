@@ -125,6 +125,16 @@ public interface RavenBrokerClient {
      */
     JsonNode listDownloadTasks() throws IOException, InterruptedException;
 
+    /** Load only one task for durable retry fencing, without hydrating history.
+     * @param taskId exact durable task identity
+     * @return array containing that task, or an empty array
+     * @throws IOException when bounded lookup is unavailable
+     * @throws InterruptedException when the request is interrupted
+     */
+    default JsonNode listDownloadTasks(String taskId) throws IOException, InterruptedException {
+        throw new IOException("Bounded durable task lookup is unavailable.");
+    }
+
     /**
      * Persist a Raven download task snapshot.
      *

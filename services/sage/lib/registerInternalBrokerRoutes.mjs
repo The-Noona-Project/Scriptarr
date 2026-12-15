@@ -1680,8 +1680,10 @@ export const registerInternalBrokerRoutes = (app, {
     }));
   }));
 
-  app.get("/api/internal/vault/raven/download-tasks", withService(requireService, ["scriptarr-raven"], async (_req, res) => {
-    res.json(await vaultClient.listRavenDownloadTasks());
+  app.get("/api/internal/vault/raven/download-tasks", withService(requireService, ["scriptarr-raven"], async (req, res) => {
+    const taskId = req.query.taskId;
+    if (taskId != null && (typeof taskId !== "string" || !/^[A-Za-z0-9_.:-]{1,160}$/.test(taskId))) { res.status(400).json({error: "Invalid exact task identity."}); return; }
+    res.json(await vaultClient.listRavenDownloadTasks(taskId ? {taskId} : {}));
   }));
 
   app.put("/api/internal/vault/raven/owned-checkpoints/:taskId",withService(requireService,["scriptarr-raven"],async(req,res)=>{

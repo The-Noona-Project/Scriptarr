@@ -1024,7 +1024,7 @@ public class DownloaderService {
 
     private Map<String, Object> loadDurableBulkRetryTask(String taskId) {
         try {
-            var records = brokerClient.listDownloadTasks();
+            var records = brokerClient.listDownloadTasks(taskId);
             if (records == null || !records.isArray()) throw new IllegalStateException("Invalid durable task snapshot.");
             for (var node : records) {
                 if (!taskId.equals(node.path("taskId").asText())) continue;

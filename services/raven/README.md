@@ -346,3 +346,6 @@ and fresh host telemetry. A safety reduction retains work and lowers new admissi
 acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
 marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
 three per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+
+Bulk retry verification reads the exact durable title task through the broker. It does not reload the full task
+history for each retry; ownership, execution receipts, cancellation and checkpoint fences remain authoritative.

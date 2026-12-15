@@ -1428,3 +1428,6 @@ Certifying higher limits retains the prior healthy limits as a fallback, so late
 Worker maintenance now recovers both sides of a same-tag replacement without releasing unfinished work. Overlapping
 update actions are serialized per worker. If a saved admission change cannot refresh the running downloader, the
 Ingest page reports that refresh is pending and the current limits remain active until a successful retry.
+
+Bulk retry verification reads the exact durable title task through the broker. It does not reload the full task
+history for each retry; ownership, execution receipts, cancellation and checkpoint fences remain authoritative.
