@@ -4369,9 +4369,10 @@ const createMysqlStore = (config) => {
       const progressRow = normalizedUserId ? progressResult[0][0] || null : null;
       const titleStateRow = normalizedUserId ? titleStateResult[0][0] || null : null;
       const chapterReadRows = normalizedUserId ? chapterReadResult[0] : [];
+      const chapters = chapterResult[0].map(toRavenChapter);
       return buildRavenTitleSummaryPayload({
-        title: toRavenTitle(titleRows[0], []),
-        chapters: chapterResult[0].map(toRavenChapter),
+        title: toRavenTitle(titleRows[0], chapters),
+        chapters,
         progress: progressRow ? {
           mediaId: progressRow.media_id,
           discordUserId: progressRow.discord_user_id,
