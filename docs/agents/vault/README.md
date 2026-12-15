@@ -135,6 +135,8 @@
 
 ## Compact catalogue reads
 
+MySQL `getRavenTitleSummary` must pass its already-fetched mapped chapter rows into `toRavenTitle` before building the compact summary. An empty chapter array downgrades valid ready titles to pending/zero. Reuse that same mapped array for reader hints; do not add another query, rewrite aggregates, or expose chapter arrays in the summary payload. The isolated MySQL title-summary proof covers ready/mixed/failed/legacy/empty states, invalid WebP segments, read-only chapter preservation and cached user-scoped summaries after a checkpoint.
+
 `mysqlCatalogue.mjs` owns lightweight metadata candidates, batched alias resolution, and page-scoped readiness statistics. Duplicate candidate groups resolve current readiness before canonical choice; off-page unique titles never load chapter stats. Filtering searches complete aliases/tags before compacting output. `facets.byType` ignores selected type/letter while following search; existing counts and numeric cursors retain their contracts.
 
 Cache misses coalesce per key. Invalidating a key/prefix or writing an authoritative cached row fences any older in-flight fill. Do not reinsert old snapshots after ingest checkpoints. Preserve segmented WebP readiness and the memory/MySQL projection parity.

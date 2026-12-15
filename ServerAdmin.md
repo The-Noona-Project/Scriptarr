@@ -1375,4 +1375,6 @@ Run messages are persisted in the bulk-run payload so status reads retain recove
 
 ### Cover-led library browsing
 
+Title-detail summaries preserve reader-ready chapter counts and preparation status from the title's chapter records. Correcting this projection requires only a Vault image update; no media rescan, re-download, chapter rewrite or schema migration is required. Existing catalogue and reader caches keep their checkpoint-driven invalidation.
+
 The library shares the home page's wide layout and uses compact paginated catalogue reads. Grid is the default for new visitors; saved Grid/Rows preferences and explicit URLs remain supported. Info panels use already-loaded card summaries and tags without full chapter reads. Ready counts represent WebP chapters, independently of saved CBZ coverage, and partially prepared titles retain access to ready chapters. New catalogue events offer manual refresh without shifting the current results. This interface update requires only a Moon image replacement; download runs, workers and media storage require no reset or restart.
