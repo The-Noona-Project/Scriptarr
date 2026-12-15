@@ -109,3 +109,31 @@ test("working external artwork stays preferred and missing fallback never create
   await assert.rejects(ensure({titleId: "title-1", fallbackPagePath,
     fetchFallback: async () => ({status: 200, headers: {"content-type": "image/svg+xml"}, body: Buffer.from("<svg/>")})}), /supported bounded raster/);
 });
+
+test("generic binary publisher covers require real raster magic and a successful bounded decode", async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "scriptarr-binary-cover-"));
+  t.after(() => fs.rm(directory, {recursive: true, force: true}));
+  const raster = sharp({create: {width: 20, height: 30, channels: 3, background: "#ccaa99"}});
+  for (const format of ["jpeg", "png", "webp"]) {
+    const bytes = await raster.clone().toFormat(format).toBuffer();
+    const ensure = createCoverCache({cacheDir: directory, fetchImpl: async () =>
+      new Response(bytes, {headers: {"content-type": "application/octet-stream; charset=binary"}})});
+    const result = await ensure({titleId: format, coverUrl: "https://publisher.invalid/cover"});
+    assert.equal(result.sourceKind, "remote");
+    const decoded = await sharp(result.buffer).raw().toBuffer({resolveWithObject: true});
+    assert.equal(decoded.info.width, 20); assert.equal(decoded.info.height, 30);
+    assert.equal((await ensure({titleId: format, coverUrl: "https://publisher.invalid/cover"})).status, "cached");
+  }
+  const invalid = [Buffer.from("<html>challenge</html>"), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="30"/>'),
+    Buffer.from([0xff, 0xd8, 0xff]), Buffer.from("RIFF1234WEBPcorrupt"), Buffer.alloc(8 * 1024 * 1024 + 1)];
+  for (const [index, bytes] of invalid.entries()) {
+    const ensure = createCoverCache({cacheDir: directory, fetchImpl: async () =>
+      new Response(bytes, {headers: {"content-type": "application/octet-stream"}})});
+    await assert.rejects(ensure({titleId: `invalid-${index}`, coverUrl: "https://publisher.invalid/cover"}));
+  }
+  // A syntactically valid, tiny compressed file must still respect the existing pixel ceiling.
+  const oversized = await sharp({create: {width: 5000, height: 5000, channels: 3, background: "#ffffff"}}).png().toBuffer();
+  const ensure = createCoverCache({cacheDir: directory, fetchImpl: async () =>
+    new Response(oversized, {headers: {"content-type": "application/octet-stream"}})});
+  await assert.rejects(ensure({titleId: "too-many-pixels", coverUrl: "https://publisher.invalid/cover"}), /pixel limit/);
+});

@@ -3,10 +3,9 @@
  */
 
 import Link from "./AppLink.jsx";
-import {formatCoverage} from "../lib/date.js";
-import {buildReaderPathForTitleTarget, buildTitlePathForTitle} from "../lib/titleRoutes.js";
-import {resolveReaderTargetLabel} from "../lib/titleLabels.js";
+import {buildTitlePathForTitle} from "../lib/titleRoutes.js";
 import CoverImage from "./CoverImage.jsx";
+import {catalogueCardState} from "../lib/catalogueCard.js";
 
 /**
  * Render one dense library title row.
@@ -26,15 +25,17 @@ import CoverImage from "./CoverImage.jsx";
  *     chaptersDownloaded?: number,
  *     readerTarget?: {chapterId?: string, label?: string, kind?: string} | null
  *   }
- *   priority?: boolean
+ *   priority?: boolean,
+ *   onInfo?: Function
  * }} props
  * @returns {import("react").ReactNode}
  */
-export const LibraryTitleRow = ({title, priority = false}) => {
+export const LibraryTitleRow = ({title, priority = false, onInfo}) => {
   const titleHref = buildTitlePathForTitle(title);
-  const readerHref = buildReaderPathForTitleTarget(title);
+  const availability = catalogueCardState(title);
+  const readerHref = availability.readerHref;
   const titleText = title?.title || "Untitled";
-  const readerLabel = resolveReaderTargetLabel(title);
+  const readerLabel = availability.actionLabel;
 
   return (
     <article className="moon-library-title-row">
@@ -50,7 +51,7 @@ export const LibraryTitleRow = ({title, priority = false}) => {
       <div className="moon-library-title-main">
         <div className="moon-title-card-meta">
           <span>{title?.libraryTypeLabel || title?.mediaType || "Title"}</span>
-          <span>{formatCoverage(title?.chaptersDownloaded, title?.chapterCount)}</span>
+          <span>{availability.readyLabel}</span>
         </div>
         <Link href={titleHref} className="moon-library-title-link" aria-label={`Open ${titleText} title page`}>
           {titleText}
@@ -58,8 +59,9 @@ export const LibraryTitleRow = ({title, priority = false}) => {
         <p>{title?.summary || "Open the title page to review chapters, metadata, and reading progress."}</p>
       </div>
       <div className="moon-library-title-side">
-        <span>{title?.latestChapter ? `Latest ${title.latestChapter}` : "No chapter summary yet"}</span>
+        {availability.preparationLabel ? <span>{availability.preparationLabel}</span> : null}
         <Link href={readerHref}>{readerLabel}</Link>
+        {onInfo ? <button type="button" className="moon-button" onClick={() => onInfo(title)} aria-label={`Info for ${titleText}`} aria-haspopup="dialog">Info</button> : null}
       </div>
     </article>
   );

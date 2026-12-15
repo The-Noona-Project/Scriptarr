@@ -1,6 +1,7 @@
 "use client";
 /** @file URL-owned catalogue controls and recoverable, stable paged results. */
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import dynamic from "next/dynamic";
 import {requestJson, useMoonJson} from "../../lib/api.js";
 import {CATALOGUE_VIEW_STORAGE_KEY, buildBrowseLetterState, buildCatalogueApiUrl, buildCataloguePageUrl,
   normalizeCatalogueSearchParams, normalizeCatalogueView} from "../../lib/browse.js";
@@ -12,7 +13,10 @@ import {useMoonChrome} from "../MoonChromeContext.jsx";
 import {AuthRequiredView, EmptyView} from "../StateView.jsx";
 import {TitleCardGridSkeleton, TitleListInfiniteScroll, TitleRowListSkeleton} from "../TitleListLoading.jsx";
 import LibraryTitleRow from "../LibraryTitleRow.jsx";
-import TitleCard from "../TitleCard.jsx";
+import CatalogueArtCard from "../catalogue/CatalogueArtCard.jsx";
+import "../../app/catalogue-overview.css";
+
+const CatalogueInfoPanel = dynamic(() => import("../catalogue/CatalogueInfoPanel.jsx"), {ssr: false});
 
 const readView = () => {try {return window.localStorage.getItem(CATALOGUE_VIEW_STORAGE_KEY) || "";} catch {return "";}};
 const saveView = view => {try {window.localStorage.setItem(CATALOGUE_VIEW_STORAGE_KEY, view);} catch { /* URL remains authoritative. */ }};
@@ -24,13 +28,15 @@ const saveView = view => {try {window.localStorage.setItem(CATALOGUE_VIEW_STORAG
 export const CataloguePageClient = ({initialSearchParams = {}, initialTypeSlug = "", entry = "library"} = {}) => {
   const {auth, loaded: chromeLoaded = false, loginUrl, libraryTypes: chromeTypes = []} = useMoonChrome();
   const [filters, setFilters] = useState(() => normalizeCatalogueSearchParams(initialSearchParams,
-    {fallbackType: initialTypeSlug, fallbackView: entry === "browse" ? "grid" : "rows"}));
+    {fallbackType: initialTypeSlug, fallbackView: "grid"}));
   const [search, setSearch] = useState(filters.query);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState("");
   const [authFailure, setAuthFailure] = useState(0);
+  const [infoTitle, setInfoTitle] = useState(null);
+  const closeInfo = useCallback(() => setInfoTitle(null), []);
   const historyMode = useRef("replace"), filterButton = useRef(null), moreRequest = useRef(null), moreSequence = useRef(0);
   const requestKey = useMemo(() => buildCatalogueApiUrl(filters), [filters]);
   const currentRequest = useRef(requestKey); currentRequest.current = requestKey;
@@ -58,11 +64,12 @@ export const CataloguePageClient = ({initialSearchParams = {}, initialTypeSlug =
       historyMode.current = "replace";
       const match = window.location.pathname.match(/^\/library\/([^/?#]+)/);
       const next = normalizeCatalogueSearchParams(new URLSearchParams(window.location.search),
-        {fallbackType: match?.[1] || "", fallbackView: window.location.pathname.startsWith("/browse") ? "grid" : "rows"});
+        {fallbackType: match?.[1] || "", fallbackView: "grid"});
       setSearch(next.query); setFilters(next);
     };
     window.addEventListener("popstate", restore); return () => window.removeEventListener("popstate", restore);
   }, []);
+  useEffect(() => {setInfoTitle(null);}, [requestKey, auth?.discordUserId]);
   useEffect(() => {if (validCataloguePage(data)) setPage({...data, titles: mergePagedTitleRows([], data.titles, {append: false}), requestKey: dataUrl, userKey: auth?.discordUserId});}, [data, dataUrl, auth?.discordUserId]);
   useEffect(() => {
     moreSequence.current++; moreRequest.current?.abort(); moreRequest.current = null; setLoadingMore(false); setMoreError("");
@@ -97,13 +104,15 @@ export const CataloguePageClient = ({initialSearchParams = {}, initialTypeSlug =
   const letters = buildBrowseLetterState(shownPage?.counts?.byLetter), activeFilters = Number(filters.type !== "all") + Number(Boolean(filters.letter));
   const matches = shownPage?.pageInfo?.total, retry = () => {moreSequence.current++; moreRequest.current?.abort(); moreRequest.current = null; setLoadingMore(false); setMoreError(""); void refresh();};
   if (chromeLoaded && (!auth || effectiveStatus === 401)) return <AuthRequiredView loginUrl={loginUrl} />;
-  return <div className="moon-page-grid moon-browse-page moon-catalogue-page">
+  return <div className="moon-page-grid moon-browse-page moon-catalogue-page moon-catalogue-overview">
     <section className="moon-panel moon-section moon-browse-hero">
+      <div className="moon-catalogue-heading">
       <div className="moon-section-head moon-browse-hero-head"><h1>Library</h1><span className="moon-muted" aria-live="polite">{shownPage
         ? `${titles.length} loaded · ${matches} ${matches === 1 ? "result" : "results"}` : error ? "Library unavailable" : "Loading titles…"}</span></div>
-      <div className="moon-browse-search-shell"><input className="moon-search-bar" type="search" value={search} onChange={event => setSearch(event.target.value)}
+      <div className="moon-browse-search-shell"><svg className="moon-catalogue-search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input className="moon-search-bar" type="search" value={search} onChange={event => setSearch(event.target.value)}
         placeholder="Search titles, tags, or creators" aria-label="Search the full catalogue" />
         {search ? <button className="moon-catalogue-clear" type="button" aria-label="Clear search" onClick={() => setSearch("")}>×</button> : null}</div>
+      </div>
       <div className="moon-browse-filter-row" aria-label="Filter by media type">{[{slug: "all", label: "All"}, ...types.values()].map(type =>
         <button key={type.slug} type="button" className={`moon-pill moon-filter-pill ${filters.type === type.slug ? "is-active" : ""}`} aria-pressed={filters.type === type.slug}
           onClick={() => change({type: type.slug})}><span>{type.label}</span>{type.slug !== "all" && shownPage ? <small>{facets[type.slug] || 0}</small> : null}</button>)}</div>
@@ -113,7 +122,9 @@ export const CataloguePageClient = ({initialSearchParams = {}, initialTypeSlug =
         <label className="moon-catalogue-sort">Sort <select aria-label="Sort library" value={filters.sort} onChange={event => change({sort: event.target.value})}>
           <option value="title">A–Z</option><option value="recent">Recently updated</option></select></label>
         <div className="moon-catalogue-view-toggle" aria-label="Catalogue view">{["grid", "rows"].map(view => <button key={view} type="button"
-          className={`moon-segment-button ${filters.view === view ? "is-active" : ""}`} aria-pressed={filters.view === view} onClick={() => updateView(view)}>{view === "grid" ? "Grid" : "Rows"}</button>)}</div>
+          className={`moon-segment-button ${filters.view === view ? "is-active" : ""}`} aria-pressed={filters.view === view} onClick={() => updateView(view)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{view === "grid" ? <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/> : <path d="M3 5h2m3 0h13M3 12h2m3 0h13M3 19h2m3 0h13"/>}</svg>{view === "grid" ? "Grid" : "Rows"}</button>)}</div>
+        <button className="moon-button is-secondary moon-catalogue-refresh" type="button" onClick={retry} disabled={loading || refreshing || effectiveStatus === 403}
+          aria-label={refreshing ? "Refreshing library" : "Refresh library"} title="Refresh library"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3"/></svg></button>
       </div>
       <div className={`moon-catalogue-options ${filtersOpen ? "is-open" : ""}`} id="catalogue-options" onKeyDown={event => {
         if (event.key === "Escape") {setFiltersOpen(false); filterButton.current?.focus();}}}>
@@ -123,7 +134,6 @@ export const CataloguePageClient = ({initialSearchParams = {}, initialTypeSlug =
             disabled={Boolean(shownPage && !pending && letter.disabled && filters.letter !== letter.letter)} onClick={() => change({letter: letter.letter})}>{letter.letter}</button>)}</nav>
       </div>
       <div className="moon-catalogue-actions">{search || activeFilters || filters.sort !== "title" ? <button className="moon-button is-secondary" type="button" onClick={reset}>Reset filters</button> : null}
-        <button className="moon-button is-secondary" type="button" onClick={retry} disabled={loading || refreshing || effectiveStatus === 403}>{refreshing ? "Refreshing…" : "Refresh"}</button>
         {filters.letter ? <span className="moon-pill">Letter {filters.letter}</span> : null}</div>
     </section>
     <section className="moon-panel moon-section moon-browse-results" aria-busy={initialLoading || refreshing}>
@@ -134,13 +144,14 @@ export const CataloguePageClient = ({initialSearchParams = {}, initialTypeSlug =
       {initialLoading ? (isGrid ? <TitleCardGridSkeleton count={8} /> : <TitleRowListSkeleton count={5} />) : titles.length ? <>
         <div className={isGrid ? "moon-browse-grid" : "moon-library-title-list"}><TitleListInfiniteScroll key={`${requestKey}:${shownPage.requestKey}:${Boolean(moreError)}`} items={titles} loading={loadingMore}
           threshold={360} className="moon-infinite-list-sentinel" loadMore={moreError || pending || error ? async () => false : loadMore}
-          renderItem={(title, index) => isGrid ? <TitleCard key={title.id} title={title} priority={index < 8} variant="browse" /> : <LibraryTitleRow key={title.id} title={title} priority={index < 8} />} /></div>
+          renderItem={(title, index) => isGrid ? <CatalogueArtCard key={title.id} title={title} priority={index < 8} onInfo={setInfoTitle} /> : <LibraryTitleRow key={title.id} title={title} priority={index < 8} onInfo={setInfoTitle} />} /></div>
         {moreError ? <p className="moon-inline-error" role="status">{moreError}</p> : null}
         {shownPage.pageInfo.hasMore ? <div className="moon-browse-load-more"><button className="moon-button" type="button" disabled={loadingMore || pending || Boolean(error)}
           onClick={loadMore}>{loadingMore ? "Loading…" : moreError ? "Retry loading more" : "Load more"}</button></div> : null}
       </> : !error && shownPage && !pending ? <><EmptyView title="No titles match these filters" detail="Try a different search, type, or letter." />
         <button type="button" className="moon-button" onClick={reset}>Reset filters</button></> : null}
     </section>
+    {infoTitle && shownPage ? <CatalogueInfoPanel key={infoTitle.id} title={infoTitle} onClose={closeInfo} /> : null}
   </div>;
 };
 export default CataloguePageClient;
