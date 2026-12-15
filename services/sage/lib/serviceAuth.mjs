@@ -6,8 +6,7 @@ const getBearerToken = (header) => {
   if (!header) {
     return "";
   }
-  const [scheme, token] = String(header).split(" ");
-  return scheme?.toLowerCase() === "bearer" ? token || "" : "";
+  return /^Bearer ([^\s]+)$/i.exec(String(header))?.[1] || "";
 };
 
 /**
@@ -20,6 +19,10 @@ const getBearerToken = (header) => {
  */
 export const createServiceAuth = (config) => {
   const isWorker = name => /^scriptarr-raven-worker(?:-[a-z][a-z0-9-]{0,31})?$/.test(name);
+  const isTelemetry = name => /^scriptarr-host-metrics-[a-z][a-z0-9-]{0,31}$/.test(name);
+  const telemetry = config.conversionTelemetryIdentities || {};
+  if (!telemetry || typeof telemetry !== "object" || Array.isArray(telemetry) || Object.entries(telemetry).some(([name, host]) => !isTelemetry(name) || !config.serviceTokens?.[name] || !/^[A-Za-z0-9_-]{1,100}$/.test(host)) || new Set(Object.values(telemetry)).size !== Object.keys(telemetry).length) throw new Error("Host metrics credentials require distinct assigned host identities.");
+  for (const [name, token] of Object.entries(config.serviceTokens || {})) if (isTelemetry(name) && (!telemetry[name] || typeof token !== "string" || !token || /\s/.test(token) || Object.entries(config.serviceTokens).some(([other, value]) => other !== name && String(value).trim().split(/\s+/)[0] === token))) throw new Error("Host metrics credentials must be distinct, whitespace-free and host-bound.");
   for (const [name, token] of Object.entries(config.serviceTokens || {})) if (isWorker(name) && token && Object.entries(config.serviceTokens).some(([other, value]) => other !== name && value === token)) throw new Error("Every conversion worker service token must be distinct from every other service identity.");
   const identities = config.conversionWorkerIdentities || {};
   if (!identities || typeof identities !== "object" || Array.isArray(identities)
@@ -37,7 +40,7 @@ export const createServiceAuth = (config) => {
     return async (req, res, next) => {
       const token = getBearerToken(req.headers.authorization);
       const identity = tokenToService.get(token);
-      const serviceName = isWorker(identity) ? "scriptarr-raven-worker" : identity;
+      const serviceName = isWorker(identity) ? "scriptarr-raven-worker" : isTelemetry(identity) ? "scriptarr-host-metrics" : identity;
       if (!serviceName) {
         res.status(401).json({error: "Missing or invalid service token."});
         return;
@@ -48,6 +51,7 @@ export const createServiceAuth = (config) => {
       }
       req.serviceName = serviceName;
       if (isWorker(identity)) req.conversionWorkerId = identities[identity];
+      if (isTelemetry(identity)) req.telemetryHostId = telemetry[identity];
       next();
     };
   };

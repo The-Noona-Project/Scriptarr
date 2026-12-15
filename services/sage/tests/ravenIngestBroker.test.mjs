@@ -199,7 +199,8 @@ test("dedicated worker HTTPS validates trust and excludes settings/coordinator/r
   });
   assert.equal(await get("/api/internal/raven-ingest/workers/status"), 200);
   assert.equal(await get("/api/internal/raven-ingest/workers/status", "scriptarr-raven"), 403);
-  for (const pathname of ["/api/internal/raven-ingest/jobs", "/api/internal/raven-ingest/pool", "/api/internal/raven-ingest/content-reset/apply", "/api/moon-v3/admin/settings"]) assert.equal(await get(pathname), 404);
+  for (const pathname of ["/api/internal/raven-ingest/jobs", "/api/internal/raven-ingest/content-reset/apply", "/api/moon-v3/admin/settings"]) assert.equal(await get(pathname), 404);
+  assert.equal(await get("/api/internal/raven-ingest/pool"), 403);
   await assert.rejects(get("/api/internal/raven-ingest/workers/status", "scriptarr-raven-worker", false), /self.signed|certificate/i);
   assert.equal(await get("/api/internal/jobs", "scriptarr-warden"), 200);
   assert.equal(await get("/api/internal/jobs", "scriptarr-raven-worker"), 403);

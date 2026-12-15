@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import {resolveServicePlan} from "../config/servicePlan.mjs";
 import {resourceLimitsMatchExtraArgs, createManagedStackRuntime} from "../core/managedStackRuntime.mjs";
 import {createClusterRuntime} from "../core/clusterRuntime.mjs";
+import {createConversionAdmissionRuntime} from "../core/conversionAdmissionRuntime.mjs";
+import {createHostMetricsSampler} from "../core/hostMetricsSampler.mjs";
+import {createConversionJobs, createMemoryConversionRepository} from "../../vault/lib/conversionJobs.mjs";
 
 const topology = {primaryHostId: "core", hosts: [
   {id: "core", address: "192.168.50.6", agentUrl: "https://192.168.50.6:4401", services: ["scriptarr-mysql", "scriptarr-vault", "scriptarr-sage", "scriptarr-moon", "scriptarr-raven"]},
@@ -45,6 +48,116 @@ test("multiple workers retain legacy identity, separate quotas and credentials, 
   duplicate["scriptarr-raven-worker-local-pc"].serviceToken = environment().SCRIPTARR_RAVEN_WORKER_SERVICE_TOKEN;
   assert.throws(() => resolveServicePlan({env: {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WORKERS: JSON.stringify(duplicate)}}), /distinct/);
   assert.throws(() => resolveServicePlan({env: {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: "4"}}), /assigned lanes/);
+});
+
+test("six and seven lane plans bound resources while managed Vault configuration remains stable", () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true", SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: "3"};
+  const extras = JSON.parse(env.SCRIPTARR_RAVEN_WORKERS); extras["scriptarr-raven-worker-local-pc"].chapterConcurrency = 3; env.SCRIPTARR_RAVEN_WORKERS = JSON.stringify(extras);
+  const six = resolveServicePlan({env}), seven = resolveServicePlan({env: {...env, SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: "4"}});
+  assert.deepEqual(find(six, "scriptarr-vault").env, find(seven, "scriptarr-vault").env);
+  assert.equal(find(six, "scriptarr-vault").env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY, "true");
+  for (const worker of [find(six, "scriptarr-raven-worker"), find(six, "scriptarr-raven-worker-local-pc")]) assert.deepEqual(worker.extraArgs.slice(0, 6), ["--cpus", "6", "--memory", "8g", "--memory-swap", "8g"]);
+  assert.deepEqual(find(seven, "scriptarr-raven-worker").extraArgs.slice(0, 6), ["--cpus", "8", "--memory", "10g", "--memory-swap", "10g"]);
+  assert.throws(() => resolveServicePlan({env: {...env, SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: "9"}}), /capacity/);
+});
+
+test("broker drain survives a lost response and finishes publication before replacement can proceed", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"};
+  let clock = Date.now(), loseResponse = true, publishDuringWait = false;
+  const store = createConversionJobs({repository: createMemoryConversionRepository({now: () => clock}), managedCapacity: true, now: () => clock, publishChapter: async (_tx, _job, chapter) => chapter});
+  const transport = async (url, options) => {
+    assert.equal(options.headers.Authorization, "Bearer isolated-WARDEN-credential");
+    const route = new URL(url).pathname.split("raven-ingest")[1], body = options.body ? JSON.parse(options.body) : null;
+    try {
+      const result = route === "/pool" ? await store.getConversionPool() : route === "/control/plan" ? await store.applyConversionPlan(body) : await store.controlConversionWorker(body);
+      if (route === "/control/action" && body.action === "drain" && loseResponse) {loseResponse = false; throw new TypeError("isolated response loss");}
+      return Response.json(result);
+    } catch (error) { if (error instanceof TypeError) throw error; return Response.json({error: error.message}, {status: error.status || 500}); }
+  };
+  const request = {workerId: "local-pc", instanceId: "old-instance", claimId: "claim", leaseToken: "L".repeat(40), capabilities: {format: "webp", profileVersion: 1, selfTestPassed: true, chapterConcurrency: 1}};
+  let job, leased;
+  const runtime = createConversionAdmissionRuntime({env, fetchImpl: transport, now: () => clock, wait: async ms => {
+    clock += ms;
+    if (!publishDuringWait || !leased) return;
+    publishDuringWait = false;
+    await store.submitConversionJob(job.jobId, {...request, epoch: leased.lease.epoch, artifact: {sha256: "b".repeat(64), manifestSha256: "c".repeat(64), size: 1, pageCount: 1, segmentCount: 1}});
+    await store.publishConversionJob(job.jobId, {epoch: leased.lease.epoch, artifactSha256: "b".repeat(64)});
+    await store.completeConversionJob(job.jobId, {epoch: leased.lease.epoch, artifactSha256: "b".repeat(64), chapter: {id: "chapter", ingestStatus: "ready"}});
+  }});
+  await runtime.syncPlan();
+  const policy = store ? (await store.getConversionPool()).control : null;
+  assert.ok(policy.configured);
+  // MySQL JSON key ordering must not cause a new plan or runtime reload every tick.
+  const reorderedEnv = {...env, SCRIPTARR_HOST_METRICS_ROLES: JSON.stringify({"local-pc": "worker", ai: "worker", core: "storage"})};
+  const samePlan = createConversionAdmissionRuntime({env: reorderedEnv, fetchImpl: transport});
+  await samePlan.syncPlan(); assert.equal((await store.getConversionPool()).control.revision, policy.revision);
+  job = await store.createConversionJob({input: {titleId: "title", chapterId: "chapter", sourceFingerprint: {sha256: "a".repeat(64), size: 1}, sourcePageCount: 1, archiveName: "chapter.cbz", entries: ["001.png"]}});
+  leased = await store.claimConversionJob(request);
+  publishDuringWait = true;
+  const descriptor = find(resolveServicePlan({env}), "scriptarr-raven-worker-local-pc"), operation = await runtime.begin(descriptor);
+  assert.equal((await store.getConversionJob(job.jobId)).status, "completed");
+  assert.equal((await store.getConversionPool()).workers.find(w => w.workerId === "local-pc").state, "drained");
+  await store.heartbeatConversionWorker({...request, instanceId: "replacement-instance"});
+  await runtime.finish(descriptor, operation);
+  assert.equal((await store.getConversionPool()).control.drains["local-pc"], undefined);
+});
+
+test("worker replacement preserves owner drains without cancelling live leases", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"};let clock = Date.now();
+  const policy = {revision: 1, configured: true, drains: {"local-pc": {id: "owner-drain", reason: "owner"}}};
+  const runtime = createConversionAdmissionRuntime({env, now: () => clock, wait: async () => {clock += 21 * 60000;}, fetchImpl: async () => Response.json({control: policy, workers: []})});
+  const descriptor = find(resolveServicePlan({env}), "scriptarr-raven-worker-local-pc");
+  await assert.rejects(runtime.begin(descriptor), /owner drain/);
+  assert.equal(await runtime.recover(descriptor), null);
+  assert.equal(policy.drains["local-pc"].id, "owner-drain");
+});
+
+test("a drain timeout retains maintenance ownership and never authorizes deletion", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"}; let clock = Date.now();
+  const policy = {revision: 1, configured: true, drains: {}}, calls = [];
+  const runtime = createConversionAdmissionRuntime({env, now: () => clock, wait: async () => {clock += 21 * 60000;}, fetchImpl: async (url, options) => {
+    const path = new URL(url).pathname; calls.push(path);
+    if (path.endsWith("/action")) {const body = JSON.parse(options.body); policy.drains[body.workerId] = {id: body.requestId, reason: body.reason, targetFingerprint: body.targetFingerprint, previousInstanceId: "old"}; policy.revision++; return Response.json(policy);}
+    return Response.json({control: policy, workers: [{workerId: "local-pc", state: "draining", activeJobs: 1}]});
+  }});
+  const descriptor = find(resolveServicePlan({env}), "scriptarr-raven-worker-local-pc");
+  await assert.rejects(runtime.begin(descriptor), /timed out.*preserved/);
+  assert.equal(policy.drains["local-pc"].reason, "maintenance");
+  assert(calls.every(path => /\/(pool|action)$/.test(path)));
+});
+
+test("host sampler reports deltas and numeric worker memory without process or activity data", async () => {
+  let sampled = 0;
+  const sample = createHostMetricsSampler({workerNames: ["scriptarr-raven-worker"], read: async path => path.endsWith("meminfo") ? "MemAvailable: 16777216 kB\n" : ++sampled === 1 ? "cpu 100 0 20 800 80 0 0 0\n" : "cpu 130 0 30 840 100 0 0 0\n", docker: async args => {
+    assert.deepEqual(args.slice(0, 3), ["stats", "--no-stream", "--format"]); return {stdout: '{"MemPerc":"24.5%"}\n'};
+  }});
+  assert.equal(await sample(), null); const result = await sample();
+  assert.deepEqual(result, {cpuPercent: 40, ioWaitPercent: 20, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .245});
+});
+
+test("default telemetry responsibility excludes a separate bot/model host without conversion workers", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"}, placement = JSON.parse(env.SCRIPTARR_WARDEN_TOPOLOGY);
+  placement.hosts[1].services = ["scriptarr-raven-worker"];
+  placement.hosts.push({id: "bots", address: "192.168.50.9", agentUrl: "https://192.168.50.9:4401", services: ["scriptarr-oracle", "scriptarr-portal"]});
+  env.SCRIPTARR_WARDEN_TOPOLOGY = JSON.stringify(placement);
+  let saved;
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith("/pool")) return Response.json({control: {revision: 0, configured: false}});
+    saved = JSON.parse(options.body); return Response.json({revision: 1});
+  };
+  await createConversionAdmissionRuntime({env, fetchImpl}).syncPlan();
+  assert.deepEqual(saved.hostRoles, {core: "storage", ai: "worker", "local-pc": "worker"});
+  const background = createConversionAdmissionRuntime({env: {...env, SCRIPTARR_WARDEN_HOST_ID: "bots"}, fetchImpl: async () => assert.fail("A non-conversion host must not submit worker telemetry"), sampleHost: async () => assert.fail("No worker counters exist here")});
+  const stop = background.start(); await new Promise(resolve => setTimeout(resolve, 10)); stop();
+});
+
+test("conversion control honors a deployment's configured Sage port", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true", SCRIPTARR_SAGE_PORT: "3904"};
+  const runtime = createConversionAdmissionRuntime({env, fetchImpl: async (url, options) => {
+    assert.equal(new URL(url).port, "3904");
+    return Response.json(options.body ? {revision: 1} : {control: {revision: 0, configured: false}});
+  }});
+  await runtime.syncPlan();
 });
 
 test("worker-only steward needs no database, Discord, coordinator, or provider credentials", () => {
@@ -148,7 +261,7 @@ test("two chapter lanes share one authoritative deployment bound without changin
   assert.equal(worker.env.SCRIPTARR_RAVEN_WEBP_QUALITY, "85");
   assert.equal(worker.env.SCRIPTARR_RAVEN_WEBP_METHOD, "4");
   assert.equal(find(resolveServicePlan({env: environment()}), "scriptarr-vault").env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY, "1");
-  for (const value of ["0", "3", "8", "2.0", "invalid"]) assert.throws(() => resolveServicePlan({env: {...environment(), SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: value}}), /concurrency/);
+  for (const value of ["0", "5", "8", "2.0", "invalid"]) assert.throws(() => resolveServicePlan({env: {...environment(), SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY: value}}), /concurrency/);
 });
 
 test("worker token reaches only Sage and TLS is exact-file/read-only with unchanged ordinary ports", () => {
@@ -252,4 +365,16 @@ test("remote ingest degradation preserves core health and worker updates route o
   const foreign = createClusterRuntime({env: environment(), local, client: {request: async () => ({warden: {dockerSocketAvailable: true},
     managedServices: [{name: "scriptarr-raven-worker", running: true, health: "healthy", managed: false}]})}});
   assert.equal((await foreign.getRuntime()).ingestDegraded, true);
+});
+
+
+test("empty telemetry overrides keep full host coverage and incomplete role changes are rejected", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true", SCRIPTARR_HOST_METRICS_ROLES: "{}"};
+  let plan;
+  await createConversionAdmissionRuntime({env, fetchImpl: async (_url, options) => {
+    if (!options.body) return Response.json({control: {revision: 0}});
+    plan = JSON.parse(options.body); return Response.json({});
+  }}).syncPlan();
+  assert.deepEqual(plan.hostRoles, {core: "storage", ai: "worker", "local-pc": "worker"});
+  await assert.rejects(createConversionAdmissionRuntime({env: {...env, SCRIPTARR_HOST_METRICS_ROLES: '{"core":"worker"}'}, fetchImpl: async () => Response.json({})}).syncPlan(), /Telemetry must cover/);
 });

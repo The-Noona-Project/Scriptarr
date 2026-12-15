@@ -136,3 +136,14 @@ projections together; interrupted acknowledgements can be retried without duplic
 ## Reader updates
 
 Vault preserves reader request participation and independent seen-update checkpoints. Only complete, readable chapter publications enter the update ledger; rebuilding pages does not create another update. Initial installation baselines existing chapters without replaying historical notifications. Request tracking and update acknowledgements preserve reading history, follows, saved titles, notification receipts, and downloaded content.
+
+
+### Conversion capacity safeguards
+
+Admin **Ingest** shows configured and admitted lanes, current workers, host resource counters, drain state and the
+last 30 minutes of published reader pages. The owner can drain/resume admissions without cancelling active chapters.
+Workers support 1–4 lanes each, with a shared ceiling of eight. Increasing limits requires a ready worker process
+and fresh host telemetry. A safety reduction retains work and lowers new admissions to the last validated limits;
+acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
+marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
+three per type), and existing archives, reader pages, title assignments and quality settings are preserved.

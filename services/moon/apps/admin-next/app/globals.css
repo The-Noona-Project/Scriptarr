@@ -355,10 +355,13 @@ select {
 .admin-page-surface,
 .queue-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 14px;
 }
 
 .admin-panel {
+  min-width: 0;
   border-radius: var(--admin-radius);
   padding: 16px;
 }

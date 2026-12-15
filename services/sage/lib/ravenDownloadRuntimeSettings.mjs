@@ -27,8 +27,8 @@ export const normalizeRavenDownloadRuntimeSettings = (value) => {
   const activeTitleDownloads = toInteger(value?.activeTitleDownloads, DEFAULT_ACTIVE_TITLE_DOWNLOADS);
   return {
     key: RAVEN_DOWNLOAD_RUNTIME_KEY,
-    activeTitleDownloadsPerType: Math.max(1, Math.min(2, toInteger(value?.activeTitleDownloadsPerType, 1))),
-    minActiveTitleDownloadsPerType: 1, maxActiveTitleDownloadsPerType: 2,
+    activeTitleDownloadsPerType: Math.max(1, Math.min(3, toInteger(value?.activeTitleDownloadsPerType, 1))),
+    minActiveTitleDownloadsPerType: 1, maxActiveTitleDownloadsPerType: 3,
     activeTitleDownloads: Math.max(MIN_ACTIVE_TITLE_DOWNLOADS, Math.min(MAX_ACTIVE_TITLE_DOWNLOADS, activeTitleDownloads)),
     minActiveTitleDownloads: MIN_ACTIVE_TITLE_DOWNLOADS,
     maxActiveTitleDownloads: MAX_ACTIVE_TITLE_DOWNLOADS
@@ -59,6 +59,6 @@ export const validateActiveTitleDownloads = (value) => {
  * @returns {{ok:boolean,value?:number,error?:string}} Validation result. */
 export const validateActiveTitleDownloadsPerType = value => {
   const normalized=typeof value === "number" ? String(value) : normalizeString(value);
-  return ["1","2"].includes(normalized) ? {ok:true,value:Number(normalized)}
-    : {ok:false,error:"activeTitleDownloadsPerType must be 1 or 2."};
+  return ["1","2","3"].includes(normalized) ? {ok:true,value:Number(normalized)}
+    : {ok:false,error:"activeTitleDownloadsPerType must be 1, 2 or 3."};
 };

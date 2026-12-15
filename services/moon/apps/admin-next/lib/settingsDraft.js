@@ -70,7 +70,7 @@ export const buildSettingsDraft = (data = {}) => ({
   },
   ravenDownloadRuntime: {
     activeTitleDownloads: Math.max(1, Math.min(8, Number.parseInt(String(data.ravenDownloadRuntime?.activeTitleDownloads ?? 2), 10) || 2)),
-    activeTitleDownloadsPerType: Math.max(1, Math.min(2, Number.parseInt(String(data.ravenDownloadRuntime?.activeTitleDownloadsPerType ?? 1), 10) || 1))
+    activeTitleDownloadsPerType: Math.max(1, Math.min(3, Number.parseInt(String(data.ravenDownloadRuntime?.activeTitleDownloadsPerType ?? 1), 10) || 1))
   },
   metadataProviders: normalizeProviderDraft(data.metadataProviders?.providers),
   downloadProviders: normalizeProviderDraft(data.downloadProviders?.providers),

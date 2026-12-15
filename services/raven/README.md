@@ -71,11 +71,11 @@ worker host. Selecting `SCRIPTARR_RAVEN_DERIVED_IMAGE_FORMAT=webp` implies remot
 assigned worker. `SCRIPTARR_RAVEN_REMOTE_INGEST_REQUIRED=true` also selects that policy. It waits when the worker is unavailable
 and never falls back to local encoding. The worker uses FFmpeg WebP quality `85`, method `4`, two encoder threads, one
 page at a time in each chapter. Warden's `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY` accepts `1` (default,
-two CPUs/4 GiB) or `2` (four CPUs/6 GiB). It also sets the global durable pool capacity, so two lanes can convert
+two CPUs/4 GiB), `2` (four CPUs/6 GiB), `3` (six CPUs/8 GiB), or `4` (eight CPUs/10 GiB). Independently admitted lanes can convert
 different chapters without changing quality, job identities, or completed pages. Lowering capacity never cancels live
 leases. The worker has disposable scratch only and reaches Sage over verified TLS.
 
-Multiple worker hosts can contribute up to four chapter lanes in total. The coordinator continues to download,
+Multiple worker hosts can contribute up to eight chapter lanes in total. The coordinator continues to download,
 schedule, validate and publish chapters; workers only convert their leased input and return validated WebP artifacts.
 A bounded desktop worker adds capacity without mounting the library. Worker sleep, disconnects and restarts preserve
 canonical archives and completed pages. Administration diagnostics show each worker's lanes, live progress and stage
@@ -329,9 +329,20 @@ Owned bulk-download state is acknowledged as one durable checkpoint; a lost ackn
 checkpoint. Existing archives and ready reader pages remain reusable through recovery.
 
 
-Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–2 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
+Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–3 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
 
 Protected-network recovery preserves those exact source holds. New, changed, missing or unpersisted work still requires explicit recovery.
 Bulk status messages remain available after database round trips, including the reason a run needs attention.
+
+
+### Conversion capacity safeguards
+
+Admin **Ingest** shows configured and admitted lanes, current workers, host resource counters, drain state and the
+last 30 minutes of published reader pages. The owner can drain/resume admissions without cancelling active chapters.
+Workers support 1–4 lanes each, with a shared ceiling of eight. Increasing limits requires a ready worker process
+and fresh host telemetry. A safety reduction retains work and lowers new admissions to the last validated limits;
+acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
+marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
+three per type), and existing archives, reader pages, title assignments and quality settings are preserved.

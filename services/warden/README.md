@@ -14,8 +14,9 @@ containers through the Docker socket. Outside test mode, Warden should not be pu
 default public first-party surface.
 
 Distributed WebP conversion can use multiple worker hosts, with up to four conversion lanes in total and one or two
-lanes per worker. Each worker has its own restricted credential and CPU/memory limits. A desktop can contribute a
-single bounded lane; putting it to sleep leaves the other workers available and preserves downloaded content.
+lanes per worker. Each worker has its own restricted credential and CPU/memory limits. A desktop can contribute one
+or two bounded lanes after checking available resources; putting it to sleep leaves the other workers available and
+preserves downloaded content. Finish and publish active chapters before recreating a worker to change its lane count.
 See [ServerAdmin.md](../../ServerAdmin.md#webp-coordinator-and-ingestion-worker) for setup and recovery.
 
 Warden no longer pulls or starts LocalAI on first boot. It exposes manual LocalAI configuration, install, start, and
@@ -185,8 +186,8 @@ can independently pin that artifact; it otherwise inherits the coordinator image
 download mount, Docker socket, GPU access or VPN capability.
 
 Set `SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY` consistently on both Wardens: `1` (default) uses 2 CPUs/4 GiB;
-`2` uses 4 CPUs/6 GiB and two independent chapter lanes. The combined memory/swap ceiling matches memory, and
-the JVM heap remains 1536 MiB for native headroom. Warden injects the same global pool bound into Vault. Each chapter
+`2` uses 4 CPUs/6 GiB, `3` uses 6 CPUs/8 GiB, and `4` uses 8 CPUs/10 GiB. The combined memory/swap ceiling matches memory, and
+the JVM heap remains 1536 MiB for native headroom. Managed deployments publish independent admission limits through the broker; changing capacity does not restart storage. Each chapter
 keeps one page at a time, two encoder threads, and the unchanged q85/m4 profile. Only `raven-worker/scratch`
 and `raven-worker/logs` are writable mounts. Missing worker capacity waits without enabling Plex encoding; reader
 services remain available. A matching unhealthy worker is reported rather than repeatedly recreated.
@@ -217,3 +218,17 @@ with an old CPU-only LocalAI backend cached under `/data/backends`, Oracle rejec
 GPU-capable runtime instead.
 
 Core Scriptarr data can live entirely on array storage. Health includes mounted-storage capacity/inode readiness and local dependency readiness. Keep one canonical Warden per host: the supported replacement helper preserves private restore manifests instead of accumulating renamed backup containers. Retire separately reviewed obsolete containers while preserving their data mounts and required images.
+
+
+### Conversion capacity safeguards
+
+Admin **Ingest** shows configured and admitted lanes, current workers, host resource counters, drain state and the
+last 30 minutes of published reader pages. The owner can drain/resume admissions without cancelling active chapters.
+Workers support 1–4 lanes each, with a shared ceiling of eight. Increasing limits requires a ready worker process
+and fresh host telemetry. A safety reduction retains work and lowers new admissions to the last validated limits;
+acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
+marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
+three per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+
+Worker updates wait for active chapters and publication before replacing a container. Interrupted updates recover
+their existing drain, including same-tag updates, and overlapping updates run in order for each worker.

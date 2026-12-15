@@ -55,7 +55,7 @@ final class TitleTaskScheduler {
     synchronized void resize(int limit) { this.limit = limit; dispatch(); }
 
     /** Apply the bulk type cap live; reductions drain existing titles. @param value normalized type cap */
-    synchronized void resizePerType(int value) { perTypeLimit = Math.max(1, Math.min(2, value)); dispatch(); }
+    synchronized void resizePerType(int value) { perTypeLimit = Math.max(1, Math.min(3, value)); dispatch(); }
 
     /** @param task queued execution @return whether it was removed before dispatch */
     synchronized boolean remove(Task task) { return pending.remove(task); }

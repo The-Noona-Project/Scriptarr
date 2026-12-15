@@ -6,6 +6,7 @@ import {isNoonaPrivacyCommand} from "./noonaChatMemory.mjs";
 import {registerDiscordWorkflowRoutes} from "./registerDiscordWorkflowRoutes.mjs";
 import {createDownloadAllBroker, downloadAllRequestIdError, registerDownloadAllNotificationRoutes} from "./downloadAllBroker.mjs";
 import {registerRavenIngestBroker} from "./registerRavenIngestBroker.mjs";
+import {applyConversionDownloadAdmission} from "./conversionSafetyRuntime.mjs";
 import {registerReleaseFeedRoutes} from "./registerReleaseFeedRoutes.mjs";
 import {registerReaderEngagementRoutes} from "./registerReaderEngagementRoutes.mjs";
 import {registerNotificationRoleRoutes} from "./notificationRoleRoutes.mjs";
@@ -1536,7 +1537,8 @@ export const registerInternalBrokerRoutes = (app, {
   }));
 
   app.get("/api/internal/vault/settings/:key", withService(requireService, ["scriptarr-oracle", "scriptarr-raven", "scriptarr-warden"], async (req, res) => {
-    res.json(await vaultClient.getSetting(req.params.key));
+    const setting = await vaultClient.getSetting(req.params.key);
+    res.json(req.params.key === "raven.download.runtime" && config.managedConversionCapacity ? await applyConversionDownloadAdmission(vaultClient, setting) : setting);
   }));
 
   app.put("/api/internal/vault/settings/:key", withService(requireService, ["scriptarr-raven", "scriptarr-warden"], async (req, res) => {

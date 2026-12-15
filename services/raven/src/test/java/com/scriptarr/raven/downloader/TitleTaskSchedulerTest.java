@@ -58,6 +58,24 @@ class TitleTaskSchedulerTest {
         } finally {release.countDown();scheduler.shutdownNow();}
     }
 
+    /** Three type lanes never exceed eight global titles, and a reduction drains existing work.
+     * @throws Exception if a scheduler barrier is missed */
+    @Test void threePerTypeRetainsTheGlobalEightTitleBound() throws Exception {
+        TitleTaskScheduler scheduler = new TitleTaskScheduler(8);
+        CountDownLatch started = new CountDownLatch(8), release = new CountDownLatch(1), ninth = new CountDownLatch(1);
+        try {
+            scheduler.resizePerType(3); scheduler.admit("run", true, Set.of("a"));
+            for (int index = 0; index < 8; index++) {
+                String type = List.of("manga", "manhwa", "manhua").get(index / 3);
+                scheduler.execute(new Work(index, "run", "a", type, () -> {started.countDown(); await(release);}));
+            }
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            scheduler.execute(new Work(9, "run", "a", "manhua", ninth::countDown));
+            assertFalse(ninth.await(100, TimeUnit.MILLISECONDS));
+            scheduler.resizePerType(2); release.countDown(); assertTrue(ninth.await(3, TimeUnit.SECONDS));
+        } finally {release.countDown(); scheduler.shutdownNow();}
+    }
+
     /** Closing admission holds accepted work; a new window cannot start an unapproved letter.
      * @throws Exception on missed execution */
     @Test void pauseAndWindowBoundariesHoldQueuedWork() throws Exception {

@@ -46,10 +46,19 @@ export const registerRavenIngestBroker = (app, {config, vaultClient, requireServ
   const send = async (res, pending, map = value => value) => {
     const response = await pending;
     if (response.status === 204) { res.status(204).end(); return; }
+    if (response.status >= 500) { res.status(503).json({error: "Conversion storage is temporarily unavailable.", code: response.payload?.code || "CONVERSION_STORE_UNAVAILABLE"}); return; }
     res.status(response.status).json(map(response.payload));
   };
   const jobPath = req => `/jobs/${encodeURIComponent(req.params.jobId)}`;
   route("get", "/pool", [...COORDINATOR, "scriptarr-warden"], (_req, res) => send(res, call("GET", "/pool")));
+  route("post", "/control/plan", ["scriptarr-warden"], (req, res) => send(res, call("POST", "/control/plan", req.body)));
+  route("post", "/control/action", ["scriptarr-warden"], (req, res) => send(res, call("POST", "/control/action", req.body)));
+  route("post", "/control/evaluate", ["scriptarr-warden"], (_req, res) => send(res, call("POST", "/control/evaluate", {})));
+  route("get", "/reader-metrics", ["scriptarr-warden"], (_req, res) => res.json(app.locals.conversionReaderMetrics?.read() || {sampleCount: 0}));
+  route("post", "/telemetry", ["scriptarr-warden", "scriptarr-host-metrics"], (req, res) => {
+    if (req.serviceName === "scriptarr-host-metrics" && (!secureWorkerTransport(req) || req.body.hostId !== req.telemetryHostId)) throw fail(403, "CONVERSION_TELEMETRY_IDENTITY", "Metrics require the assigned host and verified HTTPS.");
+    return send(res, call("POST", "/telemetry", req.body));
+  });
   route("get", "/titles/:titleId/worker", [...COORDINATOR, "scriptarr-warden"], (req, res) => send(res, call("GET", `/titles/${encodeURIComponent(req.params.titleId)}/worker`)));
   route("post", "/titles/:titleId/worker", [...COORDINATOR, "scriptarr-warden"], (req, res) => send(res, call("POST", `/titles/${encodeURIComponent(req.params.titleId)}/worker`, req.body)));
   route("get", "/workers/status", WORKER, (_req, res) => res.json({ok: true, protocolVersion: 1, format: "webp"}));
@@ -61,6 +70,7 @@ export const registerRavenIngestBroker = (app, {config, vaultClient, requireServ
   route("post", "/jobs/:jobId/lease", COORDINATOR, (req, res) => send(res, call("POST", `${jobPath(req)}/lease`, {...req.body, leaseToken: req.headers["x-scriptarr-lease-token"]})));
   route("post", "/jobs/:jobId/heartbeat", [...COORDINATOR, ...WORKER], (req, res) => send(res, call("POST", `${jobPath(req)}/heartbeat`, {...req.body, leaseToken: req.headers["x-scriptarr-lease-token"], coordinator: req.serviceName === "scriptarr-raven"}), value => req.serviceName === "scriptarr-raven-worker" ? workerView(value) : value));
   route("post", "/jobs/:jobId/fail", WORKER, (req, res) => send(res, call("POST", `${jobPath(req)}/fail`, {...req.body, leaseToken: req.headers["x-scriptarr-lease-token"]}), workerView));
+  route("post", "/jobs/:jobId/timings", WORKER, (req, res) => send(res, call("POST", `${jobPath(req)}/timings`, {...req.body, leaseToken: req.headers["x-scriptarr-lease-token"]}), workerView));
   for (const suffix of ["submit", "publish", "complete", "cancel", "retry"]) route("post", `/jobs/:jobId/${suffix}`, COORDINATOR,
     (req, res) => send(res, call("POST", `${jobPath(req)}/${suffix}`, {...req.body, ...(suffix === "submit" ? {leaseToken: req.headers["x-scriptarr-lease-token"]} : {})})));
   for (const suffix of ["preview", "begin", "apply", "finish"]) route("post", `/content-reset/${suffix}`, COORDINATOR, (req, res) => send(res, call("POST", `/content-reset/${suffix}`, req.body)));

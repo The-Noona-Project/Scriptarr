@@ -328,7 +328,7 @@ notifications, downloads and account access survive this operation. Old tabs mus
 Reader and cover loading use bounded catalogue reads so browsing does not require loading every title's chapters.
 
 
-Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–2 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
+Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–3 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
 
@@ -337,3 +337,17 @@ Queue recovery controls retain the title's bulk-run ownership and source-failure
 ## Reader request and follow controls
 
 Readers can track a shared request explicitly, inspect its progress, and opt out of following it after completion. A tracked request retains its original owner and moderation rules. Completion notifications remain separate from future chapter DMs. Following and saved titles are shared between the website and Discord; chapter DMs can be muted without removing a follow. Website updates are marked seen independently of reading progress or Discord delivery. Existing alert preferences and historical requests are preserved.
+
+
+### Conversion capacity safeguards
+
+Admin **Ingest** shows configured and admitted lanes, current workers, host resource counters, drain state and the
+last 30 minutes of published reader pages. The owner can drain/resume admissions without cancelling active chapters.
+Workers support 1–4 lanes each, with a shared ceiling of eight. Increasing limits requires a ready worker process
+and fresh host telemetry. A safety reduction retains work and lowers new admissions to the last validated limits;
+acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
+marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
+three per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+
+If a saved conversion control cannot refresh the downloader immediately, the admin page reports a pending refresh.
+Background retries retain the running limits until the authoritative settings can be read successfully.

@@ -12,6 +12,7 @@ import {createClusterRuntime} from "./clusterRuntime.mjs";
 import {storageReadiness} from "./storageReadiness.mjs";
 import {resolveHostFilesystemPath} from "../filesystem/storageLayout.mjs";
 import {isRavenWorkerService} from "../config/workerIdentity.mjs";
+import {createConversionAdmissionRuntime} from "./conversionAdmissionRuntime.mjs";
 
 /**
  * Assemble the Warden runtime object shared by the API routes and the repo
@@ -55,10 +56,13 @@ export const createWardenRuntime = ({
   logTailRuntimeFactory = createLogTailRuntime,
   localAiRuntimeFactory = createLocalAiRuntime,
   managedStackRuntimeFactory = createManagedStackRuntime,
-  updateRuntimeFactory = createUpdateRuntime
+  updateRuntimeFactory = createUpdateRuntime,
+  conversionAdmissionRuntimeFactory = createConversionAdmissionRuntime
 } = {}) => {
   const config = resolveWardenServerConfig({env});
   const logger = loggerFactory("WARDEN", {env});
+  const conversionAdmission = conversionAdmissionRuntimeFactory({env, logger});
+  let stopConversionAdmission = null;
   const logTails = logTailRuntimeFactory({env});
   const localAi = localAiRuntimeFactory({
     env,
@@ -87,7 +91,12 @@ export const createWardenRuntime = ({
     config,
     logger,
     initialize: async () => {
+      if (conversionAdmission.enabled) { stopConversionAdmission?.(); stopConversionAdmission = conversionAdmission.start(); }
       await managedStack.initialize();
+      if (conversionAdmission.enabled) {
+        try { await conversionAdmission.syncPlan(); }
+        catch { logger.warn?.("Conversion plan publication is waiting for its broker; core services remain available."); }
+      }
       try {
         if (resolveWardenRuntimeSnapshot({env}).installMode !== "worker-only") await localAi.initialize();
       } catch (error) {

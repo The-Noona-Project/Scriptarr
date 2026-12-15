@@ -267,8 +267,13 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
   const resolvedContainerNamePrefix = resolveContainerNamePrefix({env, containerNamePrefix});
   const workers = resolveRavenWorkerPlans({env, topology, serviceTokens, storageLayout, containerNameFor});
   const worker = workers[0];
+  const conversionPoolCapacity = resolveWebpPoolCapacity(env, workers);
   const workerLimits = Object.fromEntries(workers.map(item => [item.env.SCRIPTARR_RAVEN_WORKER_ID, Number(item.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY)]));
   const sageTokens = {...serviceTokens, ...Object.fromEntries(workers.map(item => [item.name, item.env.SCRIPTARR_SERVICE_TOKEN]))};
+  const metricsTokens = JSON.parse(env.SCRIPTARR_HOST_METRICS_TOKENS || "{}"), metricsIdentities = JSON.parse(env.SCRIPTARR_HOST_METRICS_IDENTITIES || "{}");
+  if (!metricsTokens || typeof metricsTokens !== "object" || Array.isArray(metricsTokens) || Object.entries(metricsTokens).some(([name, token]) => !/^scriptarr-host-metrics-[a-z][a-z0-9-]{0,31}$/.test(name) || typeof token !== "string" || !token || /\s/.test(token) || !metricsIdentities[name] || Object.values(sageTokens).some(value => String(value).trim().split(/\s+/)[0] === token)) || new Set(Object.values(metricsTokens)).size !== Object.keys(metricsTokens).length) throw new Error("Host metrics tokens must be distinct, whitespace-free and host-bound.");
+  Object.assign(sageTokens, metricsTokens);
+  const managedConversionCapacity = env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY === "true";
   let sageWorkerTls = {};
   let sageWorkerMounts = [];
   let sageWorkerPort;
@@ -318,8 +323,7 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
     image: resolveServiceImage("scriptarr-vault", {env}),
     env: {
       SCRIPTARR_VAULT_DRIVER: env.SCRIPTARR_VAULT_DRIVER || "mysql",
-      SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: String(resolveWebpPoolCapacity(env, workers)),
-      ...(workers.length ? {SCRIPTARR_RAVEN_WEBP_WORKER_LIMITS: JSON.stringify(workerLimits)} : {}),
+      ...(managedConversionCapacity ? {SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"} : {SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY: String(conversionPoolCapacity), ...(workers.length ? {SCRIPTARR_RAVEN_WEBP_WORKER_LIMITS: JSON.stringify(workerLimits)} : {})}),
       ...mysqlEnv,
       SCRIPTARR_SERVICE_TOKENS: JSON.stringify(serviceTokens),
       SCRIPTARR_VAULT_PORT: String(vaultPort),
@@ -346,6 +350,8 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
       SCRIPTARR_PUBLIC_BASE_URL: publicBaseUrl,
       SCRIPTARR_SERVICE_TOKEN: serviceTokens["scriptarr-sage"],
       SCRIPTARR_SERVICE_TOKENS: JSON.stringify(sageTokens),
+      ...(managedConversionCapacity ? {SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"} : {}),
+      ...(Object.keys(metricsTokens).length ? {SCRIPTARR_HOST_METRICS_IDENTITIES: JSON.stringify(metricsIdentities)} : {}),
       ...(workers.length ? {SCRIPTARR_RAVEN_WORKER_IDENTITIES: JSON.stringify(Object.fromEntries(workers.map(item => [item.name, item.env.SCRIPTARR_RAVEN_WORKER_ID])))} : {}),
       ...sageWorkerTls,
       SCRIPTARR_DISCORD_CALLBACK_URL: callbackUrl,

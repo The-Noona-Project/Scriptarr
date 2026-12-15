@@ -1,5 +1,8 @@
 import {createHash, randomUUID, timingSafeEqual} from "node:crypto";
 import {conversionCapacity, conversionWorkerLimits} from "./conversionWorkers.mjs";
+import {createConversionControl} from "./conversionControl.mjs";
+import {conversionPressure, recordConversionTelemetry} from "./conversionTelemetry.mjs";
+import {publicationMetric, summarizePublications, PUBLICATION_WINDOW_MS} from "./conversionPublicationMetrics.mjs";
 import {createTitleAffinity} from "./conversionTitleAffinity.mjs";
 
 export const CONVERSION_LEASE_MS = 120000;
@@ -121,14 +124,15 @@ const rememberAcceptedPublication = job => {
 };
 
 /** Create authoritative conversion state transitions over a transactional repository. */
-export const createConversionJobs = ({repository, now = Date.now, publishChapter = null, repairChapter = null, capacity = 1, workerLimits = null}) => {
+export const createConversionJobs = ({repository, now = Date.now, publishChapter = null, repairChapter = null, capacity = 1, workerLimits = null, managedCapacity = false}) => {
   if (typeof capacity !== "number") throw new Error("Conversion pool capacity must be numeric.");
   conversionCapacity(capacity);
   const limits = conversionWorkerLimits(workerLimits);
   if (limits && capacity > Object.values(limits).reduce((sum, lanes) => sum + lanes, 0)) throw new Error("Conversion pool capacity cannot exceed assigned worker lanes.");
   const time = tx => Number.isFinite(tx.now) ? tx.now : now();
   const affinityEnabled = Boolean(limits && Object.keys(limits).length > 1);
-  const affinity = createTitleAffinity({enabled: affinityEnabled, limits, identifier, conflict, now: time});
+  const controls = createConversionControl({capacity, workerLimits: limits, managed: managedCapacity, now});
+  const affinityFor = policy => createTitleAffinity({enabled: Boolean(policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1) || affinityEnabled, limits: policy.configuredWorkerLimits || limits, identifier, conflict, now: time});
   const requireJob = async (tx, id) => {
     const job = await tx.get(identifier(id, "job id"));
     if (!job) fail(404, "CONVERSION_NOT_FOUND", "Conversion job not found.");
@@ -161,13 +165,15 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
   };
   const workerHeartbeat = async (tx, body, {existingOnly = false} = {}) => {
     const workerId = identifier(body.workerId, "worker id");
-    if (limits && !Object.hasOwn(limits, workerId)) fail(403, "CONVERSION_WORKER_UNASSIGNED", "This worker is not assigned conversion capacity.");
+    const configuredLimits = (await controls.read(tx)).configuredWorkerLimits;
+    if (!existingOnly && configuredLimits && !Object.hasOwn(configuredLimits, workerId)) fail(403, "CONVERSION_WORKER_UNASSIGNED", "This worker is not assigned conversion capacity.");
     const previous = await tx.getWorker?.(workerId);
     if (existingOnly && !previous) return;
     const capabilities = body.capabilities || previous?.capabilities || {};
     if (!existingOnly && (capabilities.format !== "webp" || capabilities.profileVersion !== 1 || typeof capabilities.selfTestPassed !== "boolean")) fail(400, "CONVERSION_INVALID", "A real WebP self-test result is required.");
+    if (capabilities.chapterConcurrency != null && ![1, 2, 3, 4].includes(capabilities.chapterConcurrency)) fail(400, "CONVERSION_INVALID", "Invalid actual worker lane count.");
     const worker = {workerId, instanceId: identifier(body.instanceId || previous?.instanceId || workerId, "worker instance id"),
-      capabilities: {format: capabilities.format, profileVersion: capabilities.profileVersion, selfTestPassed: capabilities.selfTestPassed === true},
+      capabilities: {format: capabilities.format, profileVersion: capabilities.profileVersion, selfTestPassed: capabilities.selfTestPassed === true, ...(capabilities.chapterConcurrency != null ? {chapterConcurrency: capabilities.chapterConcurrency} : {})},
       lastSeenAt: new Date(time(tx)).toISOString(), ...(body.hostId || previous?.hostId ? {hostId: identifier(body.hostId || previous.hostId, "host id")} : {})};
     await tx.putWorker?.(worker);
     return worker;
@@ -176,18 +182,30 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
     async getConversionPool() {
       const snapshot = await repository.pool();
       const current = snapshot.now ?? now();
-      return {capacity, titleAffinity: affinityEnabled, activeJobs: snapshot.jobs.filter(j => j.status === "running" && Date.parse(j.expiresAt) > current).length,
+      const policy = await controls.read({getControl: id => repository.getControl(id)}), telemetry = await repository.getControl("telemetry") || {hosts: {}};
+      const workers = policy.managed ? Array.from(new Set([...snapshot.workers.map(w => w.workerId), ...Object.keys(policy.configuredWorkerLimits || {})])).map(workerId => snapshot.workers.find(w => w.workerId === workerId) || {workerId, instanceId: null, lastSeenAt: null, capabilities: {format: "webp", selfTestPassed: false}}) : snapshot.workers;
+      return {capacity: policy.capacity, configuredCapacity: policy.configuredCapacity, control: controls.publicPolicy(policy), telemetry: Object.fromEntries(Object.entries(telemetry.hosts).map(([id, row]) => [id, {...row, history: row.history.slice(-10)}])), titleAffinity: affinityEnabled || Boolean(policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1), activeJobs: snapshot.jobs.filter(j => j.status === "running" && Date.parse(j.expiresAt) > current).length,
         queuedJobs: snapshot.jobs.filter(j => j.status === "queued" || (j.status === "running" && Date.parse(j.expiresAt) <= current)).length,
         resultReadyJobs: snapshot.jobs.filter(j => j.status === "result-ready").length, publishingJobs: snapshot.jobs.filter(j => j.status === "publishing").length,
-        workers: snapshot.workers.map(w => ({workerId: w.workerId, instanceId: w.instanceId, ready: (!limits || Object.hasOwn(limits, w.workerId)) && w.capabilities.selfTestPassed === true && Date.parse(w.lastSeenAt) + CONVERSION_LEASE_MS > current,
-          capacity: limits?.[w.workerId] ?? (limits ? 0 : capacity),
+        throughput: snapshot.throughput,
+        workers: workers.map(w => ({workerId: w.workerId, instanceId: w.instanceId, ready: (!policy.configuredWorkerLimits || Object.hasOwn(policy.configuredWorkerLimits, w.workerId)) && w.capabilities.selfTestPassed === true && Date.parse(w.lastSeenAt) + CONVERSION_LEASE_MS > current,
+          capacity: controls.admission(policy, w.workerId), configuredCapacity: policy.configuredWorkerLimits?.[w.workerId] ?? policy.configuredCapacity,
+          processCapacity: w.capabilities.chapterConcurrency ?? null,
+          state: policy.drains[w.workerId] ? snapshot.jobs.some(j => j.workerId === w.workerId && (j.status === "running" && Date.parse(j.expiresAt) > current || ["result-ready", "publishing"].includes(j.status))) ? "draining" : "drained" : policy.guard?.active ? "guarded" : "ready",
+          drain: policy.drains[w.workerId] || null,
+          queuedJobs: snapshot.jobs.filter(j => (j.assignedWorkerId || j.workerId) === w.workerId && (j.status === "queued" || j.status === "running" && Date.parse(j.expiresAt) <= current)).length,
+          idleReason: policy.drains[w.workerId] ? "Worker is draining; existing chapters may finish." : policy.guard?.active ? policy.guard.reason : !w.capabilities.selfTestPassed ? "Waiting for a successful WebP self-test." : Date.parse(w.lastSeenAt) + CONVERSION_LEASE_MS <= current ? "Worker heartbeat is unavailable." : snapshot.jobs.filter(j => j.workerId === w.workerId && j.status === "running" && Date.parse(j.expiresAt) > current).length >= controls.admission(policy, w.workerId) ? "All admitted lanes are busy." : snapshot.jobs.some(j => (j.assignedWorkerId || j.workerId) === w.workerId && j.status === "queued") ? "Waiting for a free global slot or next claim." : "No queued chapters assigned to this worker; title affinity is preserved.",
           activeJobs: snapshot.jobs.filter(j => j.workerId === w.workerId && j.status === "running" && Date.parse(j.expiresAt) > current).length,
           progress: snapshot.jobs.filter(j => j.workerId === w.workerId && j.status === "running" && Date.parse(j.expiresAt) > current).map(j => j.progress || {}),
           lastSeenAt: w.lastSeenAt, format: w.capabilities.format, ...(w.hostId ? {hostId: w.hostId} : {})}))};
     },
+    async applyConversionPlan(body) { return repository.transaction(tx => controls.plan(tx, body)); },
+    async controlConversionWorker(body) { return repository.transaction(tx => controls.action(tx, body)); },
+    async recordConversionTelemetry(body) { return repository.transaction(async tx => recordConversionTelemetry(tx, await controls.read(tx), body)); },
+    async evaluateConversionSafety() { return repository.transaction(tx => controls.evaluate(tx, async policy => conversionPressure(policy, (await tx.getControl("telemetry"))?.hosts || {}, time(tx)))); },
     async heartbeatConversionWorker(body) { return repository.transaction(tx => workerHeartbeat(tx, body)); },
     async getConversionTitleWorker(titleId) { return repository.transaction(tx => tx.getTitleWorker(identifier(titleId, "title id"))); },
-    async reassignConversionTitleWorker(titleId, body) { return repository.transaction(tx => affinity.reassign(tx, identifier(titleId, "title id"), body)); },
+    async reassignConversionTitleWorker(titleId, body) { return repository.transaction(async tx => affinityFor(await controls.read(tx)).reassign(tx, identifier(titleId, "title id"), body)); },
     async createConversionJob(body) {
       const normalized = normalizeConversionSpec(body);
       return repository.transaction(async tx => {
@@ -224,8 +242,9 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
           return {job: publicJob(previous), lease: {...previous.lease, renewAfterSeconds: LEASE_RENEW_SECONDS}};
         }
         const jobs = await tx.list();
+        const policy = await controls.read(tx), affinity = affinityFor(policy);
         const active = jobs.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx));
-        if (active.length >= capacity || limits && active.filter(job => job.lease.workerId === workerId).length >= limits[workerId]) return null;
+        if (!policy.configured || active.length >= policy.capacity || active.filter(job => job.lease.workerId === workerId).length >= controls.admission(policy, workerId)) return null;
         const candidates = jobs.filter(job => job.status === "queued" || (job.status === "running" && Date.parse(job.lease.expiresAt) <= time(tx)))
           .sort((a, b) => PRIORITIES[a.priority || "interactive"] - PRIORITIES[b.priority || "interactive"] || a.createdAt.localeCompare(b.createdAt) || a.jobId.localeCompare(b.jobId));
         for (const job of candidates) {
@@ -233,7 +252,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
           const worker = await affinity.workerFor(tx, job.spec.input.titleId, workerId);
           if (worker !== workerId) continue;
           job.status = "running";
-          if (affinityEnabled) job.assignedWorkerId = workerId;
+          if (affinityEnabled || policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1) job.assignedWorkerId = workerId;
           job.lease = {workerId, epoch: job.lease.epoch + 1, expiresAt: new Date(time(tx) + CONVERSION_LEASE_MS).toISOString()};
           job._leaseTokenHash = tokenHash;
           job.progress = {completedLogicalPages: 0, totalLogicalPages: job.spec.input.sourcePageCount, claimedAt: new Date(time(tx)).toISOString(), actualProgressAt: new Date(time(tx)).toISOString()};
@@ -312,6 +331,20 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
         return save(tx, job);
       });
     },
+    async recordConversionTimings(id, body) {
+      return repository.transaction(async tx => {
+        const job = await requireJob(tx, id);
+        workerProof(job, body); await assertUnfenced(tx, job);
+        if (!["result-ready", "publishing", "completed"].includes(job.status) || !body.timingsMs || typeof body.timingsMs !== "object" || Array.isArray(body.timingsMs)
+          || Object.keys(body.timingsMs).some(k => !["inputTransfer", "preparation", "encoding", "validation", "packaging", "artifactUpload"].includes(k))) fail(400, "CONVERSION_INVALID", "Accepted artifact timings are required.");
+        job.progress.timingsMs ||= {};
+        for (const [key, ms] of Object.entries(body.timingsMs)) job.progress.timingsMs[key] = Math.max(job.progress.timingsMs[key] || 0, integer(ms, "stage duration", 0, 7 * 86400000));
+        // Telemetry cannot renew a lease, advance progress or alter completion timestamps.
+        await tx.put(job);
+        if (job.status === "completed") await tx.recordPublication(job);
+        return publicJob(job);
+      });
+    },
     async publishConversionJob(id, body) {
       return repository.transaction(async tx => {
         const job = await requireJob(tx, id);
@@ -359,6 +392,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
         job._completionHash = completionHash;
         job.result.chapter = copy(chapter);
         if (publication) job.result.publication = publication;
+        await tx.recordPublication(job);
         return {job: await save(tx, job), chapter};
       });
     },
@@ -427,14 +461,16 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
 };
 
 /** In-memory transactional repository used by development and deterministic tests. */
-export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map()} = {}) => {
+export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map(), controls = new Map(), publications = new Map(), controlReceipts = new Map()} = {}) => {
   let tail = Promise.resolve();
+  if (!controls.has("publication-observation")) controls.set("publication-observation", {startedAt: new Date(now()).toISOString()});
   return {
-    records, claims, fences, workers, titleWorkers,
+    records, claims, fences, workers, titleWorkers, controls, publications, controlReceipts,
     async init() {},
     async get(id) { return copy(records.get(id) || null); },
+    async getControl(id) { return copy(controls.get(id) || null); },
     async list(filters = {}) { return Array.from(records.values()).filter(j => (!filters.titleId || j.spec.input.titleId === filters.titleId) && (!filters.status || j.status === filters.status)).map(copy); },
-    async pool() { return {now: now(), jobs: Array.from(records.values()).filter(j => ACTIVE.has(j.status) || j.status === "queued").map(j => ({status: j.status, expiresAt: j.lease.expiresAt, workerId: j.lease.workerId, progress: copy(j.progress)})), workers: Array.from(workers.values()).map(copy)}; },
+    async pool() { return {now: now(), throughput: summarizePublications(Array.from(publications.values()).filter(r => Date.parse(r.completedAt) >= now() - PUBLICATION_WINDOW_MS), now(), controls.get("publication-observation").startedAt), jobs: Array.from(records.values()).filter(j => ACTIVE.has(j.status) || j.status === "queued").map(j => ({status: j.status, expiresAt: j.lease.expiresAt, workerId: j.lease.workerId, assignedWorkerId: titleWorkers.get(j.spec.input.titleId)?.workerId, progress: copy(j.progress)})), workers: Array.from(workers.values()).map(copy)}; },
     async transaction(action) {
       const work = tail.catch(() => {}).then(async () => {
         const working = new Map(Array.from(records, ([id, value]) => [id, copy(value)]));
@@ -442,16 +478,23 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         const fenceWorking = new Map(Array.from(fences, ([id, value]) => [id, copy(value)]));
         const workerWorking = new Map(Array.from(workers, ([id, value]) => [id, copy(value)]));
         const titleWorking = new Map(Array.from(titleWorkers, ([id, value]) => [id, copy(value)]));
+        const controlWorking = new Map(Array.from(controls, ([id, value]) => [id, copy(value)]));
+        const receiptWorking = new Map(Array.from(controlReceipts, ([id, value]) => [id, copy(value)]));
+        const publicationWorking = new Map(Array.from(publications, ([id, value]) => [id, copy(value)]));
         const commits = [];
         const result = await action({now: now(), raw: null, afterCommit: fn => commits.push(fn), get: async id => copy(working.get(id) || null), put: async job => working.set(job.jobId, copy(job)), list: async () => Array.from(working.values()).map(copy), getClaim: async (worker, id) => copy(claimWorking.get(`${worker}:${id}`) || null), putClaim: async (worker, id, value) => claimWorking.set(`${worker}:${id}`, copy(value)),
           getWorker: async id => copy(workerWorking.get(id) || null), putWorker: async w => workerWorking.set(w.workerId, copy(w)),
+          getControl: async id => copy(controlWorking.get(id) || null), putControl: async (id, value) => controlWorking.set(id, copy(value)),
+          getControlReceipt: async id => copy(receiptWorking.get(id) || null), putControlReceipt: async (id, value) => receiptWorking.set(id, copy(value)),
+          recordPublication: async job => publicationWorking.set(job.jobId + ":" + job.lease.epoch, publicationMetric(job)),
+          activeJobs: async () => Array.from(working.values()).filter(j => ACTIVE.has(j.status)).map(copy),
           getTitleWorker: async id => copy(titleWorking.get(id) || null), putTitleWorker: async row => titleWorking.set(row.titleId, copy(row)),
           priorTitleWorker: async id => Array.from(working.values()).filter(job => job.spec.input.titleId === id && job.lease.workerId && ["running", "result-ready", "publishing", "completed"].includes(job.status))
             .sort((a, b) => Number(a.status === "completed") - Number(b.status === "completed") || b.updatedAt.localeCompare(a.updatedAt))[0]?.lease.workerId || null,
           getReset: async id => copy(fenceWorking.get(id) || null), putReset: async reset => fenceWorking.set(reset.operationId, copy(reset)),
           clearContent: async () => {
-            const counts = {conversionJobs: working.size, conversionClaims: claimWorking.size, contentResetOperations: fenceWorking.size};
-            working.clear(); claimWorking.clear(); fenceWorking.clear(); return counts;
+            const counts = {conversionJobs: working.size, conversionClaims: claimWorking.size, conversionPublications: publicationWorking.size, contentResetOperations: fenceWorking.size};
+            working.clear(); claimWorking.clear(); publicationWorking.clear(); fenceWorking.clear(); return counts;
           },
           jobsForTitles: async ids => Array.from(working.values()).filter(j => ids.includes(j.spec.input.titleId)).map(copy),
           isTitleFenced: async (titleId, owner = {}) => Array.from(fenceWorking.values()).some(f => ["maintenance", "catalog-cleared"].includes(f.status) && ((f.fencedTitleIds || f.titleIds).includes(titleId) || (owner.logicalKey && f.logicalKeys.includes(owner.logicalKey))))});
@@ -461,6 +504,9 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         fences.clear(); for (const [id, value] of fenceWorking) fences.set(id, value);
         workers.clear(); for (const [id, value] of workerWorking) workers.set(id, value);
         titleWorkers.clear(); for (const [id, value] of titleWorking) titleWorkers.set(id, value);
+        controls.clear(); for (const [id, value] of controlWorking) controls.set(id, value);
+        controlReceipts.clear(); for (const [id, value] of receiptWorking) controlReceipts.set(id, value);
+        publications.clear(); for (const [id, value] of publicationWorking) publications.set(id, value);
         return copy(result);
       });
       tail = work;

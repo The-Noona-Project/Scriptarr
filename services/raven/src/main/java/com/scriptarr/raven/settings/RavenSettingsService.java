@@ -127,7 +127,7 @@ public class RavenSettingsService {
             ).normalized();
         } catch (Exception error) {
             logger.warn("SETTINGS", "Failed to load Raven download runtime settings.", error.getMessage());
-            return RavenDownloadRuntimeSettings.defaults();
+            throw new IllegalStateException("Authoritative download runtime settings are unavailable.", error);
         }
     }
 

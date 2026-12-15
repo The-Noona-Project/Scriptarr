@@ -124,8 +124,12 @@ public class RavenController {
      * @return refreshed runtime and queue slot snapshot
      */
     @PostMapping("/v1/downloads/runtime/reload")
-    public Map<String, Object> reloadDownloadRuntime() {
-        return downloaderService.reloadDownloadRuntimeSettings();
+    public ResponseEntity<Map<String, Object>> reloadDownloadRuntime() {
+        try {
+            return ResponseEntity.ok(downloaderService.reloadDownloadRuntimeSettings());
+        } catch (IllegalStateException error) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "Download settings refresh is pending; current limits are retained."));
+        }
     }
 
     /**

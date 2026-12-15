@@ -92,6 +92,16 @@ test("warden initialize refreshes the LocalAI runtime after stack reconciliation
   assert.deepEqual(calls, ["stack", "localai"]);
 });
 
+test("host telemetry starts before maintenance waits and repeated initialization replaces its timer", async () => {
+  const calls = [];
+  const runtime = createWardenRuntime({env: {}, loggerFactory: () => ({info() {}, warn() {}}),
+    conversionAdmissionRuntimeFactory: () => ({enabled: true, start: () => {calls.push("metrics"); return () => calls.push("stop-metrics");}, syncPlan: async () => calls.push("plan")}),
+    managedStackRuntimeFactory: () => ({initialize: async () => {assert.equal(calls.at(-1), "metrics"); calls.push("maintenance");}}),
+    localAiRuntimeFactory: () => ({initialize: async () => calls.push("localai"), getStatus: () => ({})}), updateRuntimeFactory: () => ({})});
+  await runtime.initialize(); await runtime.initialize();
+  assert.deepEqual(calls, ["metrics", "maintenance", "plan", "localai", "stop-metrics", "metrics", "maintenance", "plan", "localai"]);
+});
+
 test("an unassigned WebP worker degrades only ingest while the local platform stays healthy", async () => {
   const runtime = createWardenRuntime({
     env: {SCRIPTARR_GPU_HINT: "cpu"},
