@@ -36,7 +36,8 @@ class RavenSageClientTest {
         });
         server.start();
         try {
-            var client = new RavenSageClient("http://127.0.0.1:" + server.getAddress().getPort(), "isolated");
+            var client = new RavenSageClient("http://127.0.0.1:" + server.getAddress().getPort(), "isolated",
+                HttpClient.newHttpClient(), Duration.ofSeconds(2), Duration.ofSeconds(2), Duration.ofMillis(1));
             assertEquals(0, client.listDownloadTasks("owned:retry").size());
             assertEquals("taskId=owned%3Aretry", query.get());
         } finally { server.stop(0); }
