@@ -77,3 +77,7 @@ authoritative download settings reads retain the applied limits and return a ret
 
 Bulk retry verification reads the exact durable title task through the broker. It does not reload the full task
 history for each retry; ownership, execution receipts, cancellation and checkpoint fences remain authoritative.
+
+Worker-only stewards have restricted service descriptors. Scope their role overrides to the local desktop rather
+than copying another worker's override into that restricted plan. Only the primary publishes the complete cluster
+role map; reducing a local override never removes a host from the durable cluster safety policy.

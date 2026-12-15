@@ -1431,3 +1431,8 @@ Ingest page reports that refresh is pending and the current limits remain active
 
 Bulk retry verification reads the exact durable title task through the broker. It does not reload the full task
 history for each retry; ownership, execution receipts, cancellation and checkpoint fences remain authoritative.
+
+On a worker-only Windows steward, use a local desktop role override such as
+`SCRIPTARR_HOST_METRICS_ROLES={"local-pc":"desktop"}`. Its restricted plan deliberately excludes other workers'
+credentials and descriptors. Keep the complete host-role map on the primary, which remains responsible for the
+cluster admission policy and all three hosts' telemetry coverage.

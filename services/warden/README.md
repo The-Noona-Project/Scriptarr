@@ -232,3 +232,7 @@ three per type), and existing archives, reader pages, title assignments and qual
 
 Worker updates wait for active chapters and publication before replacing a container. Interrupted updates recover
 their existing drain, including same-tag updates, and overlapping updates run in order for each worker.
+
+For a worker-only Windows steward, scope `SCRIPTARR_HOST_METRICS_ROLES` to its desktop override, for example
+`{"local-pc":"desktop"}`. Keep the complete storage/worker/desktop map on the primary steward. The worker-only
+steward does not publish the cluster policy; the primary broker still requires fresh counters from every assigned host.
