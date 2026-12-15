@@ -25,13 +25,12 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
     const p = await read(tx), requestId = id(body.requestId);
     const parameters = Object.fromEntries(Object.entries(body).filter(([k]) => k !== "requestId").sort(([a], [b]) => a.localeCompare(b)));
     const fingerprint = digest([kind, parameters]);
-    const receipt = p.receipts[requestId];
+    const receipt = await tx.getControlReceipt(requestId) || (Object.hasOwn(p.receipts || {}, requestId) ? p.receipts[requestId] : null);
     if (receipt) { if (receipt.fingerprint !== fingerprint) conflict("This request id has different control parameters."); return clone(receipt.result); }
     if (body.expectedRevision !== p.revision) conflict("Conversion controls changed; refresh before applying this action.");
-    if (Object.keys(p.receipts).length >= 2000) conflict("Control receipt retention requires operator attention.");
     await operation(p);
     p.revision++; p.updatedAt = new Date(tx.now ?? now()).toISOString();
-    const result = publicPolicy(p); p.receipts[requestId] = {fingerprint, result}; await tx.putControl("pool", p); return result;
+    const result = publicPolicy(p); await tx.putControlReceipt(requestId, {fingerprint, result}); await tx.putControl("pool", p); return result;
   };
   return {
     read, bootstrap, publicPolicy, admission,
@@ -47,6 +46,8 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
         p.capacity = first ? Math.min(next, 4, sum(p.workerLimits)) : Math.min(p.capacity, next);
         p.hostRoles = body.hostRoles || p.hostRoles || {};
         if (Object.entries(p.hostRoles).some(([host, role]) => !/^[A-Za-z0-9_-]{1,100}$/.test(host) || !["desktop", "worker", "storage"].includes(role))) throw error(400, "CONVERSION_CONTROL_INVALID", "Invalid host telemetry assignment.");
+        const storage = Object.entries(p.hostRoles).filter(([, role]) => role === "storage");
+        if (storage.length !== 1 || Object.keys(limits).some(worker => !["worker", "desktop"].includes(p.hostRoles[worker])) || Object.keys(p.hostRoles).some(host => host !== storage[0][0] && !Object.hasOwn(limits, host))) throw error(400, "CONVERSION_CONTROL_INVALID", "Telemetry must cover storage and every assigned worker.");
         if (first) { p.lastHealthy = {capacity: p.capacity, workerLimits: clone(p.workerLimits), downloadPerTypeLimit: p.downloadPerTypeLimit}; p.baselineHealthy = clone(p.lastHealthy); }
       });
     },
@@ -59,7 +60,8 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
         if (body.action === "drain") {
           if (p.drains[worker] && p.drains[worker].id !== body.requestId) conflict("This worker already has a drain owner.");
           if (body.targetFingerprint != null && !/^[a-f0-9]{64}$/.test(body.targetFingerprint)) throw error(400, "CONVERSION_CONTROL_INVALID", "Invalid maintenance target.");
-          p.drains[worker] = {id: body.requestId, reason: body.reason === "maintenance" ? "maintenance" : "owner", targetFingerprint: body.targetFingerprint || null, previousInstanceId: (await tx.getWorker(worker))?.instanceId || null, at: new Date(time).toISOString()};
+          if (body.previousContainerId != null && !/^[a-f0-9]{64}$/.test(body.previousContainerId)) throw error(400, "CONVERSION_CONTROL_INVALID", "Invalid maintenance container identity.");
+          p.drains[worker] = {id: body.requestId, reason: body.reason === "maintenance" ? "maintenance" : "owner", targetFingerprint: body.targetFingerprint || null, previousContainerId: body.previousContainerId || null, previousInstanceId: (await tx.getWorker(worker))?.instanceId || null, at: new Date(time).toISOString()};
         } else if (body.action === "resume") {
           if (p.drains[worker]?.id !== body.drainId) conflict("This drain decision is stale.");
           if (p.drains[worker].reason === "maintenance" && (!body.instanceId || body.instanceId === p.drains[worker].previousInstanceId)) conflict("Maintenance resumes only after the replacement worker is ready.");
@@ -75,7 +77,7 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
             if (Object.keys(p.hostRoles || {}).some(host => !hosts[host] || Date.parse(hosts[host].receivedAt) + 90000 < time) || conversionPressure(p, hosts, time).reason) conflict("Fresh healthy host telemetry is required before increasing admission.");
             p.admittedAt = new Date(time).toISOString();
           }
-          for (const [w, n] of Object.entries(limits)) if (n > (p.workerLimits?.[w] || 0)) {
+          for (const [w, n] of Object.entries(limits)) if (next > p.capacity || n > (p.workerLimits?.[w] || 0)) {
             const current = await tx.getWorker(w);
             if (!current?.capabilities.selfTestPassed || (current.capabilities.chapterConcurrency || 0) < n || Date.parse(current.lastSeenAt) + 90000 < time) conflict("The configured worker process is not ready for higher admission.");
           }

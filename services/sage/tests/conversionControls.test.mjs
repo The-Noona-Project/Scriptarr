@@ -6,7 +6,7 @@ import {createServiceAuth} from "../lib/serviceAuth.mjs";
 import {registerRavenIngestBroker} from "../lib/registerRavenIngestBroker.mjs";
 import {registerConversionControlRoutes} from "../lib/registerConversionControlRoutes.mjs";
 import {applyConversionDownloadAdmission, startConversionSafetyRuntime} from "../lib/conversionSafetyRuntime.mjs";
-import {createConversionReaderMetrics} from "../lib/conversionReaderMetrics.mjs";
+import {createConversionReaderMetrics, markConversionReaderDeadline} from "../lib/conversionReaderMetrics.mjs";
 
 const config = {serviceTokens: {"scriptarr-warden": "isolated-control", "scriptarr-raven": "isolated-coordinator", "scriptarr-raven-worker": "isolated-worker", "scriptarr-host-metrics-pc": "isolated-metrics"}, conversionTelemetryIdentities: {"scriptarr-host-metrics-pc": "pc"}, ravenBaseUrl: "http://raven.invalid"};
 const listen = async (t, app) => {const server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r)); t.after(() => {server.closeAllConnections(); return new Promise(r => server.close(r));}); return `http://127.0.0.1:${server.address().port}`;};
@@ -25,6 +25,7 @@ test("a host-bound metrics identity can submit counters but cannot claim, read j
 
 test("host metrics never downgrade to HTTP and credentials cannot alias a privileged token", async t => {
   assert.throws(() => createServiceAuth({...config, serviceTokens: {...config.serviceTokens, "scriptarr-host-metrics-pc": "isolated-control"}}), /distinct/);
+  for (const token of ["isolated-control ", "isolated-control\talias"]) assert.throws(() => createServiceAuth({...config, serviceTokens: {...config.serviceTokens, "scriptarr-host-metrics-pc": token}}), /distinct|whitespace/);
   const app = express(); app.use(express.json());
   registerRavenIngestBroker(app, {config, requireService: createServiceAuth(config), secureWorkerTransport: () => false, vaultClient: {ravenIngest() {throw Error("Must not forward unverified metrics");}}});
   const response = await fetch(await listen(t, app) + "/api/internal/raven-ingest/telemetry", {method: "POST", headers: {Authorization: "Bearer isolated-metrics", "Content-Type": "application/json"}, body: JSON.stringify({hostId: "pc"})});
@@ -65,4 +66,16 @@ test("passive reader timing is bounded, excludes successful unauthenticated traf
   }
   assert.deepEqual(m.read(), {sampleCount: 2, readerP95Ms: 8000, readerTimeouts: 1});
   assert(!JSON.stringify(m.read()).includes("private")); clock += 300001; assert.deepEqual(m.read(), {sampleCount: 0});
+});
+
+
+test("reader deadlines count once for 502 responses and interrupted streams, excluding ordinary aborts", () => {
+  const metrics = createConversionReaderMetrics();
+  for (const [status, deadline, finish] of [[502, true, true], [200, true, false], [502, false, true], [200, false, false]]) {
+    const req = {method: "GET", path: "/api/moon-v3/user/reader/title/private/page/0", user: {id: "private"}}, res = new EventEmitter(); res.statusCode = status;
+    metrics.middleware(req, res, () => {});
+    if (deadline) markConversionReaderDeadline(res);
+    if (finish) res.emit("finish"); res.emit("close");
+  }
+  assert.equal(metrics.read().sampleCount, 3); assert.equal(metrics.read().readerTimeouts, 2);
 });

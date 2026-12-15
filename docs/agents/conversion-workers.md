@@ -66,3 +66,11 @@ when no explicit broker origin is supplied. Keep the previous validated admissio
 setting so later pressure at that setting can still reduce admissions. Each new guard incident has its own timestamp.
 Retain the initial bounded baseline too. Host-specific pressure must choose a validated fallback that lowers the
 affected worker, rather than only undoing another worker's increase.
+
+Control request receipts have a dedicated durable table and no lifetime count cap; retained legacy receipts still replay.
+Storage and every assigned worker must have telemetry responsibility, including when deployment overrides are empty.
+Global-only admission increases recheck every required process. Per-worker reconciliation and forced updates share one
+serialized inspection/replacement/publication window. Maintenance records the old Docker ID so same-tag pre-delete
+crashes recreate the old container while post-create recovery retains the replacement. Reader deadlines include 502
+and interrupted streams with explicit upstream timeout evidence; ordinary client disconnects do not count. Failed
+authoritative download settings reads retain the applied limits and return a retryable refresh failure.

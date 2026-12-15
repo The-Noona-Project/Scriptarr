@@ -16,15 +16,19 @@ $destination = Join-Path $folder 'host-metrics.ps1'
 $source = Join-Path $PSScriptRoot 'host-metrics.ps1'
 if ($source -ne $destination) { Copy-Item -LiteralPath $source -Destination $destination }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$directoryAcl = [Security.AccessControl.DirectorySecurity]::new()
+$directoryInfo = [IO.DirectoryInfo]::new($folder)
+$directoryAcl = [IO.FileSystemAclExtensions]::GetAccessControl($directoryInfo,[Security.AccessControl.AccessControlSections]::Access)
 $directoryAcl.SetAccessRuleProtection($true,$false)
+foreach ($rule in @($directoryAcl.Access)) { $directoryAcl.RemoveAccessRuleSpecific($rule) }
 foreach ($sid in @($identity.User,[Security.Principal.SecurityIdentifier]::new('S-1-5-18'))) { $directoryAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')) }
-Set-Acl -LiteralPath $folder -AclObject $directoryAcl
+[IO.FileSystemAclExtensions]::SetAccessControl($directoryInfo,$directoryAcl)
 foreach ($privateFile in @($configurationFile,$destination)) {
-  $acl = [Security.AccessControl.FileSecurity]::new()
+  $fileInfo = [IO.FileInfo]::new($privateFile)
+  $acl = [IO.FileSystemAclExtensions]::GetAccessControl($fileInfo,[Security.AccessControl.AccessControlSections]::Access)
   $acl.SetAccessRuleProtection($true,$false)
+  foreach ($rule in @($acl.Access)) { $acl.RemoveAccessRuleSpecific($rule) }
   foreach ($sid in @($identity.User,[Security.Principal.SecurityIdentifier]::new('S-1-5-18'))) { $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow')) }
-  Set-Acl -LiteralPath $privateFile -AclObject $acl
+  [IO.FileSystemAclExtensions]::SetAccessControl($fileInfo,$acl)
 }
 $pwsh = (Get-Command pwsh -ErrorAction Stop).Source
 $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $destination + '" -ConfigurationPath "' + $configurationFile + '"'
@@ -33,6 +37,12 @@ $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Intera
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $task = New-ScheduledTask -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $identity.Name) -Principal $principal -Settings $settings
 $name='Scriptarr Host Metrics - ' + $configuration.hostId
+if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+  Stop-ScheduledTask -TaskName $name
+  $stopDeadline = [DateTime]::UtcNow.AddSeconds(30)
+  while ((Get-ScheduledTask -TaskName $name).State -eq 'Running' -and [DateTime]::UtcNow -lt $stopDeadline) { Start-Sleep -Milliseconds 250 }
+  if ((Get-ScheduledTask -TaskName $name).State -eq 'Running') { throw 'Previous metrics helper did not stop.' }
+}
 Register-ScheduledTask -TaskName $name -InputObject $task -Force | Out-Null
 Start-ScheduledTask -TaskName $name
 [pscustomobject]@{installed=$true;task=$name;hostId=$configuration.hostId;extraContainers=0}

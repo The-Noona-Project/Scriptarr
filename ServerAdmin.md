@@ -1424,3 +1424,7 @@ Publication rates disclose the shorter observation window after first enabling m
 until at least one minute and two committed chapters are observed; the display settles to a rolling thirty-minute
 window. Retrying a completed upload never adds another publication.
 Certifying higher limits retains the prior healthy limits as a fallback, so later pressure can still reduce admissions.
+
+Worker maintenance now recovers both sides of a same-tag replacement without releasing unfinished work. Overlapping
+update actions are serialized per worker. If a saved admission change cannot refresh the running downloader, the
+Ingest page reports that refresh is pending and the current limits remain active until a successful retry.

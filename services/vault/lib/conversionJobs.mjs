@@ -461,11 +461,11 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
 };
 
 /** In-memory transactional repository used by development and deterministic tests. */
-export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map(), controls = new Map(), publications = new Map()} = {}) => {
+export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map(), controls = new Map(), publications = new Map(), controlReceipts = new Map()} = {}) => {
   let tail = Promise.resolve();
   if (!controls.has("publication-observation")) controls.set("publication-observation", {startedAt: new Date(now()).toISOString()});
   return {
-    records, claims, fences, workers, titleWorkers, controls, publications,
+    records, claims, fences, workers, titleWorkers, controls, publications, controlReceipts,
     async init() {},
     async get(id) { return copy(records.get(id) || null); },
     async getControl(id) { return copy(controls.get(id) || null); },
@@ -479,11 +479,13 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         const workerWorking = new Map(Array.from(workers, ([id, value]) => [id, copy(value)]));
         const titleWorking = new Map(Array.from(titleWorkers, ([id, value]) => [id, copy(value)]));
         const controlWorking = new Map(Array.from(controls, ([id, value]) => [id, copy(value)]));
+        const receiptWorking = new Map(Array.from(controlReceipts, ([id, value]) => [id, copy(value)]));
         const publicationWorking = new Map(Array.from(publications, ([id, value]) => [id, copy(value)]));
         const commits = [];
         const result = await action({now: now(), raw: null, afterCommit: fn => commits.push(fn), get: async id => copy(working.get(id) || null), put: async job => working.set(job.jobId, copy(job)), list: async () => Array.from(working.values()).map(copy), getClaim: async (worker, id) => copy(claimWorking.get(`${worker}:${id}`) || null), putClaim: async (worker, id, value) => claimWorking.set(`${worker}:${id}`, copy(value)),
           getWorker: async id => copy(workerWorking.get(id) || null), putWorker: async w => workerWorking.set(w.workerId, copy(w)),
           getControl: async id => copy(controlWorking.get(id) || null), putControl: async (id, value) => controlWorking.set(id, copy(value)),
+          getControlReceipt: async id => copy(receiptWorking.get(id) || null), putControlReceipt: async (id, value) => receiptWorking.set(id, copy(value)),
           recordPublication: async job => publicationWorking.set(job.jobId + ":" + job.lease.epoch, publicationMetric(job)),
           activeJobs: async () => Array.from(working.values()).filter(j => ACTIVE.has(j.status)).map(copy),
           getTitleWorker: async id => copy(titleWorking.get(id) || null), putTitleWorker: async row => titleWorking.set(row.titleId, copy(row)),
@@ -491,8 +493,8 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
             .sort((a, b) => Number(a.status === "completed") - Number(b.status === "completed") || b.updatedAt.localeCompare(a.updatedAt))[0]?.lease.workerId || null,
           getReset: async id => copy(fenceWorking.get(id) || null), putReset: async reset => fenceWorking.set(reset.operationId, copy(reset)),
           clearContent: async () => {
-            const counts = {conversionJobs: working.size, conversionClaims: claimWorking.size, contentResetOperations: fenceWorking.size};
-            working.clear(); claimWorking.clear(); fenceWorking.clear(); return counts;
+            const counts = {conversionJobs: working.size, conversionClaims: claimWorking.size, conversionPublications: publicationWorking.size, contentResetOperations: fenceWorking.size};
+            working.clear(); claimWorking.clear(); publicationWorking.clear(); fenceWorking.clear(); return counts;
           },
           jobsForTitles: async ids => Array.from(working.values()).filter(j => ids.includes(j.spec.input.titleId)).map(copy),
           isTitleFenced: async (titleId, owner = {}) => Array.from(fenceWorking.values()).some(f => ["maintenance", "catalog-cleared"].includes(f.status) && ((f.fencedTitleIds || f.titleIds).includes(titleId) || (owner.logicalKey && f.logicalKeys.includes(owner.logicalKey))))});
@@ -503,6 +505,7 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         workers.clear(); for (const [id, value] of workerWorking) workers.set(id, value);
         titleWorkers.clear(); for (const [id, value] of titleWorking) titleWorkers.set(id, value);
         controls.clear(); for (const [id, value] of controlWorking) controls.set(id, value);
+        controlReceipts.clear(); for (const [id, value] of receiptWorking) controlReceipts.set(id, value);
         publications.clear(); for (const [id, value] of publicationWorking) publications.set(id, value);
         return copy(result);
       });

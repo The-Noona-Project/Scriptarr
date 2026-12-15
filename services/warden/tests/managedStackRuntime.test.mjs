@@ -150,3 +150,35 @@ test("managed stack runtime detects Docker GPU request and runtime drift", () =>
   assert.equal(gpuRequestsMatchExtraArgs(desiredArgs, withSingleGpu), false);
   assert.equal(gpuRequestsMatchExtraArgs(desiredArgs, withoutGpu), false);
 });
+
+
+test("worker replacements serialize inspection through publication and recover a same-tag pre-delete crash", async () => {
+  const service = {name: "scriptarr-raven-worker", containerName: "fixture-worker", image: "worker:same", env: {SCRIPTARR_RAVEN_WORKER_ID: "ai"}, networkAliases: []};
+  let current, serial = 0, pending = null, active = false, release, entered;
+  const enteredPromise = new Promise(r => {entered = r;}), gate = new Promise(r => {release = r;});
+  const removals = [], events = [];
+  const inspectFrom = options => ({Id: String(++serial).padStart(64, "0"), Created: "2026-12-15T00:00:00Z", Config: {Image: options.image, Env: Object.entries(options.env).map(([k,v]) => k + "=" + v), Labels: options.labels}, HostConfig: {RestartPolicy: {Name: "unless-stopped"}, CapDrop: ["ALL"]}, State: {Running: true, Health: {Status: "healthy"}}});
+  const admission = {recover: async () => pending, begin: async (_d, options) => {
+    assert.equal(active, false); active = true; events.push("drain:" + options.containerId); return {previousContainerId: options.containerId};
+  }, finish: async (_d, operation) => {
+    if (!operation) return;
+    assert.notEqual(current.Id, operation.previousContainerId);
+    if (events.filter(e => e.startsWith("drain:")).length === 1 && !pending) {entered(); await gate;}
+    events.push("resume:" + current.Id); active = false; pending = null;
+  }};
+  const runtime = createManagedStackRuntime({env: {}, logger: {info() {}, warn() {}, debug() {}}, conversionAdmission: admission,
+    resolvePlan: () => ({services: [service], mysql: {mode: "external"}}), dockerOps: {
+      dockerSocketAvailable: async () => true, inspectDockerContainer: async () => current,
+      removeDockerContainer: async id => {assert.equal(id, current.Id); removals.push(id); current = null;},
+      runDetachedContainer: async options => {current = inspectFrom(options);}, waitForContainerHealthy: async () => {}
+    }});
+  await runtime.reconcileSelectedServices([service.name]);
+  const first = runtime.reconcileSelectedServices([service.name], {forceRecreate: true}); await enteredPromise;
+  const second = runtime.reconcileSelectedServices([service.name], {forceRecreate: true});
+  await new Promise(r => setImmediate(r)); assert.equal(removals.length, 1);
+  release(); await Promise.all([first, second]); assert.equal(removals.length, 2); assert.equal(new Set(removals).size, 2);
+  pending = {previousContainerId: current.Id}; active = true;
+  await runtime.reconcileSelectedServices([service.name]); assert.equal(removals.length, 3); assert.equal(pending, null);
+  pending = {previousContainerId: "f".repeat(64)}; active = true;
+  await runtime.reconcileSelectedServices([service.name]); assert.equal(removals.length, 3, "A replacement already created before a crash is retained.");
+});

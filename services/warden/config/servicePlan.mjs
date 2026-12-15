@@ -271,7 +271,7 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
   const workerLimits = Object.fromEntries(workers.map(item => [item.env.SCRIPTARR_RAVEN_WORKER_ID, Number(item.env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY)]));
   const sageTokens = {...serviceTokens, ...Object.fromEntries(workers.map(item => [item.name, item.env.SCRIPTARR_SERVICE_TOKEN]))};
   const metricsTokens = JSON.parse(env.SCRIPTARR_HOST_METRICS_TOKENS || "{}"), metricsIdentities = JSON.parse(env.SCRIPTARR_HOST_METRICS_IDENTITIES || "{}");
-  if (!metricsTokens || typeof metricsTokens !== "object" || Array.isArray(metricsTokens) || Object.entries(metricsTokens).some(([name, token]) => !/^scriptarr-host-metrics-[a-z][a-z0-9-]{0,31}$/.test(name) || typeof token !== "string" || !token.trim() || !metricsIdentities[name] || Object.values(sageTokens).includes(token)) || new Set(Object.values(metricsTokens)).size !== Object.keys(metricsTokens).length) throw new Error("Host metrics tokens must be distinct and host-bound.");
+  if (!metricsTokens || typeof metricsTokens !== "object" || Array.isArray(metricsTokens) || Object.entries(metricsTokens).some(([name, token]) => !/^scriptarr-host-metrics-[a-z][a-z0-9-]{0,31}$/.test(name) || typeof token !== "string" || !token || /\s/.test(token) || !metricsIdentities[name] || Object.values(sageTokens).some(value => String(value).trim().split(/\s+/)[0] === token)) || new Set(Object.values(metricsTokens)).size !== Object.keys(metricsTokens).length) throw new Error("Host metrics tokens must be distinct, whitespace-free and host-bound.");
   Object.assign(sageTokens, metricsTokens);
   const managedConversionCapacity = env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY === "true";
   let sageWorkerTls = {};

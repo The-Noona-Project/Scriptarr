@@ -229,3 +229,6 @@ and fresh host telemetry. A safety reduction retains work and lowers new admissi
 acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
 marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
 three per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+
+Worker updates wait for active chapters and publication before replacing a container. Interrupted updates recover
+their existing drain, including same-tag updates, and overlapping updates run in order for each worker.

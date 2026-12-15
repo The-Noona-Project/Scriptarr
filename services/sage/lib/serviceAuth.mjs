@@ -6,8 +6,7 @@ const getBearerToken = (header) => {
   if (!header) {
     return "";
   }
-  const [scheme, token] = String(header).split(" ");
-  return scheme?.toLowerCase() === "bearer" ? token || "" : "";
+  return /^Bearer ([^\s]+)$/i.exec(String(header))?.[1] || "";
 };
 
 /**
@@ -23,7 +22,7 @@ export const createServiceAuth = (config) => {
   const isTelemetry = name => /^scriptarr-host-metrics-[a-z][a-z0-9-]{0,31}$/.test(name);
   const telemetry = config.conversionTelemetryIdentities || {};
   if (!telemetry || typeof telemetry !== "object" || Array.isArray(telemetry) || Object.entries(telemetry).some(([name, host]) => !isTelemetry(name) || !config.serviceTokens?.[name] || !/^[A-Za-z0-9_-]{1,100}$/.test(host)) || new Set(Object.values(telemetry)).size !== Object.keys(telemetry).length) throw new Error("Host metrics credentials require distinct assigned host identities.");
-  for (const [name, token] of Object.entries(config.serviceTokens || {})) if (isTelemetry(name) && (!telemetry[name] || Object.entries(config.serviceTokens).some(([other, value]) => other !== name && value === token))) throw new Error("Host metrics credentials must be distinct and host-bound.");
+  for (const [name, token] of Object.entries(config.serviceTokens || {})) if (isTelemetry(name) && (!telemetry[name] || typeof token !== "string" || !token || /\s/.test(token) || Object.entries(config.serviceTokens).some(([other, value]) => other !== name && String(value).trim().split(/\s+/)[0] === token))) throw new Error("Host metrics credentials must be distinct, whitespace-free and host-bound.");
   for (const [name, token] of Object.entries(config.serviceTokens || {})) if (isWorker(name) && token && Object.entries(config.serviceTokens).some(([other, value]) => other !== name && value === token)) throw new Error("Every conversion worker service token must be distinct from every other service identity.");
   const identities = config.conversionWorkerIdentities || {};
   if (!identities || typeof identities !== "object" || Array.isArray(identities)

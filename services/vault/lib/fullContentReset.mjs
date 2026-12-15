@@ -8,7 +8,7 @@ export const isContentResetJob = job => job?.ownerService === "scriptarr-raven"
 /** Fixed SQL scope; never assembled from a caller's input. */
 export const CONTENT_RESET_JOB_SQL = "(owner_service = 'scriptarr-raven' OR (owner_service = 'scriptarr-sage' AND job_kind IN ('portal-downloadall-delivery','portal-downloadall-prompt','portal-downloadall-action')))";
 
-const TABLES = Object.freeze({ravenTitleAliases: "raven_title_aliases", conversionClaims: "raven_conversion_claims", conversionJobs: "raven_conversion_jobs", contentResetOperations: "raven_content_resets"});
+const TABLES = Object.freeze({ravenTitleAliases: "raven_title_aliases", conversionClaims: "raven_conversion_claims", conversionJobs: "raven_conversion_jobs", conversionPublications: "raven_conversion_publications", contentResetOperations: "raven_content_resets"});
 
 /** Count the additional tables while preserving worker registrations and the encoding-pool identity. */
 export async function previewFullResetExtras(connection) {

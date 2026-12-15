@@ -348,3 +348,6 @@ and fresh host telemetry. A safety reduction retains work and lowers new admissi
 acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
 marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
 three per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+
+If a saved conversion control cannot refresh the downloader immediately, the admin page reports a pending refresh.
+Background retries retain the running limits until the authoritative settings can be read successfully.

@@ -27,7 +27,8 @@ export const ConversionWorkersPanel = ({pool, user, onRefresh}) => {
     try {
       const result = await requestJson("/api/moon/v3/admin/ingest/control", {method: "POST", json: body});
       if (result.ok || result.status === 409) delete pending.current[key];
-      notify({severity: result.ok ? "success" : "error", title: "Conversion control", message: result.ok ? "Conversion control saved." : result.payload?.error || "Control was not acknowledged. Refresh or retry."});
+      const refreshPending = result.ok && result.payload?.runtimeRefreshPending;
+      notify({severity: result.ok ? refreshPending ? "warning" : "success" : "error", title: "Conversion control", message: result.ok ? refreshPending ? "Conversion control saved. Download runtime refresh is pending; background retries are active." : "Conversion control saved." : result.payload?.error || "Control was not acknowledged. Refresh or retry."});
       await onRefresh();
     } finally { setBusy(""); }
   };

@@ -14,6 +14,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Unit coverage for Raven's live title-download runtime settings.
@@ -54,6 +55,28 @@ class DownloaderServiceRuntimeSettingsTest {
         } finally {
             service.shutdown();
         }
+    }
+
+    /** Verify a broker outage retains live limits and remains retryable. */
+    @Test
+    void failedReloadRetainsPreviouslyAppliedLimits() {
+        boolean[] unavailable = {false};
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override
+            public com.fasterxml.jackson.databind.JsonNode getSetting(String key) {
+                if (unavailable[0]) throw new IllegalStateException("isolated broker outage");
+                return super.getSetting(key);
+            }
+        };
+        DownloaderService service = createService(broker);
+        try {
+            broker.setSetting("raven.download.runtime", Map.of("activeTitleDownloads", 1, "activeTitleDownloadsPerType", 3));
+            service.reloadDownloadRuntimeSettings(); unavailable[0] = true;
+            assertThrows(IllegalStateException.class, service::reloadDownloadRuntimeSettings);
+            assertEquals(1, service.stats().get("activeSlots"));
+            unavailable[0] = false;
+            assertEquals(3, service.reloadDownloadRuntimeSettings().get("activeTitleDownloadsPerType"));
+        } finally { service.shutdown(); }
     }
 
     /**

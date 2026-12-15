@@ -34,14 +34,16 @@ test("memory reset serializes after an in-flight conversion transaction and reta
   const repository = createMemoryConversionRepository(); let release;
   const barrier = new Promise(resolve => release = resolve);
   const pending = repository.transaction(async tx => {await barrier; await tx.put({jobId: "old", spec: {input: {titleId: "title"}}}); await tx.putClaim("worker", "claim", {jobId: "old"}); await tx.putReset({operationId: "old-reset"}); await tx.putWorker({workerId: "worker"});});
+  repository.publications.set("old:1", {pages: 7});
+  repository.controlReceipts.set("retained", {fingerprint: "unchanged"});
   const reset = repository.transaction(tx => tx.clearContent()); release(); await pending;
-  assert.deepEqual(await reset, {conversionJobs: 1, conversionClaims: 1, contentResetOperations: 1});
-  assert.equal(repository.records.size, 0); assert.equal(repository.claims.size, 0); assert.equal(repository.fences.size, 0); assert.equal(repository.workers.size, 1);
+  assert.deepEqual(await reset, {conversionJobs: 1, conversionClaims: 1, conversionPublications: 1, contentResetOperations: 1});
+  assert.equal(repository.records.size, 0); assert.equal(repository.claims.size, 0); assert.equal(repository.fences.size, 0); assert.equal(repository.workers.size, 1); assert.equal(repository.publications.size, 0); assert.equal(repository.controlReceipts.size, 1);
 });
 
 test("MySQL extra reset touches only reviewed content tables", async () => {
   const calls = [], connection = {query: async sql => {calls.push(sql); return [[{count: 2}]];}};
-  assert.deepEqual(await previewFullResetExtras(connection), {ravenTitleAliases: 2, conversionClaims: 2, conversionJobs: 2, contentResetOperations: 2});
+  assert.deepEqual(await previewFullResetExtras(connection), {ravenTitleAliases: 2, conversionClaims: 2, conversionJobs: 2, conversionPublications: 2, contentResetOperations: 2});
   await clearFullResetExtras(connection);
-  assert.deepEqual(calls.slice(4), ["DELETE FROM raven_title_aliases", "DELETE FROM raven_conversion_claims", "DELETE FROM raven_conversion_jobs", "DELETE FROM raven_content_resets"]);
+  assert.deepEqual(calls.slice(5), ["DELETE FROM raven_title_aliases", "DELETE FROM raven_conversion_claims", "DELETE FROM raven_conversion_jobs", "DELETE FROM raven_conversion_publications", "DELETE FROM raven_content_resets"]);
 });

@@ -24,6 +24,7 @@ export const createMysqlConversionRepository = pool => {
       ) ENGINE=InnoDB`);
       await pool.query("INSERT IGNORE INTO raven_conversion_pool (pool_id) VALUES ('raven-webp-encode')");
       await pool.query("CREATE TABLE IF NOT EXISTS raven_conversion_controls (control_id VARCHAR(160) PRIMARY KEY, record_json JSON NOT NULL) ENGINE=InnoDB");
+      await pool.query("CREATE TABLE IF NOT EXISTS raven_conversion_control_receipts (request_id VARCHAR(160) PRIMARY KEY, record_json JSON NOT NULL) ENGINE=InnoDB");
       await pool.query(`CREATE TABLE IF NOT EXISTS raven_conversion_publications (
         job_id VARCHAR(96) NOT NULL, epoch_value BIGINT UNSIGNED NOT NULL, completed_at DATETIME(3) NOT NULL,
         record_json JSON NOT NULL, PRIMARY KEY (job_id, epoch_value), INDEX idx_conversion_publication_time (completed_at)
@@ -71,8 +72,10 @@ export const createMysqlConversionRepository = pool => {
           async activeJobs() { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_jobs WHERE status_name IN ('running','result-ready','publishing')"); return rows.map(row => parse(row.record_json)); },
           async getControl(id) { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_controls WHERE control_id = ?", [id]); return rows[0] ? parse(rows[0].record_json) : null; },
           async putControl(id, value) { await connection.query("INSERT INTO raven_conversion_controls (control_id,record_json) VALUES (?,?) ON DUPLICATE KEY UPDATE record_json=VALUES(record_json)", [id, JSON.stringify(value)]); },
+          async getControlReceipt(id) { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_control_receipts WHERE request_id=?", [id]); return rows[0] ? parse(rows[0].record_json) : null; },
+          async putControlReceipt(id, value) { await connection.query("INSERT INTO raven_conversion_control_receipts (request_id,record_json) VALUES (?,?)", [id, JSON.stringify(value)]); },
           async recordPublication(job) {
-            await connection.query("INSERT INTO raven_conversion_publications (job_id,epoch_value,completed_at,record_json) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE record_json=VALUES(record_json)", [job.jobId, job.lease.epoch, date(job.finishedAt), JSON.stringify(publicationMetric(job))]);
+            await connection.query("INSERT INTO raven_conversion_publications (job_id,epoch_value,completed_at,record_json) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE completed_at=VALUES(completed_at),record_json=VALUES(record_json)", [job.jobId, job.lease.epoch, date(job.finishedAt), JSON.stringify(publicationMetric(job))]);
           },
           async put(job) {
             await connection.query(`INSERT INTO raven_conversion_jobs (job_id, title_id, chapter_id, status_name, record_json, created_at, updated_at)

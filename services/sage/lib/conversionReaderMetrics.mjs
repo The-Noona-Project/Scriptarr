@@ -1,5 +1,8 @@
 /** @file Content-free reader/auth response timing for conversion pressure safeguards. */
 
+/** Mark an actual upstream deadline, including streams that already sent headers. */
+export const markConversionReaderDeadline = res => { res.conversionReaderDeadline = true; };
+
 /** Create a bounded passive monitor; it never opens pages or writes reading activity. */
 export const createConversionReaderMetrics = ({now = Date.now} = {}) => {
   const samples = [];
@@ -7,11 +10,16 @@ export const createConversionReaderMetrics = ({now = Date.now} = {}) => {
     middleware(req, res, next) {
       if (req.method === "GET" && /^\/api\/(?:moon-v3\/user\/(?:bootstrap|home|titles?|reader)(?:\/|$)|auth\/(?:session|status)(?:\/|$))/.test(req.path)) {
         const started = now();
-        res.once("finish", () => {
+        let recorded = false;
+        const record = closed => {
+          if (recorded || closed && !res.conversionReaderDeadline) return;
+          recorded = true;
           if (!req.user && res.statusCode < 500) return;
-          samples.push({at: now(), duration: Math.max(0, now() - started), timeout: res.statusCode === 504 || res.statusCode === 503});
+          samples.push({at: now(), duration: Math.max(0, now() - started), timeout: Boolean(res.conversionReaderDeadline) || res.statusCode === 504 || res.statusCode === 503});
           while (samples.length > 1000 || samples.length && samples[0].at < now() - 300000) samples.shift();
-        });
+        };
+        res.once("finish", () => record(false));
+        res.once("close", () => record(true));
       }
       next();
     },

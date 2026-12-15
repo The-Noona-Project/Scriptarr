@@ -26,7 +26,12 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
   const configuredPort = Number.parseInt(env.SCRIPTARR_SAGE_PORT, 10), sagePort = configuredPort > 0 ? configuredPort : 3004;
   const base = enabled ? String(env.SCRIPTARR_CONVERSION_BROKER_BASE_URL || env.SCRIPTARR_SAGE_BASE_URL || resolveClusterServiceUrl(topology, "scriptarr-sage", sagePort)).replace(/\/$/, "") : "";
   const token = env.SCRIPTARR_WARDEN_SERVICE_TOKEN;
-  const hostRolesFor = workers => JSON.parse(env.SCRIPTARR_HOST_METRICS_ROLES || JSON.stringify(Object.fromEntries([[topology.primaryHostId, "storage"], ...workers.map(worker => [worker.env.SCRIPTARR_RAVEN_WORKER_ID, "worker"])])));
+  const hostRolesFor = workers => {
+    const defaults = Object.fromEntries([[topology.primaryHostId, "storage"], ...workers.map(worker => [worker.env.SCRIPTARR_RAVEN_WORKER_ID, "worker"])]);
+    const roles = {...defaults, ...JSON.parse(env.SCRIPTARR_HOST_METRICS_ROLES || "{}")};
+    if (roles[topology.primaryHostId] !== "storage" || Object.entries(roles).some(([host, role]) => !Object.hasOwn(defaults, host) || (host !== topology.primaryHostId && !["worker", "desktop"].includes(role)))) throw new Error("Telemetry must cover storage and every assigned worker.");
+    return roles;
+  };
   const request = async (path, body) => {
     let last;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -58,7 +63,7 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
     const hash = createHash("sha256").update(JSON.stringify([capacity, ordered(workerLimits), ordered(hostRoles)])).digest("hex").slice(0, 32);
     await mutate("/control/plan", {capacity, workerLimits, hostRoles}, "plan_" + hash);
   };
-  const begin = async (descriptor, {recoverOnly = false} = {}) => {
+  const begin = async (descriptor, {recoverOnly = false, containerId = null} = {}) => {
     if (!enabled || !isRavenWorkerService(descriptor.name)) return null;
     const workerId = descriptor.env.SCRIPTARR_RAVEN_WORKER_ID, targetFingerprint = fingerprint(descriptor), pool = await request("/pool");
     const existing = pool.control?.drains?.[workerId];
@@ -66,14 +71,14 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
     if (existing && (existing.reason !== "maintenance" || existing.targetFingerprint !== targetFingerprint)) throw new Error("An owner drain or another maintenance target must be resolved before replacement.");
     let drain = existing;
     if (!drain) {
-      const result = await mutate("/control/action", {action: "drain", workerId, reason: "maintenance", targetFingerprint}, "maintenance_" + workerId + "_" + randomUUID());
+      const result = await mutate("/control/action", {action: "drain", workerId, reason: "maintenance", targetFingerprint, ...(containerId ? {previousContainerId: containerId} : {})}, "maintenance_" + workerId + "_" + randomUUID());
       drain = result.drains[workerId];
     }
     const deadline = now() + 20 * 60 * 1000;
     while (now() < deadline) {
       const current = await request("/pool"), worker = current.workers.find(w => w.workerId === workerId);
       if (current.control.drains[workerId]?.id !== drain.id) throw new Error("Worker maintenance ownership changed.");
-      if (worker?.state === "drained") return {workerId, drainId: drain.id, previousInstanceId: drain.previousInstanceId, targetFingerprint};
+      if (worker?.state === "drained") return {workerId, drainId: drain.id, previousInstanceId: drain.previousInstanceId, previousContainerId: drain.previousContainerId, currentInstanceId: worker.instanceId, at: drain.at, targetFingerprint};
       await wait(2000);
     }
     throw new Error("Conversion drain timed out; the existing worker is preserved and remains draining.");

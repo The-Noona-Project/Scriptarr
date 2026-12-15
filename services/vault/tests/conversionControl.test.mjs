@@ -11,8 +11,12 @@ const artifact = {sha256: "b".repeat(64), manifestSha256: "c".repeat(64), size: 
 const fixture = () => {
   let clock = Date.parse("2026-12-15T00:00:00Z"), serial = 0;
   const repository = createMemoryConversionRepository({now: () => clock}), store = createConversionJobs({repository, managedCapacity: true, now: () => clock, publishChapter: async (_tx, _job, chapter) => chapter});
-  return {repository, store, advance: n => {clock += n;}, time: () => clock,
-    plan: async (capacity, workerLimits, hostRoles = {}) => store.applyConversionPlan({capacity, workerLimits, hostRoles, requestId: "plan-" + ++serial, expectedRevision: (await store.getConversionPool()).control.revision}),
+  const telemetry = async (overrides = {}) => {
+    clock++; const roles = (await store.getConversionPool()).control.hostRoles;
+    for (const hostId of Object.keys(roles)) await store.recordConversionTelemetry({hostId, bootId: "fixture", sequence: ++serial, sampledAt: new Date(clock).toISOString(), metrics: {cpuPercent: 10, availableMemoryBytes: 16 * 1024 ** 3, ioWaitPercent: 1, workerMemoryRatio: .2, ...overrides[hostId]}});
+  };
+  return {repository, store, telemetry, advance: n => {clock += n;}, time: () => clock,
+    plan: async (capacity, workerLimits, hostRoles = {}) => store.applyConversionPlan({capacity, workerLimits, hostRoles: {core: "storage", ...Object.fromEntries(Object.keys(workerLimits).map(id => [id, "worker"])), ...hostRoles}, requestId: "plan-" + ++serial, expectedRevision: (await store.getConversionPool()).control.revision}),
     action: async body => store.controlConversionWorker({...body, requestId: body.requestId || "action-" + ++serial, expectedRevision: body.expectedRevision ?? (await store.getConversionPool()).control.revision}),
     heartbeat: async (workerId, n = 4) => store.heartbeatConversionWorker({workerId, instanceId: workerId + "-instance", capabilities: capabilities(n)})};
 };
@@ -31,13 +35,13 @@ for (const [capacity, limits] of [[6, {ai: 3, pc: 3}], [7, {ai: 4, pc: 3}], [8, 
   const f = fixture(); await f.plan(capacity, limits);
   assert.equal((await f.store.getConversionPool()).capacity, 4, "A new managed plan cannot skip the safe baseline.");
   for (const worker of Object.keys(limits)) await f.heartbeat(worker);
-  await f.action({action: "admit", capacity, workerLimits: limits});
+  await f.telemetry(); await f.action({action: "admit", capacity, workerLimits: limits});
   for (let i = 0; i < 18; i++) await f.store.createConversionJob(spec(i));
   const inputs = Object.keys(limits).flatMap(w => Array.from({length: 9}, (_, i) => claim(w, w + i)));
   const replies = await Promise.all(inputs.map(c => f.store.claimConversionJob(c)));
   assert.equal(replies.filter(Boolean).length, capacity);
   for (const [worker, count] of Object.entries(limits)) assert.equal(replies.filter(r => r?.lease.workerId === worker).length, count);
-  const saved = replies.find(Boolean); await f.action({action: "admit", capacity: 4, workerLimits: {ai: 2, pc: 2}});
+  const saved = replies.find(Boolean); await f.telemetry(); await f.action({action: "admit", capacity: 4, workerLimits: {ai: 2, pc: 2}});
   assert.equal((await f.store.getConversionPool()).activeJobs, capacity);
   assert.equal(await f.store.claimConversionJob(claim("ai", "extra")), null);
   assert.deepEqual(await f.store.getConversionJob(saved.job.jobId), saved.job);
@@ -72,10 +76,10 @@ test("drain is durable, rejects new claims, allows exact replay, and waits for p
 
 test("stale/conflicting operations cannot clear drains or increase actual process capacity", async () => {
   const f = fixture(); await f.plan(4, {ai: 2, pc: 2}); await f.plan(6, {ai: 3, pc: 3});
-  await f.heartbeat("ai", 2); await f.heartbeat("pc", 3);
+  await f.heartbeat("ai", 2); await f.heartbeat("pc", 3); await f.telemetry();
   await assert.rejects(f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}}), /not ready/);
   await f.heartbeat("ai", 3);
-  await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadPerTypeLimit: 3});
+  await f.telemetry(); await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadPerTypeLimit: 3});
   const before = (await f.store.getConversionPool()).control;
   await f.action({action: "drain", workerId: "pc", requestId: "owned-drain"});
   await assert.rejects(f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, expectedRevision: before.revision}), e => e.status === 409);
@@ -87,13 +91,9 @@ test("sustained host pressure rolls back admissions, retains drains, and require
   const f = fixture(), roles = {pc: "desktop", ai: "worker", core: "storage"};
   await f.plan(4, {ai: 2, pc: 2}, roles); await f.plan(6, {ai: 3, pc: 3}, roles);
   await f.heartbeat("ai", 3); await f.heartbeat("pc", 3);
-  let sequence = 0;
-  const sample = async cpu => {
-    sequence++; for (const hostId of Object.keys(roles)) await f.store.recordConversionTelemetry({hostId, bootId: "boot", sequence, sampledAt: new Date(f.time()).toISOString(), metrics: {cpuPercent: hostId === "pc" ? cpu : 10, availableMemoryBytes: 16 * 1024 ** 3, ioWaitPercent: 1, workerMemoryRatio: .3}});
-    return f.store.evaluateConversionSafety();
-  };
+  const sample = async cpu => {await f.telemetry({pc: {cpuPercent: cpu}}); return f.store.evaluateConversionSafety();};
   await sample(10);
-  await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadPerTypeLimit: 3});
+  await f.telemetry(); await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadPerTypeLimit: 3});
   await f.action({action: "drain", workerId: "ai", requestId: "maintenance-keep"});
   for (let i = 0; i <= 10; i++) { f.advance(30000); await sample(80); }
   const p = (await f.store.getConversionPool()).control;
@@ -116,10 +116,10 @@ test("telemetry rejects replay and content fields; missing telemetry withholds a
   f.advance(1000);
   await assert.rejects(f.store.recordConversionTelemetry({...body, sequence: 2, sampledAt: new Date(f.time()).toISOString(), metrics: {windowTitle: "private"}}), e => e.status === 400);
   await f.plan(6, {ai: 3, pc: 3}, {pc: "desktop"}); await f.heartbeat("ai", 3); await f.heartbeat("pc", 3);
-  await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}});
+  await f.telemetry(); await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}});
   f.advance(91000); await f.store.evaluateConversionSafety();
   assert.equal((await f.store.getConversionPool()).capacity, 4);
-  assert.equal((await f.store.getConversionPool()).control.guard.reason, "telemetry-unavailable:pc");
+  assert.match((await f.store.getConversionPool()).control.guard.reason, /^telemetry-unavailable:/);
 });
 
 test("published-page throughput counts one durable completion and late timings cannot change fences or timestamps", async () => {
@@ -158,7 +158,7 @@ test("invalid limits are client errors and owner actions cannot release a mainte
 
 test("a download-only increase cannot replace healthy recovery limits before its observation window", async () => {
   const f = fixture(); await f.plan(4, {ai: 2, pc: 2});
-  await f.action({action: "admit", capacity: 4, workerLimits: {ai: 2, pc: 2}, downloadPerTypeLimit: 3});
+  await f.telemetry(); await f.action({action: "admit", capacity: 4, workerLimits: {ai: 2, pc: 2}, downloadPerTypeLimit: 3});
   await assert.rejects(f.action({action: "validate"}), /Thirty observed healthy minutes/);
   assert.equal((await f.store.getConversionPool()).control.lastHealthy.downloadPerTypeLimit, 2);
 });
@@ -180,7 +180,7 @@ test("every pressure threshold uses real window coverage and repeated reader dea
 });
 
 test("control replay ignores map key order and initial throughput discloses its shorter observation window", async () => {
-  const f = fixture(), body = {capacity: 4, workerLimits: {ai: 2, pc: 2}, requestId: "reordered", expectedRevision: 0};
+  const f = fixture(), body = {capacity: 4, workerLimits: {ai: 2, pc: 2}, hostRoles: {core: "storage", ai: "worker", pc: "desktop"}, requestId: "reordered", expectedRevision: 0};
   const receipt = await f.store.applyConversionPlan(body);
   assert.deepEqual(await f.store.applyConversionPlan({...body, workerLimits: {pc: 2, ai: 2}}), receipt);
   const rows = [0, 1].map(() => ({workerId: "ai", pages: 2, segments: 2, queueWaitMs: 10, publicationWaitMs: 20, timingsMs: {}}));
@@ -193,8 +193,8 @@ test("control replay ignores map key order and initial throughput discloses its 
 test("pressure at validated higher capacity still has the prior healthy admission limits available", async () => {
   const f = fixture(), roles = {pc: "desktop"}; await f.plan(4, {ai: 2, pc: 2}, roles); await f.plan(6, {ai: 3, pc: 3}, roles); await f.heartbeat("ai", 3); await f.heartbeat("pc", 3);
   let sequence = 0;
-  const sample = async cpu => f.store.recordConversionTelemetry({hostId: "pc", bootId: "boot", sequence: ++sequence, sampledAt: new Date(f.time()).toISOString(), metrics: {cpuPercent: cpu, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .2}});
-  await sample(10); await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadPerTypeLimit: 3});
+  const sample = async cpu => f.telemetry({pc: {cpuPercent: cpu}});
+  await sample(10); await f.telemetry(); await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadPerTypeLimit: 3});
   for (let i = 0; i < 60; i++) {f.advance(30000); await sample(10); await f.store.evaluateConversionSafety();}
   await f.action({action: "validate"});
   assert.equal((await f.store.getConversionPool()).control.previousHealthy.capacity, 4);
@@ -206,12 +206,12 @@ test("pressure at validated higher capacity still has the prior healthy admissio
 test("host pressure selects a healthy fallback that lowers the affected worker, even after another worker's increase", async () => {
   const f = fixture(), roles = {pc: "desktop"}; await f.plan(4, {ai: 2, pc: 2}, roles); await f.plan(6, {ai: 3, pc: 3}, roles);
   let sequence = 0;
-  const sample = async cpu => f.store.recordConversionTelemetry({hostId: "pc", bootId: "boot", sequence: ++sequence, sampledAt: new Date(f.time()).toISOString(), metrics: {cpuPercent: cpu, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .2}});
+  const sample = async cpu => f.telemetry({pc: {cpuPercent: cpu}});
   await sample(10);
   for (const [capacity, limits] of [[6, {ai: 3, pc: 3}], [7, {ai: 4, pc: 3}]]) {
     if (capacity === 7) await f.plan(capacity, limits, roles);
     for (const [id, n] of Object.entries(limits)) await f.heartbeat(id, n);
-    await f.action({action: "admit", capacity, workerLimits: limits, downloadPerTypeLimit: 3});
+    await f.telemetry(); await f.action({action: "admit", capacity, workerLimits: limits, downloadPerTypeLimit: 3});
     for (let i = 0; i < 60; i++) {f.advance(30000); await sample(10); await f.store.evaluateConversionSafety();}
     await f.action({action: "validate"});
   }
@@ -219,4 +219,25 @@ test("host pressure selects a healthy fallback that lowers the affected worker, 
   for (let i = 0; i < 11; i++) {f.advance(30000); await sample(90); await f.store.evaluateConversionSafety();}
   const policy = (await f.store.getConversionPool()).control;
   assert.equal(policy.capacity, 4); assert.equal(policy.workerLimits.pc, 2); assert.equal(policy.baselineHealthy.capacity, 4);
+});
+
+
+test("control receipts remain replayable beyond two thousand operations", async () => {
+  const f = fixture(); await f.plan(4, {ai: 2, pc: 2});
+  for (let i = 0; i < 2000; i++) f.repository.controlReceipts.set("old-" + i, {fingerprint: "retained", result: {revision: i}});
+  const body = {action: "drain", workerId: "pc", requestId: "after-retention", expectedRevision: 1};
+  const accepted = await f.store.controlConversionWorker(body);
+  await f.action({action: "resume", workerId: "pc", drainId: body.requestId});
+  assert.deepEqual(await f.store.controlConversionWorker(body), accepted);
+  assert.equal(f.repository.controlReceipts.size, 2003);
+});
+
+test("incomplete telemetry assignments and stale processes cannot authorize global-only increases", async () => {
+  const f = fixture();
+  await assert.rejects(f.store.applyConversionPlan({capacity: 6, workerLimits: {ai: 3, pc: 3}, hostRoles: {}, requestId: "invalid-plan", expectedRevision: 0}), /Telemetry must cover/);
+  await f.plan(6, {ai: 3, pc: 3}); await f.heartbeat("ai", 3); await f.heartbeat("pc", 3); await f.telemetry();
+  await f.action({action: "admit", capacity: 4, workerLimits: {ai: 3, pc: 3}});
+  f.advance(91000); await f.telemetry();
+  await assert.rejects(f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}}), /not ready/);
+  assert.equal((await f.store.getConversionPool()).capacity, 4);
 });

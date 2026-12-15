@@ -5,6 +5,7 @@ import {registerBulkContinuationRoutes} from "./registerBulkContinuationRoutes.m
 import {withReadingGeneration} from "./readingGeneration.mjs";
 import {registerReadingStateRoutes} from "./registerReadingStateRoutes.mjs";
 import {registerConversionControlRoutes} from "./registerConversionControlRoutes.mjs";
+import {markConversionReaderDeadline} from "./conversionReaderMetrics.mjs";
 
 import {createDiscordModeration} from "./discordModeration.mjs";
 import {sageFetch as fetch} from "./httpTransport.mjs";
@@ -6268,6 +6269,7 @@ export const registerMoonV3Routes = (app, {
       }));
     } catch (error) {
       const failureCode = error instanceof Error && error.name === "TimeoutError" ? "stream_timeout" : "unknown";
+      if (failureCode === "stream_timeout") markConversionReaderDeadline(res);
       res.status(502).json(sanitizeReaderPageProbePayload({
         ok: false,
         status: 0,
@@ -6289,6 +6291,7 @@ export const registerMoonV3Routes = (app, {
     let stream = null;
     let finished = false;
     const timeout = setTimeout(() => {
+      markConversionReaderDeadline(res);
       controller.abort(new Error("Raven reader page fetch timed out."));
     }, readerPageFetchTimeoutMs);
     const cleanup = () => {

@@ -17,8 +17,9 @@ try {
   let serial = 0;
   const control = async body => first.controlConversionWorker({...body, requestId: "control-" + ++serial, expectedRevision: (await second.getConversionPool()).control.revision});
   for (const [capacity, limits] of [[6, {ai: 3, pc: 3}], [7, {ai: 4, pc: 3}], [8, {ai: 4, pc: 4}]]) {
-    await first.applyConversionPlan({requestId: "plan-" + capacity, expectedRevision: (await second.getConversionPool()).control.revision, capacity, workerLimits: limits});
+    await first.applyConversionPlan({requestId: "plan-" + capacity, expectedRevision: (await second.getConversionPool()).control.revision, capacity, workerLimits: limits, hostRoles: {core: "storage", ai: "worker", pc: "desktop"}});
     for (const [workerId, n] of Object.entries(limits)) await second.heartbeatConversionWorker({workerId, instanceId: workerId + "-instance", capabilities: caps(n)});
+    for (const hostId of ["core", "ai", "pc"]) await first.recordConversionTelemetry({hostId, bootId: "fixture", sequence: ++serial, sampledAt: new Date().toISOString(), metrics: {cpuPercent: 10, availableMemoryBytes: 16 * 1024 ** 3, ioWaitPercent: 1, workerMemoryRatio: .2}});
     await control({action: "admit", capacity, workerLimits: limits});
     for (let i = 0; i < 20; i++) await first.createConversionJob({input: {titleId: "title-" + capacity + "-" + i, chapterId: "chapter-" + i, sourceFingerprint: {sha256: "a".repeat(64), size: 123}, sourcePageCount: 1, archiveName: "chapter.cbz", entries: ["001.png"]}});
     const inputs = Object.keys(limits).flatMap(workerId => Array.from({length: 10}, (_, i) => ({workerId, instanceId: workerId + "-instance", claimId: "claim-" + capacity + "-" + workerId + i, leaseToken: "T".repeat(40) + capacity + i, capabilities: caps(limits[workerId])})));
@@ -26,11 +27,12 @@ try {
     assert.equal(replies.filter(Boolean).length, capacity);
     for (const [worker, n] of Object.entries(limits)) assert.equal(replies.filter(r => r?.lease.workerId === worker).length, n);
     if (capacity === 6) {
-      const request = {...inputs[0], epoch: replies[0].lease.epoch}, id = replies[0].job.jobId;
+      const acceptedIndex = replies.findIndex(reply => reply?.lease.workerId === "ai");
+      const acceptedInput = inputs[acceptedIndex], request = {...acceptedInput, epoch: replies[acceptedIndex].lease.epoch}, id = replies[acceptedIndex].job.jobId;
       const drain = {action: "drain", workerId: "ai", requestId: "durable-drain", expectedRevision: (await first.getConversionPool()).control.revision};
       const receipt = await first.controlConversionWorker(drain); assert.deepEqual(await second.controlConversionWorker(drain), receipt);
-      assert.equal(await second.claimConversionJob({...inputs[0], claimId: "another"}), null);
-      assert.deepEqual(await second.claimConversionJob(inputs[0]), replies[0]);
+      assert.equal(await second.claimConversionJob({...acceptedInput, claimId: "another"}), null);
+      assert.deepEqual(await second.claimConversionJob(acceptedInput), replies[acceptedIndex]);
       assert.equal((await second.getConversionPool()).workers.find(w => w.workerId === "ai").state, "draining");
       const artifact = {sha256: "b".repeat(64), manifestSha256: "c".repeat(64), size: 100, pageCount: 1, segmentCount: 2}, fence = {epoch: request.epoch, artifactSha256: artifact.sha256};
       await first.submitConversionJob(id, {...request, artifact}); await second.publishConversionJob(id, fence);

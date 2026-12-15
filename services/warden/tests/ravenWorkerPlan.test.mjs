@@ -366,3 +366,15 @@ test("remote ingest degradation preserves core health and worker updates route o
     managedServices: [{name: "scriptarr-raven-worker", running: true, health: "healthy", managed: false}]})}});
   assert.equal((await foreign.getRuntime()).ingestDegraded, true);
 });
+
+
+test("empty telemetry overrides keep full host coverage and incomplete role changes are rejected", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true", SCRIPTARR_HOST_METRICS_ROLES: "{}"};
+  let plan;
+  await createConversionAdmissionRuntime({env, fetchImpl: async (_url, options) => {
+    if (!options.body) return Response.json({control: {revision: 0}});
+    plan = JSON.parse(options.body); return Response.json({});
+  }}).syncPlan();
+  assert.deepEqual(plan.hostRoles, {core: "storage", ai: "worker", "local-pc": "worker"});
+  await assert.rejects(createConversionAdmissionRuntime({env: {...env, SCRIPTARR_HOST_METRICS_ROLES: '{"core":"worker"}'}, fetchImpl: async () => Response.json({})}).syncPlan(), /Telemetry must cover/);
+});
