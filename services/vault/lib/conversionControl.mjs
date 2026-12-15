@@ -1,7 +1,7 @@
 /** @file Durable conversion admission and maintenance state, independent of worker heartbeats. */
 import {createHash} from "node:crypto";
 import {conversionCapacity, conversionWorkerLimits} from "./conversionWorkers.mjs";
-import {conversionPressure} from "./conversionTelemetry.mjs";
+import {conversionPressure, hasConversionTelemetryCoverage} from "./conversionTelemetry.mjs";
 
 const clone = value => structuredClone(value);
 const error = (status, code, message) => Object.assign(new Error(message), {status, code});
@@ -86,7 +86,7 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
           if (expanded) {
             const hosts = (await tx.getControl("telemetry"))?.hosts || {};
             if (!p.admittedAt || time - Date.parse(p.admittedAt) < 1800000 || conversionPressure(p, hosts, time).reason
-              || Object.keys(p.hostRoles || {}).some(host => !hosts[host] || Date.parse(hosts[host].receivedAt) + 90000 < time || (hosts[host].history || []).filter(s => Date.parse(s.sampledAt) >= time - 1800000).length < 55)) conflict("Thirty observed healthy minutes are required before validating higher capacity.");
+              || !hasConversionTelemetryCoverage(p, hosts, time, 1800000)) conflict("Thirty observed healthy minutes are required before validating higher capacity.");
           }
           p.lastHealthy = {capacity: p.capacity, workerLimits: clone(p.workerLimits), downloadPerTypeLimit: p.downloadPerTypeLimit};
           if (body.readerBaselineMs != null) p.readerBaselineMs = bounded(body.readerBaselineMs, 1, 120000);
@@ -96,7 +96,8 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
             if (measured.length) p.readerBaselineMs = Math.ceil(Math.max(...measured));
           }
         } else if (body.action === "acknowledge") {
-          if (!p.guard?.active || !p.guard.healthySince || time - Date.parse(p.guard.healthySince) < 600000) conflict("Ten healthy minutes are required before acknowledging a safety reduction.");
+          const hosts = (await tx.getControl("telemetry"))?.hosts || {};
+          if (!p.guard?.active || !p.guard.healthySince || time - Date.parse(p.guard.healthySince) < 600000 || conversionPressure(p, hosts, time).reason || !hasConversionTelemetryCoverage(p, hosts, time, 600000)) conflict("Ten healthy minutes are required before acknowledging a safety reduction.");
           p.guard.active = false; p.guard.acknowledgedAt = new Date(time).toISOString();
         } else throw error(400, "CONVERSION_CONTROL_INVALID", "Unsupported control action.");
       });

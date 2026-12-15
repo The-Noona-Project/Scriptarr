@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createConversionJobs, createMemoryConversionRepository} from "../lib/conversionJobs.mjs";
+import {conversionPressure, hasConversionTelemetryCoverage} from "../lib/conversionTelemetry.mjs";
 
 const capabilities = n => ({format: "webp", profileVersion: 1, selfTestPassed: true, chapterConcurrency: n});
 const claim = (workerId, claimId, n = 4) => ({workerId, instanceId: workerId + "-instance", claimId, leaseToken: "T".repeat(40) + claimId, capabilities: capabilities(n)});
@@ -157,4 +158,20 @@ test("a download-only increase cannot replace healthy recovery limits before its
   await f.action({action: "admit", capacity: 4, workerLimits: {ai: 2, pc: 2}, downloadPerTypeLimit: 3});
   await assert.rejects(f.action({action: "validate"}), /Thirty observed healthy minutes/);
   assert.equal((await f.store.getConversionPool()).control.lastHealthy.downloadPerTypeLimit, 2);
+});
+
+test("every pressure threshold uses real window coverage and repeated reader deadlines reduce admission immediately", () => {
+  const time = Date.parse("2026-12-15T01:00:00Z"), policy = {hostRoles: {pc: "desktop", ai: "worker", core: "storage"}, configuredAt: "2026-12-15T00:00:00Z", readerBaselineMs: 100};
+  const healthy = () => Object.fromEntries(Object.keys(policy.hostRoles).map(host => {const history = Array.from({length: 11}, (_, i) => ({sampledAt: new Date(time - (10 - i) * 30000).toISOString(), metrics: {cpuPercent: 10, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .2, ioWaitPercent: 1, readerP95Ms: 100, readerTimeouts: 0}})); return [host, {receivedAt: new Date(time).toISOString(), history, metrics: history.at(-1).metrics}];}));
+  assert.deepEqual(conversionPressure(policy, healthy(), time), {});
+  for (const [host, key, value, reason] of [["pc", "cpuPercent", 70, "host-cpu-pressure:pc"], ["ai", "cpuPercent", 80, "host-cpu-pressure:ai"], ["pc", "availableMemoryBytes", 7 * 1024 ** 3, "host-memory-pressure:pc"], ["ai", "workerMemoryRatio", .9, "worker-memory-pressure:ai"], ["core", "ioWaitPercent", 20, "storage-pressure:core"], ["core", "readerP95Ms", 400, "reader-latency-pressure:core"]]) {
+    const hosts = healthy(); for (const point of hosts[host].history) point.metrics[key] = value;
+    assert.equal(conversionPressure(policy, hosts, time).reason, reason);
+  }
+  const repeated = healthy(); repeated.core.metrics.readerTimeouts = 2;
+  assert.equal(conversionPressure(policy, repeated, time).reason, "reader-timeout-pressure:core");
+  const sparse = healthy(); sparse.pc.history = sparse.pc.history.filter((_, i) => i % 5 === 0); for (const point of sparse.pc.history) point.metrics.cpuPercent = 90;
+  assert.deepEqual(conversionPressure(policy, sparse, time), {});
+  assert.equal(hasConversionTelemetryCoverage(policy, sparse, time, 300000), false);
+  assert.equal(hasConversionTelemetryCoverage(policy, healthy(), time, 300000), true);
 });

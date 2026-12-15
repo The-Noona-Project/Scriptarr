@@ -8,6 +8,14 @@ const overWindow = (history, time, duration, key, predicate, average = false) =>
   return average ? predicate(points.reduce((n, p) => n + p.metrics[key], 0) / points.length) : points.every(p => predicate(p.metrics[key]));
 };
 
+/** Require fresh, substantially continuous samples before accepting a healthy observation window. */
+export const hasConversionTelemetryCoverage = (policy, hosts, time, duration) => Object.keys(policy.hostRoles || {}).every(host => {
+  const row = hosts[host], points = (row?.history || []).filter(p => Date.parse(p.sampledAt) >= time - duration);
+  return row && Date.parse(row.receivedAt) + 90000 >= time && points.length >= Math.ceil(duration / 30000 * .9)
+    && Date.parse(points[0].sampledAt) <= time - duration + 35000
+    && points.every((point, i) => !i || Date.parse(point.sampledAt) - Date.parse(points[i - 1].sampledAt) <= 90000);
+});
+
 /** Pure threshold evaluation shared by the durable evaluator and regression fixtures. */
 export const conversionPressure = (policy, hosts, time) => {
   for (const [host, role] of Object.entries(policy.hostRoles || {})) {
@@ -22,7 +30,7 @@ export const conversionPressure = (policy, hosts, time) => {
     if (role === "storage") {
       if (overWindow(history, time, 300000, "ioWaitPercent", n => n > 15, true)) return {reason: `storage-pressure:${host}`};
       if (policy.readerBaselineMs && overWindow(history, time, 300000, "readerP95Ms", n => n > Math.max(policy.readerBaselineMs * 1.5, policy.readerBaselineMs + 250), true)) return {reason: `reader-latency-pressure:${host}`};
-      if (overWindow(history, time, 300000, "readerTimeouts", n => n >= 2)) return {reason: `reader-timeout-pressure:${host}`};
+      if ((row.metrics.readerTimeouts || 0) >= 2) return {reason: `reader-timeout-pressure:${host}`};
     }
   }
   return {};
