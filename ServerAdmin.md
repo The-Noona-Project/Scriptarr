@@ -1423,3 +1423,4 @@ published-page throughput by at least 10% with healthy live backlog. Do not prom
 Publication rates disclose the shorter observation window after first enabling monitoring. Rates stay unestimated
 until at least one minute and two committed chapters are observed; the display settles to a rolling thirty-minute
 window. Retrying a completed upload never adds another publication.
+Certifying higher limits retains the prior healthy limits as a fallback, so later pressure can still reduce admissions.

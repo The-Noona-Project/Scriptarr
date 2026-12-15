@@ -58,3 +58,9 @@ Managed safety caps are applied to brokered runtime reads without overwriting ow
 loop evaluates pressure and retries live Raven refreshes independently of status GETs. UI actions pass only an
 allowlisted owner payload. Maintenance resumes require the replacement instance; browser actions cannot fabricate
 maintenance targets. Never clear a guard or owner drain from a worker heartbeat or settings reconciliation.
+
+Start Warden host telemetry before foreground maintenance waits so draining a long chapter does not itself create
+a missing-host incident. The first Linux CPU snapshot establishes a baseline and must not be reported as zero load.
+Default metric roles cover the storage host and actual conversion placements only. Honor the configured Sage port
+when no explicit broker origin is supplied. Keep the previous validated admission limits when certifying a higher
+setting so later pressure at that setting can still reduce admissions. Each new guard incident has its own timestamp.

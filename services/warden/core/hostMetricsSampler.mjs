@@ -15,7 +15,8 @@ export const createHostMetricsSampler = ({workerNames = [], read = path => readF
     const [stat, meminfo] = await Promise.all([read("/proc/stat"), read("/proc/meminfo")]);
     const cpu = stat.split("\n")[0].trim().split(/\s+/).slice(1, 9).map(Number);
     const memory = Object.fromEntries(meminfo.split("\n").filter(Boolean).map(line => { const [key, value] = line.split(":"); return [key, Number.parseInt(value, 10) * 1024]; }));
-    const delta = cpu.map((n, i) => n - (previous?.[i] ?? n)), total = delta.reduce((a, b) => a + b, 0); previous = cpu;
+    const first = previous == null, delta = cpu.map((n, i) => n - (previous?.[i] ?? n)), total = delta.reduce((a, b) => a + b, 0); previous = cpu;
+    if (first) return null; // The first counter snapshot establishes a baseline, not a measured zero.
     const metrics = {cpuPercent: total > 0 ? 100 * (total - delta[3] - delta[4]) / total : 0, ioWaitPercent: total > 0 ? 100 * delta[4] / total : 0, availableMemoryBytes: memory.MemAvailable};
     if (workerNames.length) {
       const result = await docker(["stats", "--no-stream", "--format", "{{json .}}", ...workerNames], {timeoutMs: 10000, maxOutputChars: 8192});

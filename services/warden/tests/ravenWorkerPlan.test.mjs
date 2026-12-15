@@ -131,7 +131,7 @@ test("host sampler reports deltas and numeric worker memory without process or a
   const sample = createHostMetricsSampler({workerNames: ["scriptarr-raven-worker"], read: async path => path.endsWith("meminfo") ? "MemAvailable: 16777216 kB\n" : ++sampled === 1 ? "cpu 100 0 20 800 80 0 0 0\n" : "cpu 130 0 30 840 100 0 0 0\n", docker: async args => {
     assert.deepEqual(args.slice(0, 3), ["stats", "--no-stream", "--format"]); return {stdout: '{"MemPerc":"24.5%"}\n'};
   }});
-  await sample(); const result = await sample();
+  assert.equal(await sample(), null); const result = await sample();
   assert.deepEqual(result, {cpuPercent: 40, ioWaitPercent: 20, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .245});
 });
 
@@ -149,6 +149,15 @@ test("default telemetry responsibility excludes a separate bot/model host withou
   assert.deepEqual(saved.hostRoles, {core: "storage", ai: "worker", "local-pc": "worker"});
   const background = createConversionAdmissionRuntime({env: {...env, SCRIPTARR_WARDEN_HOST_ID: "bots"}, fetchImpl: async () => assert.fail("A non-conversion host must not submit worker telemetry"), sampleHost: async () => assert.fail("No worker counters exist here")});
   const stop = background.start(); await new Promise(resolve => setTimeout(resolve, 10)); stop();
+});
+
+test("conversion control honors a deployment's configured Sage port", async () => {
+  const env = {...multiWorkerEnvironment(), SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true", SCRIPTARR_SAGE_PORT: "3904"};
+  const runtime = createConversionAdmissionRuntime({env, fetchImpl: async (url, options) => {
+    assert.equal(new URL(url).port, "3904");
+    return Response.json(options.body ? {revision: 1} : {control: {revision: 0, configured: false}});
+  }});
+  await runtime.syncPlan();
 });
 
 test("worker-only steward needs no database, Discord, coordinator, or provider credentials", () => {

@@ -23,7 +23,8 @@ const ordered = map => Object.entries(map || {}).sort(([a], [b]) => a.localeComp
  */
 export const createConversionAdmissionRuntime = ({env = process.env, logger = {}, fetchImpl = globalThis.fetch, wait = sleep, now = Date.now, planFactory = resolveServicePlan, sampleHost = null} = {}) => {
   const enabled = env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY === "true", topology = enabled ? resolveClusterTopology({env}) : null;
-  const base = enabled ? String(env.SCRIPTARR_CONVERSION_BROKER_BASE_URL || env.SCRIPTARR_SAGE_BASE_URL || resolveClusterServiceUrl(topology, "scriptarr-sage", 3004)).replace(/\/$/, "") : "";
+  const configuredPort = Number.parseInt(env.SCRIPTARR_SAGE_PORT, 10), sagePort = configuredPort > 0 ? configuredPort : 3004;
+  const base = enabled ? String(env.SCRIPTARR_CONVERSION_BROKER_BASE_URL || env.SCRIPTARR_SAGE_BASE_URL || resolveClusterServiceUrl(topology, "scriptarr-sage", sagePort)).replace(/\/$/, "") : "";
   const token = env.SCRIPTARR_WARDEN_SERVICE_TOKEN;
   const hostRolesFor = workers => JSON.parse(env.SCRIPTARR_HOST_METRICS_ROLES || JSON.stringify(Object.fromEntries([[topology.primaryHostId, "storage"], ...workers.map(worker => [worker.env.SCRIPTARR_RAVEN_WORKER_ID, "worker"])])));
   const request = async (path, body) => {
@@ -102,6 +103,7 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
         await syncPlan();
         if (role && role !== "desktop") {
           const metrics = await sample();
+          if (!metrics) return;
           if (topology.isPrimary) { const reader = await request("/reader-metrics"); for (const key of ["readerP95Ms", "readerTimeouts"]) if (Number.isFinite(reader[key])) metrics[key] = reader[key]; }
           await request("/telemetry", {hostId: topology.hostId, bootId, sequence: ++sequence, sampledAt: new Date(now()).toISOString(), metrics});
         }

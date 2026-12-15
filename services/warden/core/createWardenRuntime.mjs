@@ -56,11 +56,13 @@ export const createWardenRuntime = ({
   logTailRuntimeFactory = createLogTailRuntime,
   localAiRuntimeFactory = createLocalAiRuntime,
   managedStackRuntimeFactory = createManagedStackRuntime,
-  updateRuntimeFactory = createUpdateRuntime
+  updateRuntimeFactory = createUpdateRuntime,
+  conversionAdmissionRuntimeFactory = createConversionAdmissionRuntime
 } = {}) => {
   const config = resolveWardenServerConfig({env});
   const logger = loggerFactory("WARDEN", {env});
-  const conversionAdmission = createConversionAdmissionRuntime({env, logger});
+  const conversionAdmission = conversionAdmissionRuntimeFactory({env, logger});
+  let stopConversionAdmission = null;
   const logTails = logTailRuntimeFactory({env});
   const localAi = localAiRuntimeFactory({
     env,
@@ -89,11 +91,11 @@ export const createWardenRuntime = ({
     config,
     logger,
     initialize: async () => {
+      if (conversionAdmission.enabled) { stopConversionAdmission?.(); stopConversionAdmission = conversionAdmission.start(); }
       await managedStack.initialize();
       if (conversionAdmission.enabled) {
         try { await conversionAdmission.syncPlan(); }
         catch { logger.warn?.("Conversion plan publication is waiting for its broker; core services remain available."); }
-        conversionAdmission.start();
       }
       try {
         if (resolveWardenRuntimeSnapshot({env}).installMode !== "worker-only") await localAi.initialize();

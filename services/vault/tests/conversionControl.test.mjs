@@ -104,6 +104,8 @@ test("sustained host pressure rolls back admissions, retains drains, and require
   for (let i = 0; i < 34; i++) { f.advance(30000); await sample(10); }
   await f.action({action: "acknowledge"});
   assert.equal((await f.store.getConversionPool()).capacity, 4, "Acknowledgement never ramps up automatically.");
+  for (let i = 0; i < 11; i++) {f.advance(30000); await sample(90);}
+  assert(Date.parse((await f.store.getConversionPool()).control.guard.at) > Date.parse(p.guard.at), "A new pressure incident gets its own occurrence time.");
 });
 
 test("telemetry rejects replay and content fields; missing telemetry withholds additional admission", async () => {
@@ -186,4 +188,17 @@ test("control replay ignores map key order and initial throughput discloses its 
   const warming = summarizePublications(rows, 60000, "1970-01-01T00:00:00Z");
   assert.equal(warming.coverageComplete, false); assert.equal(warming.windowMinutes, 1); assert.equal(warming.pagesPerMinute, 4);
   assert.equal(summarizePublications(rows, 1800000, "1970-01-01T00:00:00Z").coverageComplete, true);
+});
+
+test("pressure at validated higher capacity still has the prior healthy admission limits available", async () => {
+  const f = fixture(), roles = {pc: "desktop"}; await f.plan(4, {ai: 2, pc: 2}, roles); await f.plan(6, {ai: 3, pc: 3}, roles); await f.heartbeat("ai", 3); await f.heartbeat("pc", 3);
+  let sequence = 0;
+  const sample = async cpu => f.store.recordConversionTelemetry({hostId: "pc", bootId: "boot", sequence: ++sequence, sampledAt: new Date(f.time()).toISOString(), metrics: {cpuPercent: cpu, availableMemoryBytes: 16 * 1024 ** 3, workerMemoryRatio: .2}});
+  await sample(10); await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadPerTypeLimit: 3});
+  for (let i = 0; i < 60; i++) {f.advance(30000); await sample(10); await f.store.evaluateConversionSafety();}
+  await f.action({action: "validate"});
+  assert.equal((await f.store.getConversionPool()).control.previousHealthy.capacity, 4);
+  for (let i = 0; i < 11; i++) {f.advance(30000); await sample(90); await f.store.evaluateConversionSafety();}
+  const policy = (await f.store.getConversionPool()).control;
+  assert.equal(policy.capacity, 4); assert.equal(policy.lastHealthy.capacity, 6); assert.equal(policy.guard.active, true); assert.equal(policy.downloadPerTypeLimit, 2);
 });

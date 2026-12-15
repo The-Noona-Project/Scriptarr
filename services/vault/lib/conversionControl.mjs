@@ -88,6 +88,7 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
             if (!p.admittedAt || time - Date.parse(p.admittedAt) < 1800000 || conversionPressure(p, hosts, time).reason
               || !hasConversionTelemetryCoverage(p, hosts, time, 1800000)) conflict("Thirty observed healthy minutes are required before validating higher capacity.");
           }
+          if (expanded) p.previousHealthy = clone(p.lastHealthy);
           p.lastHealthy = {capacity: p.capacity, workerLimits: clone(p.workerLimits), downloadPerTypeLimit: p.downloadPerTypeLimit};
           if (body.readerBaselineMs != null) p.readerBaselineMs = bounded(body.readerBaselineMs, 1, 120000);
           else if (!p.readerBaselineMs) {
@@ -107,10 +108,11 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
       const result = await evaluate(p);
       if (result.reason) {
         if (p.guard?.active && p.guard.reason === result.reason && !p.guard.healthySince) return publicPolicy(p);
-        const last = p.lastHealthy;
+        const trial = p.capacity > p.lastHealthy.capacity || p.downloadPerTypeLimit > p.lastHealthy.downloadPerTypeLimit || Object.entries(p.workerLimits || {}).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
+        const last = trial ? p.lastHealthy : p.previousHealthy || p.lastHealthy;
         p.capacity = Math.min(p.capacity, last.capacity); p.workerLimits = Object.fromEntries(Object.entries(p.workerLimits || {}).map(([w, n]) => [w, Math.min(n, last.workerLimits?.[w] || 1)]));
         p.downloadPerTypeLimit = Math.min(p.downloadPerTypeLimit, last.downloadPerTypeLimit);
-        p.guard = {active: true, reason: result.reason, at: p.guard?.at || new Date(tx.now ?? now()).toISOString(), healthySince: null};
+        p.guard = {active: true, reason: result.reason, at: p.guard?.active ? p.guard.at : new Date(tx.now ?? now()).toISOString(), healthySince: null};
       } else if (p.guard?.active && !p.guard.healthySince) p.guard.healthySince = new Date(tx.now ?? now()).toISOString();
       else return publicPolicy(p);
       return publicPolicy(await save(tx, p));
