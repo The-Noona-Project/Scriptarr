@@ -8,6 +8,8 @@ import {createLogger, requestDiagnostics, transportFailureCode} from "@scriptarr
 import {resolveSageConfig} from "./config.mjs";
 import {createServiceJson} from "./serviceRequest.mjs";
 import {createVaultClient} from "./vaultClient.mjs";
+import {getReaderEngagement} from "./readerEngagement.mjs";
+import {startReaderTrackingWorker} from "./readerTrackingRoutes.mjs";
 import {
   buildCallbackUrl,
   buildDiscordOauthUrl,
@@ -1947,6 +1949,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   app.locals.systemTaskRuntime = systemTaskRuntime;
   if (process.env.NODE_ENV !== "test" || process.env.SCRIPTARR_ENABLE_TEST_SCHEDULER === "1") {
     systemTaskRuntime.start();
+    app.locals.stopReaderTrackingWorker=startReaderTrackingWorker(vaultClient,getReaderEngagement(vaultClient,config),logger);
   }
 
   logger.info("Sage app initialized.", {

@@ -1,5 +1,6 @@
-import FollowingPageClient from "../../components/pages/FollowingPageClient.jsx";
+import PageClient from "../../components/pages/FollowingPageClient.jsx";
 
-export default function FollowingPage() {
-  return <FollowingPageClient />;
+/** Render URL-owned reader tracking filters. */
+export default async function Page({searchParams}) {
+  return <PageClient initialSearchParams={await searchParams} />;
 }

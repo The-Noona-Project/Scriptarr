@@ -333,3 +333,7 @@ Bulk title concurrency is configurable from admin download settings: the shared 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
 
 Queue recovery controls retain the title's bulk-run ownership and source-failure classification when displaying live or restored tasks.
+
+## Reader request and follow controls
+
+Readers can track a shared request explicitly, inspect its progress, and opt out of following it after completion. A tracked request retains its original owner and moderation rules. Completion notifications remain separate from future chapter DMs. Following and saved titles are shared between the website and Discord; chapter DMs can be muted without removing a follow. Website updates are marked seen independently of reading progress or Discord delivery. Existing alert preferences and historical requests are preserved.

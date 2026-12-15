@@ -8,6 +8,7 @@ import {registerReadingStateRoutes} from "./registerReadingStateRoutes.mjs";
 import {createDiscordModeration} from "./discordModeration.mjs";
 import {sageFetch as fetch} from "./httpTransport.mjs";
 import {registerReaderEngagementRoutes} from "./registerReaderEngagementRoutes.mjs";
+import {registerReaderTrackingRoutes} from "./readerTrackingRoutes.mjs";
 import {registerNotificationRoleRoutes} from "./notificationRoleRoutes.mjs";
 import {createHash, randomBytes} from "node:crypto";
 import {loadMissingContentTitles} from "./missingContent.mjs";
@@ -909,6 +910,8 @@ export const registerMoonV3Routes = (app, {
       ? decorateCardsWithReaderTargets(titles, discordUserId)
       : titles;
   };
+  registerReaderTrackingRoutes(app,{auth:(req,res,next)=>requireUser(req,res,next),vault:vaultClient,reader:readerEngagement,
+    cards:loadLibraryCardPageByIds,canRequest:user=>hasPermission(user,"create_requests")});
 
   const resolveLibraryCardLetter = (title = {}) => {
     const first = normalizeString(title.title).trim().toUpperCase().charAt(0);
@@ -5025,13 +5028,14 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.get("/api/moon-v3/user/home", withUser(requireUser, async (req, res) => {
-      const [cardPage, userInputs] = await Promise.all([
+      const [cardPage, userInputs,updateShelf] = await Promise.all([
         Promise.all(["manga","manhwa","manhua","oel", ""].map(type => loadLibraryCardPageForUser({type,pageSize:type?4:16,sort:"recent"}, req.user.discordUserId)))
           .then(pages => ({titles:[...pages.slice(0,4).flatMap(page=>page.titles),...pages[4].titles.filter(title=>!["manga","manhwa","manhua","oel"].includes(title.libraryTypeSlug))]})),
-        loadHomeUserStateInputs(req.user.discordUserId)
+        loadHomeUserStateInputs(req.user.discordUserId),
+        vaultClient.readerTracking(req.user.discordUserId,"shelf",undefined,{tab:"updates",pageSize:8})
       ]);
       const activityIds = collectUserActivityTitleIds(userInputs);
-      const activityTitles = await loadLibraryCardPageByIds(activityIds, req.user.discordUserId);
+      const activityTitles = await loadLibraryCardPageByIds([...new Set([...activityIds,...updateShelf.entries.map(e=>e.titleId)])], req.user.discordUserId);
       const recentLibrary = buildUserLibraryStateFromInputs(cardPage.titles, userInputs);
       const activityLibrary = buildUserLibraryStateFromInputs(activityTitles, userInputs);
 
@@ -5040,7 +5044,7 @@ export const registerMoonV3Routes = (app, {
       requests: [],
       bookshelf: activityLibrary.bookshelf.slice(0,8),
       following: activityLibrary.following,
-      followingUpdates: activityLibrary.followingTitles.filter(title=>title.ingestStatus === "ready" && title.ingestedChapterCount > 0).slice(0,8),
+      followingUpdates: activityTitles.filter(title=>updateShelf.entries.some(e=>e.titleId===title.id)).slice(0,8),
       discordUserId: req.user.discordUserId,
       tagPreferences: recentLibrary.tagPreferences
       });
@@ -5052,14 +5056,14 @@ export const registerMoonV3Routes = (app, {
     }));
 
     app.get("/api/moon-v3/user/profile", withUser(requireUser, async (req, res) => {
-      const [requests, userInputs] = await Promise.all([
-        loadRequests(),
+      const [requestPage, userInputs] = await Promise.all([
+        vaultClient.readerTracking(req.user.discordUserId,"requests",undefined,{tab:"active",pageSize:8}),
         loadUserStateInputs(req.user.discordUserId)
       ]);
       const profileTitleIds = collectUserActivityTitleIds(userInputs);
       const profileTitles = await loadLibraryCardPageByIds(profileTitleIds);
       const userLibrary = buildUserLibraryStateFromInputs(profileTitles, userInputs);
-      const userRequests = requests.filter((entry) => entry.requestedBy.discordUserId === req.user.discordUserId);
+      const userRequests = requestPage.requests.map(request=>toRequestSummary({...request,notes:request.requestedBy===req.user.discordUserId?request.notes:""},new Map([[req.user.discordUserId,req.user]])));
 
       res.json({
         user: {
@@ -5070,7 +5074,8 @@ export const registerMoonV3Routes = (app, {
         },
         ...buildMoonProfilePayload({
           userLibrary,
-          requests: userRequests
+          requests: userRequests,
+          requestCounts:{...requestPage.tabs,total:Object.values(requestPage.tabs).reduce((n,value)=>n+value,0)}
         }),
         adminCapable: hasDomainAccess(req.user, "overview", "read"),
         tagPreferences: userLibrary.tagPreferences
@@ -5634,11 +5639,6 @@ export const registerMoonV3Routes = (app, {
     if (guard.alreadyQueuedOrRequested) {
       const duplicateRequest = await resolveDuplicateRequestSummary(guard);
       if (duplicateRequest) {
-        await attachDuplicateWaitlist({
-          requestSummary: duplicateRequest,
-          user: req.user,
-          source: "moon"
-        });
         res.status(409).json(buildActiveRequestDuplicatePayload({
           matchingRequest: duplicateRequest,
           publicBaseUrl: config.publicBaseUrl
@@ -5664,17 +5664,13 @@ export const registerMoonV3Routes = (app, {
           selectedDownload: autoSelectedDownload,
           availability: nextAvailability,
           sourceFoundOptions: []
+          ,readerPreferences:{generation:randomBytes(16).toString("hex"),followWhenReady:req.body.followWhenReady!==false}
         }
       });
     } catch (error) {
       if (isRequestWorkConflictError(error)) {
         const duplicateRequest = error.requestId ? await loadRequestById(error.requestId) : null;
         if (duplicateRequest) {
-          await attachDuplicateWaitlist({
-            requestSummary: duplicateRequest,
-            user: req.user,
-            source: "moon"
-          });
           res.status(409).json(buildActiveRequestDuplicatePayload({
             matchingRequest: duplicateRequest,
             publicBaseUrl: config.publicBaseUrl

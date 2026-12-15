@@ -42,7 +42,7 @@ export const shouldRefreshUrlForLiveDomains = (url, domains = []) => {
   if (!target) {
     return false;
   }
-  if (domainSet.has("library") && /\/api\/moon-v3\/user\/(home|library|title)\b/.test(target)) {
+  if (domainSet.has("library") && /\/api\/moon-v3\/user\/(home|library|title|following|requests)\b/.test(target)) {
     return true;
   }
   if (domainSet.has("requests") && /\/api\/moon-v3\/user\/(home|profile|requests|title\/[^/]+\/requests)\b/.test(target)) {
@@ -51,7 +51,7 @@ export const shouldRefreshUrlForLiveDomains = (url, domains = []) => {
   if (domainSet.has("follow") && /\/api\/moon-v3\/user\/(home|profile|following|title)\b/.test(target)) {
     return true;
   }
-  return domainSet.has("reader") && /\/api\/moon-v3\/user\/(home|profile|title|reader)\b/.test(target);
+  return domainSet.has("reader") && /\/api\/moon-v3\/user\/(home|profile|title|reader|following|requests)\b/.test(target);
 };
 
 /**

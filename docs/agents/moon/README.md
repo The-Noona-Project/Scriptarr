@@ -409,3 +409,7 @@ User and reader API helpers capture a page-lifetime readingGeneration and forwar
 Moon. A changed generation or READING_STATE_RESET clears only the user JSON cache and reloads (old reader tabs return home to avoid automatic zero-page autosaves); never update an
 old pending mutation to the new generation or replay it. Cover requests keep exact authorization and never fall
 through from a denied thumbnail to a raw provider URL. Cold conversion is coalesced and capped at two jobs.
+
+## Reader tracking pages
+
+My Requests and Following share small tracking components, URL-owned filters, and native modal focus handling. Title search loads only when requested. All mutations use Moon’s same-origin JSON client; dashboard payloads are not placed in persistent browser caches. Keep previous compact rows during refresh, protect duplicate actions, and retain retry states. Mark-seen requests submit the rendered per-title snapshot, never a fresh global maximum. Following uses existing cover authorization and reader-target links.

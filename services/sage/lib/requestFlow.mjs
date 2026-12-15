@@ -252,7 +252,8 @@ export const normalizeWaitlistEntries = (value) => {
       username: normalizeString(entry?.username, "Reader"),
       avatarUrl: normalizeString(entry?.avatarUrl),
       source: normalizeString(entry?.source, "moon"),
-      attachedAt: normalizeString(entry?.attachedAt, new Date().toISOString())
+      attachedAt: normalizeString(entry?.attachedAt, new Date().toISOString()),
+      ...(entry?.preferences&&typeof entry.preferences.followWhenReady==="boolean"?{preferences:{generation:normalizeString(entry.preferences.generation),followWhenReady:entry.preferences.followWhenReady}}:{})
     });
   }
   return Array.from(deduped.values());

@@ -132,3 +132,7 @@ Reading activity can be reset independently of library content. The dedicated ow
 saved titles, notification delivery, accounts, catalogue data and download history. Old browser writes are rejected
 after the reset instead of restoring previous progress. Owned download checkpoints commit their task and job
 projections together; interrupted acknowledgements can be retried without duplicating accepted work.
+
+## Reader updates
+
+Vault preserves reader request participation and independent seen-update checkpoints. Only complete, readable chapter publications enter the update ledger; rebuilding pages does not create another update. Initial installation baselines existing chapters without replaying historical notifications. Request tracking and update acknowledgements preserve reading history, follows, saved titles, notification receipts, and downloaded content.
