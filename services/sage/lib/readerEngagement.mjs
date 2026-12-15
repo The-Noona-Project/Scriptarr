@@ -72,7 +72,11 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
     }
     if (!old || old.payload.active !== active || old.payload.principalCreatedAt !== account.createdAt) {
       const row = active ? await title(id) : null;
+      const legacyFollow=active&&!old&&(await following(user)).some(r=>r.titleId===id);
+      if(active && vault.readerTracking)await vault.readerTracking(user,`seen/${encodeURIComponent(id)}`,{reset:!legacyFollow});
+      const defaults=active?(await vault.getSetting(`moon.readerDmDefaults.${user}`))?.value:null;
       job = await save(jobId, "reader-follow", {discordUserId: user, titleId: id, active, generation: randomUUID(), principalCreatedAt: account.createdAt,
+        dmEnabled:old?.payload.dmEnabled ?? (legacyFollow?true:defaults?.enabled ?? true),
         title: row ? publicTitle(row) : old?.payload.title || {titleId: id}},
       {knownChapterIds: row ? releaseReadyChapters(row).map(c => c.id) : [], pending: null, windowOpenedAt: ""}, old);
     }
@@ -87,11 +91,41 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
   };
   const liveMembership = async delivery => {
     const sub = await vault.getJob(delivery.payload.subscriptionId);
-    if (!sub?.payload.active || sub.payload.generation !== delivery.payload.generation) return null;
+    if (!sub?.payload.active || sub.payload.dmEnabled===false || sub.payload.generation !== delivery.payload.generation) return null;
     const account = await vault.getUserByDiscordId(sub.payload.discordUserId);
     return account && account.createdAt === sub.payload.principalCreatedAt ? sub : null;
   };
   const api = {
+    requestAction:(user,id,body)=>serial(`user:${user}`,()=>vault.readerTracking(user,`requests/${encodeURIComponent(id)}`,body)),
+    preferences:(user,id,body)=>serial(`user:${user}`,async()=>{
+      if(typeof body.enabled!=="boolean")throw fail(400,"enabled must be a Boolean.");
+      if(!await vault.getUserByDiscordId(user))throw fail(403,"A registered reader is required.");
+      if(!id){await vault.setSetting(`moon.readerDmDefaults.${user}`,{enabled:body.enabled});return {enabled:body.enabled};}
+      let membership=await vault.getJob(subscriptionId(user,id));
+      if(!membership?.payload.active)throw fail(409,"Follow this title first.");
+      if((membership.payload.dmEnabled!==false)===body.enabled)return {enabled:body.enabled};
+      const row=await title(id);
+      membership=await save(membership.jobId,membership.kind,{...membership.payload,dmEnabled:body.enabled,generation:randomUUID()},
+        {...membership.result,pending:null,windowOpenedAt:"",knownChapterIds:releaseReadyChapters(row).map(c=>c.id)},membership);
+      return {enabled:membership.payload.dmEnabled};
+    }),
+    autoFollow:request=>Promise.all([
+      {discordUserId:request.requestedBy,preferences:request.details?.readerPreferences},
+      ...array(request.details?.waitlist)
+    ].filter(p=>p.preferences?.followWhenReady).map(p=>serial(`user:${p.discordUserId}`,async()=>{
+      const fresh=await vault.getRequest(request.id),owner=fresh?.requestedBy===p.discordUserId;
+      const pref=owner?fresh?.details?.readerPreferences:array(fresh?.details?.waitlist).find(e=>e.discordUserId===p.discordUserId)?.preferences;
+      if(fresh?.status!=="completed"||!pref?.followWhenReady||pref.generation!==p.preferences.generation)return;
+      const receipt=`reader_request_follow_${hash([request.id,p.discordUserId,pref.generation])}`;
+      if(await vault.getJob(receipt))return;
+      const details=fresh.details||{},task=details.taskId||details.jobId?await vault.getJob(details.taskId||details.jobId):null;
+      const id=text(details.titleId||task?.result?.titleId);if(!id)return;
+      const row=await title(id);if(!releaseReadyChapters(row).length || row.ingestStatus!=="ready")return;
+      const account=await vault.getUserByDiscordId(p.discordUserId);if(!account)return;
+      const existing=await vault.getJob(subscriptionId(p.discordUserId,id));
+      if(!existing)await mutate(p.discordUserId,id,"follow",account);
+      await save(receipt,"reader-request-auto-follow",{discordUserId:p.discordUserId,requestId:request.id,titleId:id},{applied:true});
+    }))),
     retryDms: user => serial(`user:${user}`, async () => {
       let retried = 0;
       for (const job of array(await vault.listJobs({ownerService: "scriptarr-sage", kind: "reader-follow-delivery"}))) {
@@ -154,7 +188,9 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
     },
     state: async (user, id) => {
       const membership = await vault.getJob(subscriptionId(user, id));
+      const delivery=membership?.result.pending?.id?await vault.getJob(membership.result.pending.id):null;
       return {following: membership ? membership.payload.active : (await following(user)).some(row => row.titleId === id),
+        dmEnabled:membership?.payload.dmEnabled!==false,dmStatus:delivery?.result.phase==="blocked"?"blocked":delivery?.result.phase==="ambiguous"?"ambiguous":"enabled",
         saved: array((await vault.getSetting(`moon.savedTitles.${user}`))?.value).some(row => row.titleId === id)};
     },
     prepare: () => serial("prepare", async () => {
@@ -187,7 +223,7 @@ export const getReaderEngagement = (vaultClient, config, clock = Date.now) => {
             return;
           }
           await syncProjection(job);
-          if (!job.payload.active || job.result.pending) return;
+          if (!job.payload.active || job.payload.dmEnabled===false || job.result.pending) return;
           const id = job.payload.titleId;
           if (!titles.has(id)) {
             try {titles.set(id, await title(id));}

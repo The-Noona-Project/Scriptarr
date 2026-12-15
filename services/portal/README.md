@@ -253,3 +253,7 @@ Announcement updates describe reader benefits without maintenance instructions o
 Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–2 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
+
+## Managing chapter alerts
+
+Followed titles appear on the website’s Following page, where each title has a chapter-DM switch. Muting DMs keeps the follow and website updates; enabling them again does not replay muted chapters. Saved for later sends no alerts. Website **Mark seen** is separate from chapter reading history and Discord delivery receipts. Use the private reader help panel to test DMs or explicitly retry blocked deliveries.

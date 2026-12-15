@@ -8,7 +8,7 @@ const chapter = id => ({id, chapterNumber: id, available: true, pageCount: 2, in
   ingestRevision: "webp-0123456789abcdef", ingestedPageCount: 2, sourcePageCount: 2,
   expectedSegmentCount: 2, ingestedSegmentCount: 2, segmentsReady: true});
 const fixture = () => {
-  const settings = new Map(), jobs = new Map(); let time = Date.parse("2026-11-29T00:00:00Z"), fault, identityRead, deleted = false;
+  const settings = new Map(), jobs = new Map(), requests=new Map(); let time = Date.parse("2026-11-29T00:00:00Z"), fault, identityRead, deleted = false;
   const account = {discordUserId: "1", createdAt: "2026-11-01T00:00:00Z"};
   const book = {id: "title", title: "Canonical title", libraryTypeSlug: "manga", ingestStatus: "ready", chapters: [chapter("1")]};
   const vault = {
@@ -19,11 +19,33 @@ const fixture = () => {
     async getJob(id) {return structuredClone(jobs.get(id));},
     async listJobs({kind}) {return structuredClone([...jobs.values()].filter(j => j.kind === kind));},
     async upsertJob(id, value) {if (fault?.(id, value)) throw Error("injected storage failure"); jobs.set(id, structuredClone(value)); return structuredClone(value);},
-    async getRavenTitle(id) {return id === book.id ? structuredClone(book) : null;}
+    async getRavenTitle(id) {return id === book.id ? structuredClone(book) : null;},
+    async getRequest(id) {return structuredClone(requests.get(id));}
   };
   const make = () => getReaderEngagement({...vault}, {publicBaseUrl: "https://pax-kun.com"}, () => time);
-  return {book, settings, jobs, make, account, interceptIdentity: fn => {identityRead = fn;}, removeAccount: () => {deleted = true;}, restoreAccount: () => {deleted = false; account.createdAt = "2026-11-29T00:00:00Z";}, fail: fn => {fault = fn;}, advance: ms => {time += ms;}};
+  return {book, settings, jobs, requests, make, account, interceptIdentity: fn => {identityRead = fn;}, removeAccount: () => {deleted = true;}, restoreAccount: () => {deleted = false; account.createdAt = "2026-11-29T00:00:00Z";}, fail: fn => {fault = fn;}, advance: ms => {time += ms;}};
 };
+
+test("DM preferences preserve follows, suppress muted backlog and retain ambiguous receipts",async()=>{
+  const f=fixture(),r=f.make();await r.preferences("1","",{enabled:false});await r.action("1","title","follow");
+  assert.equal((await r.state("1","title")).dmEnabled,false);
+  f.book.chapters.push(chapter("2"));await r.prepare();assert.equal((await r.list()).length,0);
+  await r.preferences("1","title",{enabled:true});await r.prepare();assert.equal((await r.list()).length,0);
+  f.book.chapters.push(chapter("3"));await r.prepare();const event=(await r.list())[0];
+  assert.deepEqual(event.chapters.map(c=>c.id),["3"]);await r.begin(event.id);
+  f.advance(120001);await r.begin(event.id);await r.preferences("1","title",{enabled:false});
+  assert.equal((await r.state("1","title")).following,true);assert.equal((await r.list()).length,0);
+  assert.equal(f.jobs.get(event.id).result.phase,"ambiguous");
+});
+
+test("request auto-follow baselines once and never recreates an explicitly removed follow",async()=>{
+  const f=fixture(),r=f.make(),request={id:42,requestedBy:"1",status:"completed",details:{titleId:"title",readerPreferences:{generation:"g1",followWhenReady:true}}};
+  f.requests.set(42,request);await Promise.all([r.autoFollow(request),r.autoFollow(request)]);
+  assert.equal((await r.state("1","title")).following,true);await r.prepare();assert.equal((await r.list()).length,0);
+  await r.action("1","title","unfollow");await f.make().autoFollow(request);assert.equal((await r.state("1","title")).following,false);
+  const optedOut={...request,id:43,details:{...request.details,readerPreferences:{generation:"g2",followWhenReady:false}}};f.requests.set(43,optedOut);
+  await r.autoFollow(optedOut);assert.equal((await r.state("1","title")).following,false);
+});
 
 test("subscribe and legacy migration baseline readable chapters; saves stay independent", async () => {
   const f = fixture(); f.settings.set("moon.following.1", [{titleId: "missing"}, {titleId: "title"}]);

@@ -1,4 +1,6 @@
 import {withOwnedDownloadCheckpoint} from "./ownedDownloadCheckpoint.mjs";
+import {withReaderTracking} from "./readerTrackingStore.mjs";
+import {initReaderUpdateLedger,recordMemoryReaderChapter,recordMysqlReaderChapter} from "./readerUpdateLedger.mjs";
 import {transactionalPool} from "./transactionalPool.mjs";
 import {withReadingStateReset} from "./readingStateReset.mjs";
 import {preparePortalStateCommit, commitMysqlPortalState} from "./portalStateCommit.mjs";
@@ -1496,6 +1498,7 @@ const createMemoryStore = (options = {}) => {
       tx.afterCommit(() => {
         state.ravenChapters.set(canonicalId, chapters);
         state.ravenTitles.set(canonicalId, {...state.ravenTitles.get(canonicalId), ingestStatus: aggregate.status, ingestedChapterCount: aggregate.readyCount, updatedAt: normalized.updatedAt});
+        recordMemoryReaderChapter(state,canonicalId,normalized);
       });
       return normalized;
     },
@@ -1521,7 +1524,7 @@ const createMemoryStore = (options = {}) => {
 
   const scopedReset = createScopedContentReset({repository: conversionRepository,
     ...createMemoryScopedResetAdapter({state, resolveTitleId: resolveMemoryRavenTitleId, catalogKeyFor: ravenCatalogKeyFor, normalizeTitle: normalizeRavenTitle})});
-  return withReadingStateReset(withOwnedDownloadCheckpoint({
+  return withReaderTracking(withReadingStateReset(withOwnedDownloadCheckpoint({
     ...conversions,
     ...scopedReset,
     driver: "memory",
@@ -2176,6 +2179,7 @@ const createMemoryStore = (options = {}) => {
         const normalized = normalizeRavenChapter(mergeRavenSegmentFields(chapter, previous.get(chapter.id)));
         return [chapter.id, {...normalized, updatedAt: ravenChapterCheckpointAt(normalized, previous.get(chapter.id))}];
       })));
+      for(const chapter of state.ravenChapters.get(canonicalTitleId).values())recordMemoryReaderChapter(state,canonicalTitleId,chapter);
       return Array.from(state.ravenChapters.get(canonicalTitleId).values());
     },
     async upsertRavenChapter(titleId, chapter) {
@@ -2186,6 +2190,7 @@ const createMemoryStore = (options = {}) => {
       const chapters = state.ravenChapters.get(canonicalTitleId) || new Map();
       chapters.set(normalizedChapter.id, normalizedChapter);
       state.ravenChapters.set(canonicalTitleId, new Map(sortRavenChapters(Array.from(chapters.values())).map((entry) => [entry.id, entry])));
+      recordMemoryReaderChapter(state,canonicalTitleId,normalizedChapter);
       return normalizedChapter;
     },
     async previewRavenTitleDuplicates(filters = {}) {
@@ -2357,7 +2362,7 @@ const createMemoryStore = (options = {}) => {
       state.jobTasks.set(normalized.taskId, normalized);
       return normalized;
     }
-  }, {state}), {state});
+  }, {state}), {state}), {state});
 };
 
 const createMysqlStore = (config) => {
@@ -3343,7 +3348,9 @@ const createMysqlStore = (config) => {
       const [titles] = await tx.raw.query("SELECT title_id FROM raven_titles WHERE title_id = ? FOR UPDATE", [canonicalId]);
       if (!titles.length) throw Object.assign(new Error("The conversion title no longer exists."), {status: 409, code: "CONVERSION_CATALOG_CONFLICT"});
       const normalized = {...validateConversionChapter(job, chapter, normalizeRavenChapter), updatedAt: new Date(tx.now).toISOString()};
-      return writeMysqlConversionChapter(tx.raw, canonicalId, normalized);
+      const saved=await writeMysqlConversionChapter(tx.raw, canonicalId, normalized);
+      await recordMysqlReaderChapter(tx.raw,canonicalId,saved);
+      return saved;
     },
     repairChapter: async (tx, job, body, repairOptions) => {
       const canonicalId = await resolveMysqlRavenTitleId(job.spec.input.titleId, tx.raw);
@@ -3362,12 +3369,12 @@ const createMysqlStore = (config) => {
 
   const scopedReset = createScopedContentReset({repository: conversionRepository,
     ...createMysqlScopedResetAdapter({resolveTitleId: resolveMysqlRavenTitleId, catalogKeyFor: ravenCatalogKeyFor, toJob: toVaultJob, toTask: toVaultJobTask, toTitle: toRavenTitle, toChapter: toRavenChapter})});
-  return withReadingStateReset(withOwnedDownloadCheckpoint({
+  return withReaderTracking(withReadingStateReset(withOwnedDownloadCheckpoint({
     ...conversions,
     ...scopedReset,
     driver: "mysql",
     sessionTtlMs,
-    init,
+    async init() {await init();await initReaderUpdateLedger(pool,toRavenChapter);},
     async health() {
       await pool.health();
       return {ready: true, degraded: false, reason: null};
@@ -4588,6 +4595,7 @@ const createMysqlStore = (config) => {
           ]);
         }
         const [rows] = await connection.query("SELECT * FROM raven_chapters WHERE title_id = ?", [canonicalTitleId]);
+        for(const row of rows)await recordMysqlReaderChapter(connection,canonicalTitleId,toRavenChapter(row));
         return rows.map(toRavenChapter);
       });
     },
@@ -4655,7 +4663,9 @@ const createMysqlStore = (config) => {
           "SELECT * FROM raven_chapters WHERE title_id = ? AND chapter_id = ? LIMIT 1",
           [canonicalTitleId, normalizedChapter.id]
         );
-        return rows[0] ? toRavenChapter(rows[0]) : normalizedChapter;
+        const saved=rows[0] ? toRavenChapter(rows[0]) : normalizedChapter;
+        await recordMysqlReaderChapter(connection,canonicalTitleId,saved);
+        return saved;
       });
     },
     async previewRavenTitleDuplicates(filters = {}) {
@@ -5142,7 +5152,7 @@ const createMysqlStore = (config) => {
       const [rows] = await pool.query("SELECT * FROM vault_job_tasks WHERE task_id = ? LIMIT 1", [normalized.taskId]);
       return rows[0] ? toVaultJobTask(rows[0]) : null;
     }
-  }, {pool}), {pool});
+  }, {pool}), {pool}), {pool,toRequest});
 };
 
 export const createStore = (config = {}) => createCachedStore(config.driver === "mysql" ? createMysqlStore(config) : createMemoryStore(config));

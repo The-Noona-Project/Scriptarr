@@ -1,5 +1,6 @@
-import RequestsPageClient from "../../components/pages/RequestsPageClient.jsx";
+import PageClient from "../../components/pages/RequestsPageClient.jsx";
 
-export default function RequestsPage() {
-  return <RequestsPageClient />;
+/** Render URL-owned reader tracking filters. */
+export default async function Page({searchParams}) {
+  return <PageClient initialSearchParams={await searchParams} />;
 }

@@ -386,6 +386,20 @@ export const createVaultClient = (config) => {
         context: "Failed to list requests from Vault"
       })).payload;
     },
+    async readerTracking(user,path,body,query={}) {
+      const suffix=new URLSearchParams(Object.entries(query).filter(([,v])=>v!==undefined&&v!==null)).toString();
+      return (await requestJson(baseUrl,headers,`/api/service/reader-tracking/${encodeURIComponent(user)}/${path}${suffix?`?${suffix}`:""}`,{
+        ...(body===undefined?{}:{method:"POST",body}),context:"Failed to load reader tracking from Vault"
+      })).payload;
+    },
+    async reconcileReaderLedger() {
+      return (await requestJson(baseUrl,headers,"/api/service/reader-tracking/reconcile",{method:"POST",body:{},context:"Reader update reconciliation unavailable"})).payload;
+    },
+    async listAutoFollowRequests(query={}) {
+      return (await requestJson(baseUrl,headers,`/api/service/reader-tracking/auto-follows?${new URLSearchParams(query)}`,{
+        context:"Failed to load request follow intentions"
+      })).payload;
+    },
     async getRequest(id) {
       const {status, payload} = await requestJson(baseUrl, headers, `/api/service/requests/${encodeURIComponent(id)}`, {
         allowStatuses: [404],

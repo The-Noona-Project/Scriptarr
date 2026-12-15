@@ -147,14 +147,14 @@ const buildRecentActivity = ({bookshelf = [], completedTitles = [], requests = [
  */
 export const buildMoonProfilePayload = ({
   userLibrary = {},
-  requests = []
+  requests = [],requestCounts: scopedRequestCounts
 } = {}) => {
   const bookshelf = normalizeArray(userLibrary.bookshelf).map(summarizeTitle);
   const startedTitles = normalizeArray(userLibrary.startedTitles).map(summarizeTitle);
   const completedTitles = normalizeArray(userLibrary.completedTitles).map(summarizeTitle);
   const followingTitles = normalizeArray(userLibrary.followingTitles).map(summarizeTitle);
   const normalizedRequests = normalizeArray(requests).map(summarizeRequest);
-  const requestCounts = buildRequestCounts(normalizedRequests);
+  const requestCounts = scopedRequestCounts || buildRequestCounts(normalizedRequests);
   const likedTags = normalizeArray(userLibrary.tagPreferences?.likedTags);
   const dislikedTags = normalizeArray(userLibrary.tagPreferences?.dislikedTags);
 

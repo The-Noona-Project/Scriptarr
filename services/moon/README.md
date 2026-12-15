@@ -331,3 +331,9 @@ An already-open reader refreshes when it detects that reset. Downloaded chapters
 Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–2 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
+
+## My Requests and Following
+
+My Requests opens on active requests, with Completed and Closed history. Request a title opens an edition-aware search with cover art and optional notes. If a title is already requested, choose **Track this request** to join it. Tracking does not let you edit or cancel another reader’s request. Downloaded and ready-to-read chapter counts are separate.
+
+New requests and newly tracked requests default to **Follow when ready**, which you can turn off before completion. You still receive the completion alert. Following has **Updates**, **Following**, and **Saved for later** tabs, search, type filters, and responsive cover grids. **Mark seen** clears only the displayed update snapshot; it never marks chapters read. Chapter DMs can be muted per title, with a separate default for future follows. Saving a title does not enable DMs.

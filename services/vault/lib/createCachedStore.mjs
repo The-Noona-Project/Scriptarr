@@ -390,6 +390,11 @@ export const createCachedStore = (
       }
       return request;
     },
+    async readerRequestAction(user,id,body) {
+      const request=await baseStore.readerRequestAction(user,id,body);
+      invalidate("requests:list",`request:${id}`);
+      return request;
+    },
     async reviewRequest(id, payload) {
       const request = await baseStore.reviewRequest(id, payload);
       invalidate("requests:list");

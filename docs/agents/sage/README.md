@@ -379,3 +379,9 @@ actor and captured approval with the stable request ID before forwarding. Unknow
 changed options or stale approvals conflict. Held failures remain failures and use durable notification tombstones.
 
 Keep `bulkRunId` and `failureCode` in the compact admin queue projection, resolving both flattened live fields and durable `details` fields. The owner UI requires both to offer source-failure continuation.
+
+## Reader tracking routes
+
+Reader dashboards live in `readerTrackingRoutes.mjs`; compact cards and merged reader targets remain the list projection. `/user/requests/dashboard` includes owned and tracked requests without participant identities, source URLs, staff diagnostics, or other readers’ notes. Detail history is fetched separately. Explicit tracking uses replay-safe operation IDs, retaining compatibility waitlist delivery receipts. A 30-second bounded worker consumes new request follow intentions; it never changes reading state or retries downloads. Automatic follows baseline current readable chapters and respect prior unfollows.
+
+Website seen snapshots, durable follow membership, DM preference generations, and Discord delivery phases are distinct. DM toggles rotate delivery generations and baseline current chapters without changing website seen state. Legacy waitlist normalization preserves participation preferences. GETs never advance these checkpoints.

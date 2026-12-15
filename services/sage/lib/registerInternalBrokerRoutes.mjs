@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerInternalBrokerRoutes.mjs.
  */
+import {randomUUID} from "node:crypto";
 import {isNoonaPrivacyCommand} from "./noonaChatMemory.mjs";
 import {registerDiscordWorkflowRoutes} from "./registerDiscordWorkflowRoutes.mjs";
 import {createDownloadAllBroker, downloadAllRequestIdError, registerDownloadAllNotificationRoutes} from "./downloadAllBroker.mjs";
@@ -2134,7 +2135,8 @@ export const registerInternalBrokerRoutes = (app, {
           selectedMetadata: effectiveMetadata,
           selectedDownload: autoSelectedDownload,
           availability: nextAvailability,
-          sourceFoundOptions: []
+          sourceFoundOptions: [],
+          readerPreferences:{generation:randomUUID(),followWhenReady:req.body?.followWhenReady!==false}
         }
       });
 
