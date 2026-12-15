@@ -76,7 +76,8 @@ class DownloaderBulkRetryTest {
         for (int i = 0; i < 2001; i++) broker.putDownloadTask("unrelated-" + i, Map.of("taskId", "unrelated-" + i, "status", "completed"));
         forbidHistory.set(true);
         doThrow(new IllegalStateException("Source offline.")).when(c.provider()).getChapters(anyString());
-        retry("retry-2", 2, 1, 2); awaitFailure();
+        try { retry("retry-2", 2, 1, 2); } finally { forbidHistory.set(false); }
+        awaitFailure();
         assertTrue(boundedReads.get() > 0);
         verify(c.provider(), times(1)).getChapters(anyString());
     }
