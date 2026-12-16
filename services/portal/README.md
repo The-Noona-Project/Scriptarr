@@ -269,3 +269,4 @@ private location. Membership and channel visibility are checked again before del
 
 These reports work while AI conversation is unavailable and do not pause, resume, retry or delete anything. Noona’s
 public reader chat and Appa’s existing staff-approved moderation controls remain available as configured.
+Guild questions receive one report from the mentioned bot; DM routing does not respond to guild messages.

@@ -45,10 +45,11 @@ export const isVerifiedStaffChannel = async (channel, guild, settings) => {
  * @param {object} dependencies Settings, Sage client, persona and optional clock.
  * @returns {Function} Handler returning true for operational questions.
  */
-export const createOperationalChatHandler = ({getSettings, sage, persona = "Noona", clock = Date.now}) => {
+export const createOperationalChatHandler = ({getSettings, sage, persona = "Noona", clock = Date.now, directMessagesOnly = false}) => {
   const followups = new Map();
   return async (message, prompt = message?.content || "") => {
     if (message?.author?.bot || !message?.author?.id) return false;
+    if (directMessagesOnly && (message.guildId || message.inGuild?.())) return false;
     if (/^\/?downloadall\b/i.test(prompt.trim())) return false;
     const settings = getSettings() || {}, dm = !message.guildId && !message.inGuild?.();
     const conversationKey = [settings.guildId, message.channelId || message.channel?.id, message.author.id].join(":");

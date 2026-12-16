@@ -12,6 +12,8 @@ counts use durable run summaries, not the capped local terminal history. Private
 and channel privacy after collection. Five-minute follow-up markers are scoped by guild/channel/actor and retain no
 report text. Reports bypass model queues, public review, conversation memory, personalization and durable transcripts.
 Legacy owner-only downloadall DM parsing remains separate and takes precedence over operational DM chat.
+The gateway dispatches every message to its DM callback: operational DM adapters must explicitly reject guild events,
+leaving mention checks and co-mention ownership to the guild handlers. Otherwise a guild mention can produce three reports.
 
 Portal owns gateway events, fresh member lookups, supported Discord CDN media retrieval, card rendering and Discord actions. Sage owns conversation context, personal reading signals, deterministic recommendation selection, access policy, moderation cases and all action receipts. Oracle generates bounded text and local moderation assessments only. Vault remains the sole durable store.
 

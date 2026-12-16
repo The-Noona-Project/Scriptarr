@@ -1209,7 +1209,7 @@ export const createPortalRuntime = ({
     let nextDiscord;
     const readerActions = createReaderActions({sage, getSettings: () => settings, getDiscord: () => nextDiscord, roleManager, publicBaseUrl: config.publicBaseUrl});
     const splitEnabled = splitOverride == null ? isAppaSplitEnabled() : Boolean(splitOverride);
-    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Noona"});
+    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Noona", directMessagesOnly: true});
     const legacyDm = splitEnabled ? null : createDirectMessageHandler({getSettings: () => settings, sage, logger, onRuntimeEvent: recordRuntimeEvent});
     const noonaMentionHandler = createNoonaMentionHandler({
       getSettings: () => settings,
@@ -1305,7 +1305,7 @@ export const createPortalRuntime = ({
 
   const startAppaClient = async (generation) => {
     let nextAppa;
-    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Appa"});
+    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Appa", directMessagesOnly: true});
     const legacyDm = createDirectMessageHandler({getSettings: appaSettings, sage, logger, onRuntimeEvent: recordRuntimeEvent});
     const appaMentionHandler = createAppaMentionHandler({
       getSettings: () => settings,
