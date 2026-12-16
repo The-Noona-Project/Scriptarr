@@ -31,6 +31,8 @@ remain unchanged, and an incomplete repair keeps the current readable version av
 Moon serves Scriptarr's native user app at `/`, dedicated reader app at `/reader`, and admin app at `/admin`.
 The user and reader surfaces are installable through the same-origin PWA shell with a rolling recent-chapter cache for
 reader pages.
+Opening the library and reader together uses separate application bundles, including on the first request after
+an update. Reader loading failures remain visible and do not reset reading activity or download queues.
 
 The admin side now owns Raven VPN settings, Raven metadata provider order, and the dedicated `/admin/system/ai`
 surface for Oracle or LocalAI configuration while still proxying everything through Sage instead of sending the browser

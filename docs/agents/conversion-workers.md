@@ -67,6 +67,13 @@ setting so later pressure at that setting can still reduce admissions. Each new 
 Retain the initial bounded baseline too. Host-specific pressure must choose a validated fallback that lowers the
 affected worker, rather than only undoing another worker's increase.
 
+`arrayMetricsSampler` reads Unraid physical-device deltas without issuing I/O benchmarks or changing parity.
+Counter resets, missing devices, unsupported layouts and gaps over 90 seconds omit actual-array metrics rather than
+manufacturing zeros. Only the storage host may submit the complete numeric array field set. A complete five-minute
+array window supersedes CPU I/O wait for storage pressure; absent coverage retains the old fallback. Worst-device
+interval-average read/write waits and weighted queue depth govern pressure, not physical throughput or busy percentage
+alone. Existing CPU, memory, reader, acknowledgement, rollback and validation fences remain unchanged.
+
 Control request receipts have a dedicated durable table and no lifetime count cap; retained legacy receipts still replay.
 Storage and every assigned worker must have telemetry responsibility, including when deployment overrides are empty.
 Global-only admission increases recheck every required process. Per-worker reconciliation and forced updates share one

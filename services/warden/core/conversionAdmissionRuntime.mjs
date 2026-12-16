@@ -101,7 +101,7 @@ export const createConversionAdmissionRuntime = ({env = process.env, logger = {}
     if (!enabled) return () => {};
     let busy = false, sequence = 0;
     const plan = planFactory({env}), bootId = randomUUID(), role = hostRolesFor(plan.allServices.filter(s => isRavenWorkerService(s.name)))[topology.hostId];
-    const sample = sampleHost || createHostMetricsSampler({workerNames: plan.services.filter(s => isRavenWorkerService(s.name)).map(s => s.containerName)});
+    const sample = sampleHost || createHostMetricsSampler({storage: topology.isPrimary, workerNames: plan.services.filter(s => isRavenWorkerService(s.name)).map(s => s.containerName)});
     const tick = async () => {
       if (busy) return; busy = true;
       try {

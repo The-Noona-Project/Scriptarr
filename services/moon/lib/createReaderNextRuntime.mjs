@@ -1,46 +1,14 @@
-import path from "node:path";
+import {createIsolatedNextRuntime} from "./createIsolatedNextRuntime.mjs";
 
 /**
- * Create the embedded Next.js runtime Moon uses for the dedicated reader app.
- *
- * @param {{logger?: {info: Function, warn: Function}}} [options]
- * @returns {Promise<null | {
- *   handle: (request: import("http").IncomingMessage, response: import("http").ServerResponse) => Promise<void>
- * }>}
+ * Prepare the reader application in its own module registry behind Moon routing.
+ * @param {{logger?: object}} [options] Existing service logger.
+ * @returns {Promise<object|null>} Ready runtime, or null in tests or when unavailable.
  */
 export const createReaderNextRuntime = async ({logger} = {}) => {
-  if (process.env.NODE_ENV === "test") {
-    return null;
-  }
-
-  const readerAppDir = path.join(process.cwd(), "apps", "reader-next");
-  const nextFactory = (await import("next")).default;
-
-  const runtime = nextFactory({
-    dev: false,
-    dir: readerAppDir,
-    customServer: true
-  });
-
-  try {
-    await runtime.prepare();
-  } catch (error) {
-    logger?.warn?.("Moon Next reader runtime could not prepare.", {
-      dir: readerAppDir,
-      error
-    });
-    return null;
-  }
-
-  logger?.info?.("Moon Next reader runtime prepared.", {dir: readerAppDir});
-
-  const handler = runtime.getRequestHandler();
-
-  return {
-    handle: async (request, response) => {
-      await handler(request, response);
-    }
-  };
+  if (process.env.NODE_ENV === "test") return null;
+  try {return await createIsolatedNextRuntime({app: "reader", logger});}
+  catch {logger?.warn?.("Moon reader page runtime could not prepare."); return null;}
 };
 
 export default createReaderNextRuntime;

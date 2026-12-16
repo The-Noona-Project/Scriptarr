@@ -1,47 +1,14 @@
-import path from "node:path";
+import {createIsolatedNextRuntime} from "./createIsolatedNextRuntime.mjs";
 
 /**
- * Create the embedded Next.js runtime Moon uses for the admin app in real
- * runtime environments.
- *
- * @param {{logger?: {info: Function, warn: Function}}} [options]
- * @returns {Promise<null | {
- *   handle: (request: import("http").IncomingMessage, response: import("http").ServerResponse) => Promise<void>
- * }>}
+ * Prepare the admin application in its own module registry behind Moon routing.
+ * @param {{logger?: object}} [options] Existing service logger.
+ * @returns {Promise<object|null>} Ready runtime, or null in tests or when unavailable.
  */
 export const createAdminNextRuntime = async ({logger} = {}) => {
-  if (process.env.NODE_ENV === "test") {
-    return null;
-  }
-
-  const adminAppDir = path.join(process.cwd(), "apps", "admin-next");
-  const nextFactory = (await import("next")).default;
-
-  const runtime = nextFactory({
-    dev: false,
-    dir: adminAppDir,
-    customServer: true
-  });
-
-  try {
-    await runtime.prepare();
-  } catch (error) {
-    logger?.warn?.("Moon Next admin runtime could not prepare.", {
-      dir: adminAppDir,
-      error
-    });
-    return null;
-  }
-
-  logger?.info?.("Moon Next admin runtime prepared.", {dir: adminAppDir});
-
-  const handler = runtime.getRequestHandler();
-
-  return {
-    handle: async (request, response) => {
-      await handler(request, response);
-    }
-  };
+  if (process.env.NODE_ENV === "test") return null;
+  try {return await createIsolatedNextRuntime({app: "admin", logger});}
+  catch {logger?.warn?.("Moon admin page runtime could not prepare."); return null;}
 };
 
 export default createAdminNextRuntime;

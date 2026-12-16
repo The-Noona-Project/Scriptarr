@@ -1,38 +1,13 @@
-import path from "node:path";
+import {createIsolatedNextRuntime} from "./createIsolatedNextRuntime.mjs";
 
 /**
- * Create the embedded Next.js runtime Moon uses for the user app in real
- * runtime environments.
- *
- * @param {{logger?: {info: Function, warn: Function}}} [options]
- * @returns {Promise<null | {
- *   handle: (request: import("http").IncomingMessage, response: import("http").ServerResponse) => Promise<void>
- * }>}
+ * Prepare the user application in its own module registry behind Moon routing.
+ * @param {{logger?: object}} [options] Existing service logger.
+ * @returns {Promise<object|null>} Ready runtime, or null in tests.
  */
 export const createUserNextRuntime = async ({logger} = {}) => {
-  if (process.env.NODE_ENV === "test") {
-    return null;
-  }
-
-  const userAppDir = path.join(process.cwd(), "apps", "user-next");
-  const nextFactory = (await import("next")).default;
-
-  const runtime = nextFactory({
-    dev: false,
-    dir: userAppDir,
-    customServer: true
-  });
-
-  await runtime.prepare();
-  logger?.info?.("Moon Next user runtime prepared.", {dir: userAppDir});
-
-  const handler = runtime.getRequestHandler();
-
-  return {
-    handle: async (request, response) => {
-      await handler(request, response);
-    }
-  };
+  if (process.env.NODE_ENV === "test") return null;
+  return createIsolatedNextRuntime({app: "user", logger});
 };
 
 export default createUserNextRuntime;
