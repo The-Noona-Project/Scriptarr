@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {recordDeployment} from "./communityNews.mjs";
 import {registerBulkContinuationRoutes} from "./registerBulkContinuationRoutes.mjs";
 import {withReadingGeneration} from "./readingGeneration.mjs";
 import {registerReadingStateRoutes} from "./registerReadingStateRoutes.mjs";
@@ -4570,6 +4571,10 @@ export const registerMoonV3Routes = (app, {
       vault: vaultResult,
       raven: ravenReset.payload
     });
+  }));
+
+  app.post("/api/moon-v3/admin/system/announcement-deployments", requireSystemRoot(async (req, res) => {
+    res.json(await recordDeployment(vaultClient, req.body || {}, buildUserActor(req.user, "admin").actorId));
   }));
 
   app.get("/api/moon-v3/admin/system/tasks", requireSystemRead(async (_req, res) => {

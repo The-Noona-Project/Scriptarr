@@ -334,6 +334,13 @@ export const createSageClient = (config) => {
         }
       );
     },
+    listAnnouncements() {
+      return requestJson(config.sageBaseUrl, authHeader, "/api/internal/portal/announcements");
+    },
+    announcementAction(action, payload) {
+      return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/announcements/" + action,
+        {method: "POST", body: payload, retries: 0});
+    },
     listUpdateNotifications() {
       return requestJson(config.sageBaseUrl, authHeader, "/api/internal/portal/notifications/updates");
     },

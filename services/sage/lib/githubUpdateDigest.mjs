@@ -27,6 +27,15 @@ const nowIso = () => new Date().toISOString();
  * @returns {object} Observational retry status.
  */
 export const githubAnnouncementStatus = (state = {}, now = Date.now()) => {
+  const news = state.news;
+  if (news) {
+    const next = news.lease?.until || news.nextRetryAt;
+    return {status: news.draft?.deliveryError ? "blocked" : news.draft?.phase || (news.reason ? "blocked" : news.status || "current"),
+      verifiedRanges: news.releases?.length || 0, lastReceipt: state.latestPosted?.messageId, discovered: news.discovered,
+      reason: news.reason || news.draft?.deliveryError || "", nextRetryAt: next || news.draft?.nextRetryAt,
+      retryDue: !!next && Date.parse(next) <= now, lastCheckedAt: state.lastCheckedAt,
+      postedAt: state.lastPostedAt, incident: news.incident?.status, staffDelivery: news.incident?.deliveryError};
+  }
   const pending = state.pending;
   if (pending?.status !== "pending-summary") return {status: pending?.status || "current", retryDue: false};
   const legacyRetry = Date.parse(pending.updatedAt || pending.createdAt || "") + SUMMARY_RETRY_MS;
@@ -127,6 +136,7 @@ export const isUsableGithubUpdateSummary = (summary, payload = {}) => {
 export const normalizeGithubUpdateDigestState = (value = {}) => {
   const source = normalizeObject(value, {}) || {};
   return {
+    ...(source.news ? {news: source.news, revision: source.revision} : {}),
     key: GITHUB_UPDATE_DIGEST_SETTING_KEY,
     repository: {
       owner: normalizeString(source.repository?.owner, GITHUB_UPDATE_REPOSITORY.owner),
@@ -189,7 +199,8 @@ const writeDigestState = async (vaultClient, state) =>
     updatedAt: nowIso()
   });
 
-const fetchGithubJson = async ({fetchImpl, token, path}) => {
+/** Fetch one GitHub API page while preserving rate limit hints. */
+export const fetchGithubJson = async ({fetchImpl, token, path}) => {
   const response = await fetchImpl(`https://api.github.com${path}`, {
     headers: {
       "Accept": "application/vnd.github+json",
@@ -199,10 +210,16 @@ const fetchGithubJson = async ({fetchImpl, token, path}) => {
     signal: AbortSignal.timeout(10000)
   });
   const text = await response.text();
-  const payload = text ? JSON.parse(text) : null;
+  let payload;
+  try {payload = text ? JSON.parse(text) : null;} catch (error) {if (response.ok) throw error;}
   if (!response.ok) {
     const message = normalizeString(payload?.message, `GitHub returned ${response.status}.`);
     const error = new Error(message);
+    const header = name => response.headers?.get?.(name);
+    const retry = header("retry-after");
+    const after = Number.isFinite(Number(retry)) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+    const reset = header("x-ratelimit-remaining") === "0" ? Number(header("x-ratelimit-reset")) * 1000 - Date.now() : 0;
+    error.retryAfterMs = Math.max(0, after || 0, reset || 0);
     error.status = response.status;
     throw error;
   }

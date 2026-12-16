@@ -351,6 +351,10 @@ export const DiscordPage = ({user}) => {
               </label>
             ))}
             <label>
+              <span>Staff announcement review channel ID</span>
+              <input disabled={!canWrite} value={draft.notifications.announcementStaffChannelId || ""} onChange={(event) => setNotifications({announcementStaffChannelId: event.target.value})} />
+            </label>
+            <label>
               <span>Update channel id</span>
               <input disabled={!canWrite} value={draft.notifications.updateChannelId} onChange={(event) => setNotifications({updateChannelId: event.target.value})} />
             </label>

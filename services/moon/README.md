@@ -352,3 +352,5 @@ marked healthy until thirty observed minutes have passed. Download limits remain
 four per type), and existing archives, reader pages, title assignments and quality settings are preserved.
 
 Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.
+
+Discord settings include a private review channel for site news. Check Community announcements under System → Tasks for delivery failures and retry times.

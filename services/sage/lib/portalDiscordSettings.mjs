@@ -265,6 +265,7 @@ export const normalizePortalAppaSettings = (value = {}) => {
  *   notifications: {
  *     releaseChannelId: string,
  *     updateChannelId: string,
+ *     announcementStaffChannelId: string,
  *     releaseChannelIdsByLibraryType: Record<string, string>,
  *     readerActionsEnabled: boolean,
  *     notificationRoleChannelId: string,
@@ -292,6 +293,7 @@ export const defaultPortalDiscordSettings = () => ({
   notifications: {
     releaseChannelId: "",
     updateChannelId: "",
+    announcementStaffChannelId: "",
     releaseChannelIdsByLibraryType: {},
     readerActionsEnabled: false,
     notificationRoleChannelId: "",
@@ -339,6 +341,7 @@ export const normalizePortalDiscordSettings = (value) => {
     notifications: {
       releaseChannelId: normalizeString(notifications.releaseChannelId),
       updateChannelId: normalizeString(notifications.updateChannelId),
+      announcementStaffChannelId: normalizeString(notifications.announcementStaffChannelId),
       releaseChannelIdsByLibraryType: normalizeChannelMap(notifications.releaseChannelIdsByLibraryType),
       readerActionsEnabled: normalizeBoolean(notifications.readerActionsEnabled, false),
       notificationRoleChannelId: normalizeString(notifications.notificationRoleChannelId),

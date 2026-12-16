@@ -6,7 +6,7 @@ export const createInteractionHandler = ({
   componentHandler,
   logger
 }) => async (interaction) => {
-  if (interaction?.isButton?.()) {
+  if (interaction?.isButton?.() || (interaction?.isModalSubmit?.() && interaction.customId?.startsWith("news:"))) {
     if (componentHandler) {
       try {if (await componentHandler(interaction)) return;}
       catch (error) {

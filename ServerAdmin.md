@@ -1018,18 +1018,10 @@ cancel a newer subscription; use the current title-page controls after following
 Role toggles and new Discord follows refresh current membership rather than relying on cached member events.
 Disabling reader controls pauses this delivery path without reverting to old task notifications. Website unfollows
 still update durable membership. Removed or replaced reader accounts cannot receive pending subscription DMs.
-If an update channel id is configured, Sage checks `The-Noona-Project/Scriptarr` after the managed image update refresh
-inside the scheduled or manual `update-check` task. New commits since the last posted update are summarized by Oracle
-in Noona's voice, stored durably, and posted by Portal with a stable `update:<latestSha>` id. If Oracle is unavailable
-or returns degraded, disabled, fallback, or empty summary text, Sage keeps the commit range pending and retries on the
-next update check instead of posting a weak fallback. Curated update-summary prompts bypass Oracle's generic status
-shortcut so words like callback or availability do not turn an update announcement into a health-check reply.
-Operators can intentionally skip a stuck pending range for
-future-only posts; that clears `pending`, records `latestSkipped`, and moves the comparison baseline forward without
-sending a backlog Discord post. The maintenance helper is
-`services/sage/scripts/skip-github-update-digest.mjs --skip-pending-update-digest --reason=future-only --apply`. After
-an update post is acknowledged, public Noona mention chat can answer questions like "what changed?" or "how do I use
-it?" from the latest posted digest in any channel already allowed for Noona mention chat.
+Configure the public site news channel and a separate private review channel under **Discord**.
+The latter must be an allowed Appa staff channel visible only to staff and bots. Grant Noona view, history,
+send and embed permissions. Public posts link to the site and library, never to private diagnostics.
+Noona can answer follow-up questions about the latest acknowledged announcement.
 When a duplicate request is blocked because Scriptarr is already tracking the same concrete work, Sage now attaches the
 user to a hidden notification waitlist instead of creating a second visible request row. Portal DMs those waitlisted
 users when the title is ready. Portal also DMs requesters when an unavailable request later finds a source and moves
@@ -1368,11 +1360,37 @@ Catalog chapter aggregation is limited to page IDs and duplicate candidates. Rea
 
 ## Blocked update announcements
 
-If Noona has not posted a detected update, inspect **System → Tasks → Update check**. Pending AI summaries show their
-rejection reason and next retry time; blocked runs are recorded as failed rather than successful image checks. Sage retries
-the saved summary after 5–30 minutes without checking images again. A manual Update check can retry immediately. Keep
-Update check enabled for automatic recovery. Drafts remain private until validation passes, and the posted baseline advances
-only after Discord delivery is acknowledged.
+Check **System → Tasks → Community announcements**. Discovery runs every six hours in Los Angeles time by default.
+It catches up after downtime and runs independently of the managed image check. Run it manually to check now.
+If a worker is unreachable, keep its health warning visible and leave the firewall unchanged.
+
+After verifying production, record the contiguous deployed Git range through the root-only
+`POST /api/moon-v3/admin/system/announcement-deployments` or pipe the same JSON into
+`docker exec -i scriptarr-sage node scripts/record-community-release.mjs` on the coordinator.
+Use full commit IDs. The base is the previous recorded tip or the processed baseline.
+Repeat identical records safely. Conflicting records are rejected.
+
+```json
+{
+  "base": "<previous full SHA>",
+  "sha": "<verified full SHA>",
+  "verified": true,
+  "features": ["reader navigation"],
+  "audience": "reader",
+  "notes": ["You can now jump to a chapter by number."]
+}
+```
+
+Choose `reader` or `community` for public improvements. Supply one to three short, plain highlights.
+Use `maintenance` or `staff` for silent changes. Use `review` for unclear releases. Without deployment
+evidence changes stay private and after a day Noona alerts staff. Noona can order verified highlights
+without making the post depend on AI availability. Missing or excessive highlights require review.
+
+Staff can preview, edit and approve a draft for the next scheduled window or mark it maintenance only.
+A failed check or delivery retries after 5, 10, 20 and then 30 minutes, respecting longer rate limits.
+Check the private card after three failures or a channel access problem. Restore access before retrying.
+Unknown sends require reconciliation against Discord history. Never clear a receipt to force a resend.
+An acknowledged message or explicit maintenance decision advances the processed range.
 
 ## Recovering temporary title and reader session checks
 

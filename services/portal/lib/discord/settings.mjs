@@ -231,6 +231,7 @@ export const normalizePortalDiscordSettings = (value = {}, defaults = {}) => {
     },
     notifications: {
       releaseChannelId: normalizeOptionalString(source?.notifications?.releaseChannelId ?? normalizedDefaults?.notifications?.releaseChannelId),
+      announcementStaffChannelId: normalizeOptionalString(source?.notifications?.announcementStaffChannelId),
       updateChannelId: normalizeOptionalString(source?.notifications?.updateChannelId ?? normalizedDefaults?.notifications?.updateChannelId),
       releaseChannelIdsByLibraryType: normalizeChannelMap(
         source?.notifications?.releaseChannelIdsByLibraryType,

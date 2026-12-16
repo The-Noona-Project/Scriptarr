@@ -223,15 +223,9 @@ source-backed metadata and later chapter additions with direct reading links. Pe
 posting it. Durable catalog checkpoints and accepted message receipts prevent task-history pruning, large backlogs,
 or restarts from dropping posts or replaying the library. During an active ingest, chapter arrivals group for up to ten
 minutes per title; finishing that title flushes the update immediately. New-title cards post once the title is fully
-readable. The scheduled or manual update-check task also asks GitHub for new
-`The-Noona-Project/Scriptarr` commits since the last posted update, asks Oracle for an AI-written Noona summary, and
-exposes a stable `update:<latestSha>` channel notification when an update channel is configured. If Oracle cannot
-summarize the commits or returns degraded/disabled fallback copy, raw commit rows, invented how-to steps, or generic
-support-bot closers, Sage stores the pending range for retry instead of posting a fallback. The digest state can also
-store `lastBaselineSha` and `latestSkipped` when an operator intentionally skips a stuck pending range for future-only
-posting; use `services/sage/scripts/skip-github-update-digest.mjs --skip-pending-update-digest --reason=future-only`
-with `--apply` from a Sage-compatible environment for that maintenance action. Portal acknowledges release and update
-notifications through Sage only after Discord accepts the channel message.
+readable. Community announcements run independently of image checks. Only verified deployments with
+reader or community highlights are eligible. Missing wording goes to private review. Maintenance stays silent.
+A recorded Discord message lets acknowledgement resume after a restart. See the [operator guide](../../ServerAdmin.md#blocked-update-announcements).
 
 Raven's remote WebP encoder uses the dedicated `scriptarr-raven-worker` identity and verified HTTPS broker on port
 3444. Existing HTTP 3004 transport is unchanged. Enable the listener with `SCRIPTARR_SAGE_WORKER_TLS_PORT`,
