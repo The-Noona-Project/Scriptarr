@@ -27,8 +27,11 @@ export const createArrayMetricsSampler = ({read = path => readFile(path, "utf8")
       if (ids.some(id => !Object.hasOwn(md, "rdevNumErrors." + id) || !md["rdevStatus." + id])) return null;
       const errors = ids.map(id => Number(md["rdevNumErrors." + id]));
       if (errors.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
+      const degraded = ["mdNumDisabled", "mdNumMissing", "mdNumInvalid", "mdNumWrong"].map(key => Number(md[key] ?? 0));
+      if (degraded.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
       return {
-        arrayDeviceCount: names.length, arrayDeviceErrors: errors.reduce((a, b) => a + b, 0) + ids.filter(id => md["rdevStatus." + id] !== "DISK_OK").length,
+        arrayDeviceCount: names.length, arrayDeviceErrors: Math.max(errors.reduce((a, b) => a + b, 0) + ids.filter(id => md["rdevStatus." + id] !== "DISK_OK").length,
+          ...degraded, Math.max(0, Number(md.mdNumDisks || names.length) - names.length)),
         arrayReadAwaitMs: Math.max(...deltas.map(d => d[0] ? d[3] / d[0] : 0)),
         arrayWriteAwaitMs: Math.max(...deltas.map(d => d[4] ? d[7] / d[4] : 0)),
         arrayQueueDepth: Math.max(...deltas.map(d => d[10] / ms)),

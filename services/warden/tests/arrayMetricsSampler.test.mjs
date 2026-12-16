@@ -33,3 +33,9 @@ test("idle complete devices are distinct from unavailable counters and device er
   const result = await f.sample(); assert.equal(result.arrayDeviceErrors, 3); assert.equal(result.arrayReadAwaitMs, 0); assert.equal(result.arrayQueueDepth, 0);
   assert(Object.values(result).every(Number.isFinite));
 });
+
+test("a missing or disabled member remains a fault even when the remaining devices have healthy counters", async () => {
+  const f = fixture(); await f.sample();
+  f.set([disk("sdf", Array(11).fill(0)), disk("sdk", Array(11).fill(0))].join("\n"), 1000, md + "mdNumDisks=3\nmdNumMissing=1\n");
+  assert.equal((await f.sample()).arrayDeviceErrors, 1);
+});
