@@ -11,6 +11,7 @@ import {createPortalCommands} from "./discord/commands/index.mjs";
 import {createAppaMentionHandler} from "./discord/appaMentionChat.mjs";
 import {createAiResponseQueue, isAiResponseQueueCancelError} from "./discord/aiResponseQueue.mjs";
 import {createDirectMessageHandler} from "./discord/directMessageRouter.mjs";
+import {createOperationalChatHandler} from "./discord/operationalChat.mjs";
 import {normalizeBrandName} from "./discord/branding.mjs";
 import {createNoonaMentionHandler} from "./discord/noonaMentionChat.mjs";
 import {createRoleManager} from "./discord/roleManager.mjs";
@@ -1208,6 +1209,8 @@ export const createPortalRuntime = ({
     let nextDiscord;
     const readerActions = createReaderActions({sage, getSettings: () => settings, getDiscord: () => nextDiscord, roleManager, publicBaseUrl: config.publicBaseUrl});
     const splitEnabled = splitOverride == null ? isAppaSplitEnabled() : Boolean(splitOverride);
+    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Noona"});
+    const legacyDm = splitEnabled ? null : createDirectMessageHandler({getSettings: () => settings, sage, logger, onRuntimeEvent: recordRuntimeEvent});
     const noonaMentionHandler = createNoonaMentionHandler({
       getSettings: () => settings,
       getBotUserId: () => normalizeString(nextDiscord?.client?.user?.id),
@@ -1232,14 +1235,10 @@ export const createPortalRuntime = ({
       reactionRemoveHandler: (reaction, user) => readerActions.reaction(reaction, user, true),
       roleManager,
       getSettings: () => settings,
-      directMessageHandler: splitEnabled ? null : createDirectMessageHandler({
-        getSettings: () => settings,
-        sage,
-        logger,
-        onRuntimeEvent: recordRuntimeEvent
-      }),
+      directMessageHandler: async message => await legacyDm?.(message) || await operationalDm(message),
       guildMessageUpdateHandler: message => moderationRuntime.screen(message),
       guildMessageHandler: async (message) => {
+        if (await noonaMentionHandler(message, {operationsOnly: true})) return;
         try {const assessment = await moderationRuntime.screen(message);
           if (!assessment.allowed && settings.appa?.moderation?.mode === "enforce") return;
         } catch {if (settings.appa?.moderation?.enabled && settings.appa?.moderation?.mode === "enforce") return;}
@@ -1306,6 +1305,8 @@ export const createPortalRuntime = ({
 
   const startAppaClient = async (generation) => {
     let nextAppa;
+    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Appa"});
+    const legacyDm = createDirectMessageHandler({getSettings: appaSettings, sage, logger, onRuntimeEvent: recordRuntimeEvent});
     const appaMentionHandler = createAppaMentionHandler({
       getSettings: () => settings,
       getBotUserId: () => normalizeString(nextAppa?.client?.user?.id),
@@ -1323,12 +1324,7 @@ export const createPortalRuntime = ({
       componentHandler: interaction => moderationRuntime.component(interaction),
       roleManager: appaRoleManager,
       getSettings: appaSettings,
-      directMessageHandler: createDirectMessageHandler({
-        getSettings: appaSettings,
-        sage,
-        logger,
-        onRuntimeEvent: recordRuntimeEvent
-      }),
+      directMessageHandler: async message => await legacyDm(message) || await operationalDm(message),
       guildMessageHandler: appaMentionHandler,
       reactionHandler: async (reaction, user) => {
         const emoji = normalizeString(reaction?.emoji?.name || reaction?.emoji || "");

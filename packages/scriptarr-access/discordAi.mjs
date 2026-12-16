@@ -34,3 +34,22 @@ export const isDiscordAiStaff = (actor, settings) => Boolean(actor?.discordUserI
  */
 export const isDiscordModerator = (actor, settings) => isDiscordAiStaff(actor, settings) || Boolean(actor?.discordUserId
   && actor.guildId === settings.guildId && (settings.appa?.moderation?.staffRoleIds || []).some(id => actor.roleIds?.includes(id)));
+
+/** Authorize operational reads without granting administrator or mutation privileges.
+ * @param {object} actor Freshly verified Discord identity.
+ * @param {object} settings Saved guild settings.
+ * @returns {boolean} Whether staff may read operational reports.
+ */
+export const canReadDiscordOperations = (actor, settings) => Boolean(settings?.guildId && isDiscordModerator(actor, settings));
+
+/** Detect operational questions before invoking generative chat or action proposals.
+ * @param {string} message Plain message without bot mentions.
+ * @returns {boolean} Whether the message concerns private operations.
+ */
+export const isDiscordOperationalPrompt = message => /\b(download(?:ing|s|ed|all)?|convert(?:ing|s|ed|er|ers)?|conversion(?:s)?|workers?|webp|bulk|queues?|ingest(?:ing|ion)?|etas?|capacity|slots?|parity|paused?|resum(?:e|ing)|retry|fail(?:ed|ures?)?)\b|\b(?:system|server|stack|computer|localai|oracle|raven|warden|vault|sage)\b.*\b(?:status|health|doing|working|offline|online|ready|load|running)\b/i.test(String(message || ""));
+
+/** Recognize bounded follow-ups only after an authorized operational exchange.
+ * @param {string} message Plain message.
+ * @returns {boolean} Whether the message is a short status follow-up.
+ */
+export const isDiscordOperationalFollowup = message => /^(?:(?:and |what about |how about )?(?:now|progress|an? update|status|them|those|that one)|how (?:are|is) (?:they|it) doing)[?!. ]*$/i.test(String(message || "").trim());

@@ -1,6 +1,7 @@
 import {editPublicAiReply, queueStatusText, sendPublicAiReply} from "./aiChatMessages.mjs";
 import {createAiResponseQueue, isAiResponseQueueCancelError} from "./aiResponseQueue.mjs";
 import {normalizeString} from "./utils.mjs";
+import {createOperationalChatHandler} from "./operationalChat.mjs";
 
 const defaultAppaAiQueue = createAiResponseQueue();
 
@@ -80,7 +81,9 @@ export const createAppaMentionHandler = ({
   preparePrompt,
   buildExtraPayload,
   aiQueue = defaultAppaAiQueue
-}) => async (message) => {
+}) => {
+  const operationalChat = createOperationalChatHandler({getSettings, sage, persona: "Appa"});
+  return async (message) => {
   const settings = getSettings?.() || {};
   const appa = settings.appa || {};
   const guildId = resolveGuildId(message);
@@ -115,6 +118,8 @@ export const createAppaMentionHandler = ({
 
   const allowedChannelIds = normalizeArray(appa.adminMentionChannelIds).map((entry) => normalizeString(entry)).filter(Boolean);
   const channelId = normalizeString(message?.channelId || message?.channel?.id);
+  const operationalPrompt = stripMentions(message?.content, [botUserId, ...peerBotUserIds]);
+  if (await operationalChat(message, operationalPrompt)) return true;
   if (allowedChannelIds.length && !allowedChannelIds.includes(channelId)) {
     onRuntimeEvent?.({
       type: "appa-chat-rejected",
@@ -261,6 +266,7 @@ export const createAppaMentionHandler = ({
     }
     return true;
   }
+  };
 };
 
 export default createAppaMentionHandler;

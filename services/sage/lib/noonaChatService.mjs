@@ -23,6 +23,8 @@ import {
 } from "./noonaVisualIdentity.mjs";
 import {NOONA_CHAT_CAPABILITY} from "@scriptarr/access";
 import {hasPermission} from "./auth.mjs";
+import {createDiscordOperations} from "./discordOperations.mjs";
+import {discordChatFallback, cleanDiscordChatReply} from "./discordChatFallback.mjs";
 
 export const NOONA_CHAT_READ_TOOL_IDS = Object.freeze([
   "stack_status",
@@ -316,7 +318,8 @@ const fallbackReply = (message) => {
  *   vaultClient: {getSetting: Function, setSetting: Function, upsertDiscordUser?: Function},
  *   serviceJson: Function,
  *   triviaService?: Record<string, Function>,
- *   readPortalDiscordSettings?: Function
+ *   readPortalDiscordSettings?: Function,
+ *   operations?: object
  * }} options
  * @returns {{handlePortalMention: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>}}
  */
@@ -325,7 +328,8 @@ export const createNoonaChatService = ({
   vaultClient,
   serviceJson,
   triviaService,
-  readPortalDiscordSettings
+  readPortalDiscordSettings,
+  operations = createDiscordOperations({config, vaultClient, serviceJson})
 }) => {
   const conversation = createNoonaConversation();
   const handlePortalMention = async (payload = {}) => {
@@ -340,8 +344,10 @@ export const createNoonaChatService = ({
     }
 
     const displayName = normalizeString(user.username || user.displayName || user.globalName, "Discord Reader");
-    const existingUser = await vaultClient.getUserByDiscordId?.(discordUserId).catch(() => null);
     const settings = await readPortalDiscordSettings?.();
+    const operational = await operations.handle(payload, settings || {}, "Noona");
+    if (operational) return operational;
+    const existingUser = await vaultClient.getUserByDiscordId?.(discordUserId).catch(() => null);
     if (!isNoonaChatAllowed(existingUser, settings, payload)) {
       await vaultClient.upsertDiscordUser?.({
         discordUserId,
@@ -499,9 +505,10 @@ export const createNoonaChatService = ({
     }));
     const oraclePayload = oracle.payload || {};
     const oracleDegraded = oracle.ok === false || oraclePayload.disabled === true || oraclePayload.degraded === true;
+    const chatFallback = discordChatFallback(oracle, "Noona");
     const reply = isVisualIdentityPrompt(message) && oracleDegraded
       ? buildNoonaVisualIdentityReply(message)
-      : normalizeString(oraclePayload.reply, fallbackReply(message));
+      : oracleDegraded ? chatFallback.reply : normalizeString(cleanDiscordChatReply(oraclePayload.reply), fallbackReply(message));
     if (!oracleDegraded) conversation.append(payload, message, reply);
     return {
       ok: true,
@@ -510,7 +517,8 @@ export const createNoonaChatService = ({
       readContext,
       oracle: {
         disabled: oraclePayload.disabled === true,
-        degraded: oracleDegraded
+        degraded: oracleDegraded,
+        ...(oracleDegraded ? {failureReason: chatFallback.reason} : {})
       },
       error: normalizeString(oraclePayload.error)
     };

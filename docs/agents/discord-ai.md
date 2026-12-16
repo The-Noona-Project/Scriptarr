@@ -1,5 +1,18 @@
 # Discord AI ownership
 
+Operational chat is a separate deterministic path: Portal verifies fresh guild membership and effective staff-channel
+visibility, then supplies `operationalRequest` and `operationalAccess` on the existing authenticated Noona/Appa chat
+routes. Sage independently checks guild, configured owner/admin/moderation roles and the approved location before any
+status reads. These fields are trusted only from authenticated Portal, never from browser or public callers. Empty
+role settings fail closed. Read permission never promotes a Vault account or grants mutation permissions.
+
+Both personas share one Sage `discordOperations` instance. It coalesces five-second snapshots and bounds collection
+to eight seconds; stale source fallbacks expire after sixty seconds. Only allowlisted projections leave Sage. Bulk
+counts use durable run summaries, not the capped local terminal history. Private report delivery rechecks membership
+and channel privacy after collection. Five-minute follow-up markers are scoped by guild/channel/actor and retain no
+report text. Reports bypass model queues, public review, conversation memory, personalization and durable transcripts.
+Legacy owner-only downloadall DM parsing remains separate and takes precedence over operational DM chat.
+
 Portal owns gateway events, fresh member lookups, supported Discord CDN media retrieval, card rendering and Discord actions. Sage owns conversation context, personal reading signals, deterministic recommendation selection, access policy, moderation cases and all action receipts. Oracle generates bounded text and local moderation assessments only. Vault remains the sole durable store.
 
 The additive Portal-to-Sage `/api/internal/portal/ai/*` interfaces cover assess, pending reconciliation, cases, decide, plan, claim and receipt. Actions are keyed by case/action and claimed before sending. Accepted or unknown deliveries never start over; report reconciliation matches the original Appa case footer. Unknown outcomes must remain inspectable. A case is keyed by guild/message/direction so edits cannot create extra strikes. Owner and role checks bind to fresh Discord membership, never names or model output. Noona's generated mistakes cannot create user strikes.

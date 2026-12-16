@@ -460,7 +460,7 @@ export const createSageClient = (config) => {
       return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/noona-chat", {
         method: "POST",
         body: payload,
-        timeoutMs: DISCORD_AI_CHAT_TIMEOUT_MS,
+        timeoutMs: payload.operationalRequest === true ? 12000 : DISCORD_AI_CHAT_TIMEOUT_MS,
         signal: options.signal
       });
     },
@@ -468,7 +468,7 @@ export const createSageClient = (config) => {
       return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/appa-chat", {
         method: "POST",
         body: payload,
-        timeoutMs: DISCORD_AI_CHAT_TIMEOUT_MS,
+        timeoutMs: payload.operationalRequest === true ? 12000 : DISCORD_AI_CHAT_TIMEOUT_MS,
         signal: options.signal
       });
     },

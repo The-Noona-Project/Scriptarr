@@ -51,6 +51,7 @@ test("Appa admin chat uses the Appa persona and Sage-curated Discord context", a
     },
     readPortalDiscordSettings: async () => ({
       guildId: "guild-1",
+      superuserId: "admin-1",
       noonaChat: {enabled: true},
       appa: {enabled: true, reviewEnabled: true},
       trivia: {enabled: true}
@@ -79,7 +80,7 @@ test("Appa admin chat uses the Appa persona and Sage-curated Discord context", a
 
   assert.equal(result.ok, true);
   assert.equal(result.reply, "Appa is watching the admin side.");
-  assert.equal(vault.users[0].role, "admin");
+  assert.equal(vault.users.length, 0, "Discord chat must not grant website administrator access");
   assert.equal(oracleCall.options.body.personaName, "Appa");
   assert.equal(oracleCall.options.body.context.source, "discord-appa-admin-mention");
   assert.equal(oracleCall.options.timeoutMs, 85000);
@@ -104,6 +105,7 @@ test("Appa admin chat answers online status prompts without Oracle", async () =>
     vaultClient: vault,
     readPortalDiscordSettings: async () => ({
       guildId: "guild-1",
+      superuserId: "admin-1",
       noonaChat: {enabled: true},
       appa: {enabled: true, reviewEnabled: true},
       trivia: {enabled: true}

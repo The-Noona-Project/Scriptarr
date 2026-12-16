@@ -2,6 +2,7 @@ import {sendNoonaCards, clearNoonaCardNotes} from "./noonaCards.mjs";
 import {editPublicAiReply, queueStatusText, sendPublicAiReply} from "./aiChatMessages.mjs";
 import {createAiResponseQueue, isAiResponseQueueCancelError} from "./aiResponseQueue.mjs";
 import {normalizeString} from "./utils.mjs";
+import {createOperationalChatHandler} from "./operationalChat.mjs";
 
 const defaultNoonaAiQueue = createAiResponseQueue();
 
@@ -92,7 +93,10 @@ export const createNoonaMentionHandler = ({
   preparePrompt,
   publicBaseUrl = "",
   aiQueue = defaultNoonaAiQueue
-}) => async (message) => {
+}) => {
+  const operationalChat = createOperationalChatHandler({getSettings, sage, persona: "Noona"});
+  return async (message, {operationsOnly = false} = {}) => {
+  if (operationsOnly && message?.author?.bot) return false;
   const settings = getSettings?.() || {};
   const noonaChat = settings.noonaChat || {};
   const guildId = resolveGuildId(message);
@@ -119,15 +123,15 @@ export const createNoonaMentionHandler = ({
   const channelId = normalizeString(message?.channelId || message?.channel?.id);
   const noonaChannelAllowed = !allowedChannelIds.length || allowedChannelIds.includes(channelId) || allowedChannelIds.includes(message.channel?.parentId);
   const peerChannelAllowed = peerBotMentioned && isPeerMentionAllowed?.({message, guildId, channelId, peerBotUserIds}) === true;
-  if (!noonaChannelAllowed && !peerChannelAllowed) {
-    return false;
-  }
 
   const strippedPrompt = stripMentions(message?.content, [botUserId, ...peerBotUserIds]);
   const prompt = normalizeString(preparePrompt?.({prompt: strippedPrompt, message}) ?? strippedPrompt);
   if (!prompt) {
     return false;
   }
+  if (await operationalChat(message, prompt)) return true;
+  if (operationsOnly) return false;
+  if (!noonaChannelAllowed && !peerChannelAllowed) return false;
   const userId = normalizeString(message?.author?.id);
 
   const buildCandidate = ({
@@ -322,6 +326,7 @@ export const createNoonaMentionHandler = ({
     }
     return true;
   }
+  };
 };
 
 export default createNoonaMentionHandler;
