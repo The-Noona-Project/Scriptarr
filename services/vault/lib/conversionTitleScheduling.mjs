@@ -17,8 +17,9 @@ export const chooseConversionWorker = async (tx, limits, time) => {
   }
   const jobs = [...new Map([...await tx.list(), ...await tx.activeJobs()].map(job => [job.jobId, job])).values()], load = new Map();
   for (const [id, row] of Object.entries(state.titles)) {
-    if (!load.has(row.workerId)) load.set(row.workerId, new Set());
-    load.get(row.workerId).add(id);
+    const workerId = (await tx.getTitleWorker(id))?.workerId || row.workerId;
+    if (!load.has(workerId)) load.set(workerId, new Set());
+    load.get(workerId).add(id);
   }
   for (const job of jobs) if (["queued", "running", "result-ready", "publishing"].includes(job.status)) {
     const saved = await tx.getTitleWorker(job.spec.input.titleId), worker = saved?.workerId || job.lease?.workerId;

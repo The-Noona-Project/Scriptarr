@@ -28,6 +28,9 @@ lease replays remain valid after limit reductions. Without explicit worker quota
 effective global limit and their reported process capacity; durable reservations still bind whole-title ownership.
 Waiting executions reread that binding at bounded intervals so an explicitly approved handoff can recover an offline
 assignment, without automatically moving work on heartbeat expiry.
+New claim-time placement also uses effective, drain-aware quotas. Reservation load resolves the current assignment
+after an explicit handoff. Successful conversion admission records its own active-work baseline once; waiting polls
+never fabricate page progress or consume the subsequent active-work timeout.
 
 Control `downloadCapacity` is an effective safety ceiling, projected as two for legacy records without a GET mutation.
 Sage caps the owner's saved total/per-type preference; settings remain unchanged by pressure reduction. Owner `admit`

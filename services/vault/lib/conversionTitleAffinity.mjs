@@ -3,14 +3,14 @@ import {createHash} from "node:crypto";
 import {chooseConversionWorker} from "./conversionTitleScheduling.mjs";
 
 /** @param {object} options Store dependencies. @returns {object} Transaction-scoped assignment and explicit handoff operations. */
-export const createTitleAffinity = ({enabled, limits, identifier, conflict, now}) => ({
+export const createTitleAffinity = ({enabled, limits, admissionLimits = limits, identifier, conflict, now}) => ({
   async workerFor(tx, titleId, requestingWorker) {
     const saved = await tx.getTitleWorker(titleId);
     if (saved) return saved.workerId;
     if (!enabled) return requestingWorker;
     // Adopt the existing worker for already-started titles; finished files never need rebuilding.
     const previous = await tx.priorTitleWorker(titleId);
-    const workerId = previous || await chooseConversionWorker(tx, limits, now(tx)) || requestingWorker;
+    const workerId = previous || await chooseConversionWorker(tx, admissionLimits, now(tx)) || requestingWorker;
     await tx.putTitleWorker({titleId, workerId, assignedAt: new Date(now(tx)).toISOString(), history: []});
     return workerId;
   },

@@ -87,6 +87,7 @@ class DownloadPipelineTest {
     @Test void waitingTitleNoticesAnExplicitWorkerHandoff() throws Exception {
         TitleTaskScheduler scheduler = new TitleTaskScheduler(1);
         Map<String, Map<String, Object>> tasks = new ConcurrentHashMap<>(); tasks.put("task", new ConcurrentHashMap<>());
+        tasks.get("task").put("actualProgressAt", "2020-01-01T00:00:00Z");
         AtomicBoolean moved = new AtomicBoolean(); CountDownLatch oldAssigned = new CountDownLatch(1), done = new CountDownLatch(1);
         AtomicReference<Throwable> error = new AtomicReference<>();
         FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
@@ -99,10 +100,14 @@ class DownloadPipelineTest {
         DownloadPipeline pipeline = new DownloadPipeline(broker, tasks, () -> scheduler, id -> {}, id -> false);
         try {
             scheduler.execute(new Work(() -> {try {pipeline.begin("task"); pipeline.handoff("task", "canonical");} catch (Exception e) {error.set(e);} finally {done.countDown();}}));
-            assertTrue(oldAssigned.await(3, TimeUnit.SECONDS)); moved.set(true);
+            assertTrue(oldAssigned.await(3, TimeUnit.SECONDS));
+            assertEquals("2020-01-01T00:00:00Z", tasks.get("task").get("actualProgressAt"), "Waiting is not fabricated progress");
+            moved.set(true);
             assertTrue(done.await(5, TimeUnit.SECONDS)); assertNull(error.get());
             assertEquals("new", DownloadPipeline.state(tasks.get("task")).get("workerId"));
             assertEquals("converting", DownloadPipeline.state(tasks.get("task")).get("phase"));
+            assertEquals(tasks.get("task").get("actualProgressAt"), DownloadPipeline.state(tasks.get("task")).get("conversionAdmittedAt"));
+            assertTrue(java.time.Instant.parse(String.valueOf(tasks.get("task").get("actualProgressAt"))).isAfter(java.time.Instant.parse("2020-01-01T00:00:00Z")));
         } finally {scheduler.shutdownNow();}
     }
 

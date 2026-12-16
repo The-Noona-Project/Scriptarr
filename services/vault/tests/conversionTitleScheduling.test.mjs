@@ -19,6 +19,26 @@ test("registered workers retain admission and whole-title ownership without expl
   assert.equal((await store.claimConversionJob(request(saved.workerId))).job.jobId, job.jobId);
 });
 
+test("manual claim-time placement excludes a drained worker even when it is least loaded", async () => {
+  const store = createConversionJobs({repository: createMemoryConversionRepository(), capacity: 6, workerLimits: limits});
+  for (const worker of ["ai", "pc"]) await store.heartbeatConversionWorker(heartbeat(worker));
+  const request = claimId => ({...heartbeat("ai"), claimId, leaseToken: "T".repeat(40)});
+  await store.createConversionJob(input("active-ai", "one")); assert.ok(await store.claimConversionJob(request("active")));
+  await store.controlConversionWorker({action: "drain", workerId: "pc", requestId: "drain-pc", expectedRevision: 0});
+  const next = await store.createConversionJob(input("manual-title", "one"));
+  assert.equal((await store.claimConversionJob(request("manual"))).job.jobId, next.jobId);
+  assert.equal((await store.getConversionTitleWorker("manual-title")).workerId, "ai");
+});
+
+test("an explicit handoff contributes load only to the current worker before another reservation", async () => {
+  const store = createConversionJobs({repository: createMemoryConversionRepository(), capacity: 6, workerLimits: limits});
+  for (const worker of ["ai", "pc"]) await store.heartbeatConversionWorker(heartbeat(worker));
+  assert.equal((await store.reserveConversionTitle("moved", {active: true, owner: owner(0)})).workerId, "ai");
+  await store.createConversionJob(input("moved", "one"));
+  await store.reassignConversionTitleWorker("moved", {expectedWorkerId: "ai", workerId: "pc", requestId: "move-to-pc", reason: "owner-request"});
+  assert.equal((await store.reserveConversionTitle("next", {active: true, owner: owner(1)})).workerId, "ai");
+});
+
 test("concurrent new titles balance independently of polling order and preserve assignments on restart", async () => {
   const repository = createMemoryConversionRepository(), store = createConversionJobs({repository, capacity: 6, workerLimits: limits});
   for (const worker of Object.keys(limits)) await store.heartbeatConversionWorker(heartbeat(worker));

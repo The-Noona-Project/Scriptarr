@@ -122,6 +122,9 @@ final class DownloadPipeline {
             Thread.sleep(500);
         }
         check(taskId);
+        String admittedAt = Instant.now().toString();
+        task.put("actualProgressAt", admittedAt);
+        Map<String, Object> admitted = state(task); admitted.put("conversionAdmittedAt", admittedAt); task.put("pipeline", admitted);
         phase(taskId, "converting", worker);
     }
 

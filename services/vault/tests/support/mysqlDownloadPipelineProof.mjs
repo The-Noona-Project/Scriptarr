@@ -54,7 +54,7 @@ try {
   try {
     await dynamic.init(); await first.checkpointOwnedDownload(checkpoint(6, 1, "awaiting-conversion"));
     assert.ok((await dynamic.reserveConversionTitle("dynamic-title", {active: true, owner: owner(6)})).workerId);
-  } finally {await dynamic.close();}
+  } finally {await dynamic.close?.();}
   const before = await first.getConversionTitleWorker("title-0");
   await first.reserveConversionTitle("title-0", {active: false, owner: owner(0)});
   assert.deepEqual(await second.getConversionTitleWorker("title-0"), before);

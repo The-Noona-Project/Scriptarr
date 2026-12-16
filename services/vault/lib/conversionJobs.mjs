@@ -133,7 +133,9 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
   const time = tx => Number.isFinite(tx.now) ? tx.now : now();
   const affinityEnabled = Boolean(limits && Object.keys(limits).length > 1);
   const controls = createConversionControl({capacity, workerLimits: limits, managed: managedCapacity, now});
-  const affinityFor = policy => createTitleAffinity({enabled: Boolean(policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1) || affinityEnabled, limits: policy.configuredWorkerLimits || limits, identifier, conflict, now: time});
+  const affinityFor = policy => createTitleAffinity({enabled: Boolean(policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1) || affinityEnabled,
+    limits: policy.configuredWorkerLimits || limits,
+    admissionLimits: Object.fromEntries(Object.keys(policy.configuredWorkerLimits || limits || {}).map(id => [id, controls.admission(policy, id)])), identifier, conflict, now: time});
   const requireJob = async (tx, id) => {
     const job = await tx.get(identifier(id, "job id"));
     if (!job) fail(404, "CONVERSION_NOT_FOUND", "Conversion job not found.");
