@@ -29,6 +29,17 @@ test("startup deadline kills a failed child and removes the parent lifecycle lis
   assert.equal(child.connected, false); assert.equal(process.listenerCount("exit"), count);
 });
 
+test("aborted browser navigation closes its upstream stream without breaking the renderer", async t => {
+  const target = http.createServer((_req, res) => {res.write("start"); setTimeout(() => res.end("end"), 40);});
+  const port = await listen(target), child = fakeChild();
+  const runtime = await createIsolatedNextRuntime({app: "reader", forkImpl: () => {queueMicrotask(() => child.emit("message", {type: "ready", port})); return child;}});
+  const parent = http.createServer(runtime.handle), parentPort = await listen(parent);
+  t.after(async () => {runtime.close(); await stop(parent); await stop(target);});
+  await new Promise(resolve => {const req = http.get(`http://127.0.0.1:${parentPort}/reader`, res => res.once("data", () => {req.destroy(); resolve();})); req.on("error", resolve);});
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(await (await fetch(`http://127.0.0.1:${parentPort}/reader`)).text(), "startend"); assert.equal(child.connected, true);
+});
+
 test("a crashed renderer returns uncached errors and coalesces recovery without affecting sibling runtimes", async t => {
   const target = http.createServer((_req, res) => res.end("ready")), port = await listen(target), children = [];
   const runtime = await createIsolatedNextRuntime({app: "user", forkImpl: () => {const c = fakeChild(); children.push(c); setTimeout(() => c.emit("message", {type: "ready", port}), 10); return c;}});

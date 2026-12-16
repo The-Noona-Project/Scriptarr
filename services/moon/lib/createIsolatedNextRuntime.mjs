@@ -63,6 +63,8 @@ export const createIsolatedNextRuntime = async ({app, logger, forkImpl = fork, s
       upstream.setTimeout(30000, () => upstream.destroy(new Error("Page runtime response timed out.")));
       upstream.once("error", () => {unavailable(response); finish();});
       request.once("aborted", () => {upstream.destroy(); finish();});
+      request.once("error", () => {upstream.destroy(); finish();});
+      response.once("error", () => {upstream.destroy(); finish();});
       response.once("close", () => {if (!response.writableEnded) upstream.destroy(); finish();});
       if (request.readableEnded) upstream.end(); else request.pipe(upstream);
     });
