@@ -25,3 +25,5 @@ Track privileged-intent denial separately from generic gateway warnings. Welcome
 ### Per-mode routing
 
 Persist channel and role with each round and mode totals with each score. Scores lacking a reliable mode stay overall only. Portal edits the four configured message IDs instead of reposting. Preserve roles panel and board IDs across settings changes. Request creation verifies provider snapshots in Sage. Persist dispatch before queueing and reconcile uncertain results by request ID and URL.
+
+With community access enabled, new public API requests return HTTP 201 and wait for staff review. A title that becomes available later also waits for review, even if automatic approval was previously enabled. Use the staff queue to confirm the edition and source. Approved external requests retain low priority.

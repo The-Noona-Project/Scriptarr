@@ -5073,8 +5073,9 @@ test("sage authenticates system and user API keys with scoped access", async () 
   }
 });
 
-test("sage caps public search selection tokens while keeping returned tokens usable", async () => {
-  const {app: vaultApp} = await createVaultApp();
+for (const moderated of [false, true]) test("public selection tokens respect the search cap and " + (moderated ? "staff approval" : "legacy queueing"), async () => {
+  const {app: vaultApp, store} = await createVaultApp();
+  if (moderated) await store.setSetting("portal.community", {enabled: true, policy: {owner: "owner-1"}, members: {}, bans: {}});
   const vaultServer = vaultApp.listen(0);
   const vaultPort = vaultServer.address().port;
 
@@ -5134,7 +5135,17 @@ test("sage caps public search selection tokens while keeping returned tokens usa
         selectionToken: publicSearch.results.at(-1).selectionToken
       })
     });
-    assert.equal(publicCreate.status, 202);
+    assert.equal(publicCreate.status, moderated ? 201 : 202);
+    if (moderated) {
+      const {request} = await publicCreate.json();
+      assert.equal(request.status, "pending");
+      assert.equal(request.taskId, "");
+      const legacy = await fetch(baseUrl + "/api/admin/requests/" + request.id + "/review", {
+        method: "POST", headers: ownerHeaders, body: JSON.stringify({status: "approved"})
+      });
+      assert.equal(legacy.status, 409);
+      assert.match((await legacy.json()).error, /staff review/);
+    }
   } finally {
     await closeServer(sageServer);
     await closeServer(vaultServer);

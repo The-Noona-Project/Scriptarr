@@ -856,7 +856,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
       },
       "/api/public/v1/requests": {
         post: {
-          summary: "Queue a safe external request",
+          summary: "Submit a title request",
           security: [{ScriptarrApiKey: []}],
           requestBody: {
             required: true,
@@ -873,7 +873,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
               }
             }
           },
-          responses: {"202": {description: "Queued request"}}
+          responses: {"201": {description: "Awaiting staff review"}, "202": {description: "Queued request"}}
         }
       },
       "/api/public/v1/requests/{requestId}": {
@@ -1207,10 +1207,10 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
         return;
       }
 
-      if((await communityState(vaultClient)).enabled) {
-      return res.status(201).json({request:normalizePublicRequestSummary(await vaultClient.getRequest(request.id))});
-    }
-    const queued = await serviceJson(config.ravenBaseUrl, "/v1/downloads/queue", {
+      if ((await communityState(vaultClient)).enabled) {
+        return res.status(409).json({error: "Use the staff review queue to verify the edition and source before approval."});
+      }
+      const queued = await serviceJson(config.ravenBaseUrl, "/v1/downloads/queue", {
         method: "POST",
         body: {
           titleName: normalizeString(selectedDownload.titleName, request.title),
@@ -1687,6 +1687,9 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
       throw error;
     }
 
+    if ((await communityState(vaultClient)).enabled) {
+      return res.status(201).json({request: normalizePublicRequestSummary(request)});
+    }
     const queued = await serviceJson(config.ravenBaseUrl, "/v1/downloads/queue", {
       method: "POST",
       body: {
