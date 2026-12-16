@@ -227,8 +227,10 @@ last 30 minutes of published reader pages. The owner can drain/resume admissions
 Workers support 1–4 lanes each, with a shared ceiling of eight. Increasing limits requires a ready worker process
 and fresh host telemetry. A safety reduction retains work and lowers new admissions to the last validated limits;
 acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
-marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
-three per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+marked healthy until thirty observed minutes have passed. On Unraid, storage safeguards use complete physical-array
+latency and queue measurements; CPU I/O wait remains the fallback when those measurements are unavailable. Parity
+is never paused or tuned by this workflow. Download limits remain independent (eight total, up to four per type),
+and existing archives, reader pages, title assignments and quality settings are preserved.
 
 Worker updates wait for active chapters and publication before replacing a container. Interrupted updates recover
 their existing drain, including same-tag updates, and overlapping updates run in order for each worker.

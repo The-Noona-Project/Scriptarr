@@ -44,6 +44,7 @@ Current next-chat focus:
 Service ownership:
 
 - Moon owns browser-facing user, reader, and admin pages, same-origin proxies, public API docs, and Next builds.
+  See [embedded Next application bundles](moon-next-runtime.md) before changing bundlers or application startup.
 - Sage owns auth, access grants, Moon v3 admin/user APIs, internal service brokerage, AI tool enforcement, and workflow
   coordination.
 - Vault owns durable records and is the only first-party service allowed to talk to MySQL.

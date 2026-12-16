@@ -1403,8 +1403,14 @@ The library shares the home page's wide layout and uses compact paginated catalo
 
 ### Host metrics and guarded capacity trials
 
+Moon keeps its three web applications in isolated child processes within the existing Moon container. Their listeners
+are loopback-only; all public requests, session checks and service APIs remain behind Moon's parent listener. A child
+runtime failure returns an uncached error and can recover independently without restarting downloads or workers.
+
 Use `SCRIPTARR_HOST_METRICS_ROLES` as a private JSON host-id map to `storage`, `worker` or `desktop`. Linux Wardens
-send numeric CPU, available RAM, storage I/O wait and managed-worker memory counters through Sage. Windows uses
+send numeric CPU, available RAM, storage I/O wait and managed-worker memory counters through Sage. The storage
+Warden also samples Unraid's physical-array read/write latency, queue depth, busy time, physical byte rates and error
+counts. Device names and file paths are not sent. Windows uses
 `scripts/operations/install-host-metrics.ps1` with a protected JSON configuration in a dedicated `host-metrics` folder.
 It installs one hidden current-user logon task, not another container. Configuration contains the assigned `hostId`,
 HTTPS `baseUrl`, dedicated `token`, read-only `caFile`, `workerContainer` and optional bounded `logFile`. Keep it outside
@@ -1417,9 +1423,14 @@ for its own host on the verified worker HTTPS listener and cannot claim jobs, re
 Never reuse worker, coordinator, Warden or Discord credentials for telemetry.
 
 The 30-second safety evaluator reduces admissions for five-minute desktop/worker CPU averages above 65%/75%,
-available RAM below 8 GiB for five minutes, worker memory above 80% for two minutes, storage I/O wait above 15%
-for five minutes, sustained reader p95 above the greater of 1.5 times baseline or baseline plus 250 ms, or repeated
-reader deadlines. Telemetry missing for 90 seconds withholds extra capacity. Sampling and timing do not renew leases
+available RAM below 8 GiB for five minutes, worker memory above 80% for two minutes, sustained reader p95 above
+the greater of 1.5 times baseline or baseline plus 250 ms, or repeated reader deadlines. With five continuous minutes
+of complete array counters, storage pressure means the worst device's mean read latency above 100 ms, mean write
+latency above 200 ms, or mean queue depth above eight combined with reads above 50 ms or writes above 100 ms.
+Device errors reduce admissions immediately. These are interval averages, not per-request latency percentiles.
+CPU I/O wait above 15% for five minutes remains the fallback if actual array counters are incomplete or unavailable;
+busy parity disks alone do not establish a latency fault. Parity scheduling and tuning remain unchanged.
+Telemetry missing for 90 seconds withholds extra capacity. Sampling and timing do not renew leases
 or count as download progress. Preserve a measured reader baseline before a capacity trial. Start at validated 2+2,
 trial 3+3 for at least thirty minutes, and only consider 3+4 after an isolated equivalent-input benchmark improves
 published-page throughput by at least 10% with healthy live backlog. Do not promote from underloaded measurements.
