@@ -259,3 +259,13 @@ For a failed source title, the site owner can choose **Continue other titles** i
 Followed titles appear on the website’s Following page, where each title has a chapter-DM switch. Muting DMs keeps the follow and website updates; enabling them again does not replay muted chapters. Saved for later sends no alerts. Website **Mark seen** is separate from chapter reading history and Discord delivery receipts. Use the private reader help panel to test DMs or explicitly retry blocked deliveries.
 
 Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.
+
+## Private live-status chat
+
+Ask either Noona or Appa “what is currently downloading?” in a configured staff-only channel or a DM. The owner and
+configured Admin, Pax-Kun Mod and Helper roles receive a timestamped report of downloads, conversions, worker slots,
+bulk progress and failures. ETAs appear only when telemetry supports them. Public channels receive directions to a
+private location. Membership and channel visibility are checked again before delivering the report.
+
+These reports work while AI conversation is unavailable and do not pause, resume, retry or delete anything. Noona’s
+public reader chat and Appa’s existing staff-approved moderation controls remain available as configured.

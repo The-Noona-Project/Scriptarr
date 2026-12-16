@@ -3,6 +3,8 @@
  */
 
 import {isDiscordAiStaff} from "@scriptarr/access";
+import {createDiscordOperations} from "./discordOperations.mjs";
+import {discordChatFallback, cleanDiscordChatReply} from "./discordChatFallback.mjs";
 import {appendDurableEvent, buildServiceActor} from "./adminEvents.mjs";
 import {proposeAiAction} from "./aiTools.mjs";
 import {buildNoonaVisualIdentityContext, isVisualIdentityPrompt} from "./noonaVisualIdentity.mjs";
@@ -234,7 +236,8 @@ const seriousSeverity = (severity) => ["serious", "high", "critical"].includes(n
  *   serviceJson: Function,
  *   triviaService?: Record<string, Function>,
  *   readPortalDiscordSettings?: Function,
- *   logger?: {warn?: Function}
+ *   logger?: {warn?: Function},
+ *   operations?: object
  * }} options
  * @returns {{handlePortalAdminMention: Function, reviewNoonaPublicReply: Function, recordNoonaReviewDelivery: Function, recordDiscordDiagnostic: Function}}
  */
@@ -244,7 +247,8 @@ export const createAppaChatService = ({
   serviceJson,
   triviaService,
   readPortalDiscordSettings,
-  logger
+  logger,
+  operations = createDiscordOperations({config, vaultClient, serviceJson})
 }) => {
   const handlePortalAdminMention = async (payload = {}) => {
     const message = normalizeString(payload.message);
@@ -258,13 +262,9 @@ export const createAppaChatService = ({
     }
 
     const settings = await readPortalDiscordSettings?.();
-    if (settings?.appa?.adminRoleIds?.length && !isDiscordAiStaff({...user, guildId: payload.guildId}, settings)) return {ok: false, status: 403, error: "Appa is restricted to configured staff."};
-    await vaultClient.upsertDiscordUser?.({
-      discordUserId,
-      username: normalizeString(user.username || user.displayName || user.globalName, "Discord Admin"),
-      avatarUrl: normalizeString(user.avatarUrl) || null,
-      role: "admin"
-    }).catch(() => null);
+    const operational = await operations.handle(payload, settings || {}, "Appa");
+    if (operational) return operational;
+    if (!isDiscordAiStaff({...user, guildId: payload.guildId}, settings || {})) return {ok: false, status: 403, error: "Appa is restricted to configured staff."};
 
     if (normalizeString(payload.proposalMode, "conservative") === "conservative" && isActionPrompt(message)) {
       const planned = await proposeAiAction({
@@ -332,13 +332,15 @@ export const createAppaChatService = ({
     }));
     const oraclePayload = oracle.payload || {};
     const oracleDegraded = oracle.ok === false || oraclePayload.disabled === true || oraclePayload.degraded === true;
+    const chatFallback = discordChatFallback(oracle, "Appa");
     return {
       ok: true,
-      reply: normalizeString(oraclePayload.reply, fallbackAppaReply(message)),
+      reply: oracleDegraded ? chatFallback.reply : normalizeString(cleanDiscordChatReply(oraclePayload.reply), fallbackAppaReply(message)),
       readContext: appaReadContext,
       oracle: {
         disabled: oraclePayload.disabled === true,
-        degraded: oracleDegraded
+        degraded: oracleDegraded,
+        ...(oracleDegraded ? {failureReason: chatFallback.reason} : {})
       },
       error: normalizeString(oraclePayload.error)
     };

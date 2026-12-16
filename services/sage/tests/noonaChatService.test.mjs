@@ -313,7 +313,8 @@ test("Noona chat uses a graceful fallback when Oracle is degraded", async () => 
   const result = await service.handlePortalMention(mentionPayload("LONG LIVE NOONA"));
   assert.equal(result.ok, true);
   assert.equal(result.oracle.degraded, true);
-  assert.equal(result.reply, "LONG LIVE NOONA. Big sister heard you loud and clear.");
+  assert.match(result.reply, /couldn’t generate a reply/);
+  assert.equal(result.oracle.failureReason, "generation-failed");
   assert.match(result.error, /Oracle offline/i);
 });
 
@@ -331,7 +332,7 @@ test("Noona chat generic fallback avoids public internal service names", async (
 
   assert.equal(result.ok, true);
   assert.doesNotMatch(result.reply, /Oracle|LocalAI/i);
-  assert.match(result.reply, /Noona is here/i);
+  assert.match(result.reply, /couldn’t generate a reply/i);
 });
 
 test("Noona chat can describe visual identity when Oracle is degraded", async () => {

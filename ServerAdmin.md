@@ -1,5 +1,24 @@
 # Scriptarr Server Admin Guide
 
+## Private operational chat
+
+Noona and Appa share read-only operational reports for the owner, Appa admin roles and moderation staff roles
+(including Pax-Kun Mods and Helpers). Ask about downloads, conversion, workers, bulk progress or failed tasks in a
+configured Appa staff channel or verified DM. Channel allowlisting alone is insufficient: public role visibility or
+non-staff member grants prevent delivery. A private thread also requires a staff-only parent and verified members.
+Use **Admin → Discord** for the existing role/channel settings; do not grant Helper accounts website administrator
+access to enable reports. Role lookup failure denies access.
+
+Reports bypass the AI generation queue. A five-second shared snapshot reduces duplicate reads; failed sources may
+show their last successful result for up to sixty seconds, clearly marked stale. Unknown state is never counted as an
+empty queue. Configured and effective slots are shown separately, including admission safeguards. ETAs without credible
+telemetry say “measuring.” Operational chat cannot execute commands; existing owner-only downloadall controls and
+staff-approved moderation retain their permissions. Reading a report never changes the run, capacity or parity check.
+
+AI conversation fallbacks distinguish disabled generation, readiness failure, generation timeout and other generation
+errors internally. A generation error alone does not mean the embedded model is offline. Check the embedded runtime
+and generation probe in the AI administration page rather than the legacy optional LocalAI sidecar status.
+
 ## Appa moderation review and health
 
 Appa uses preview-first staff controls in Discord reports and **Admin → Discord**. Review the listed deletion, warnings, strike count and timeout duration before Apply. Previews expire after five minutes and are invalidated by policy, role or case changes. Owner/configured staff messages still undergo checks but never receive automatic penalties. Clear violations retain the configured enforcement policy (default three strikes in 24 hours, ten-minute timeout).

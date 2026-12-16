@@ -2,7 +2,6 @@
  * @file Scriptarr Sage module: services/sage/lib/registerInternalBrokerRoutes.mjs.
  */
 import {randomUUID} from "node:crypto";
-import {isNoonaPrivacyCommand} from "./noonaChatMemory.mjs";
 import {registerDiscordWorkflowRoutes} from "./registerDiscordWorkflowRoutes.mjs";
 import {createDownloadAllBroker, downloadAllRequestIdError, registerDownloadAllNotificationRoutes} from "./downloadAllBroker.mjs";
 import {registerRavenIngestBroker} from "./registerRavenIngestBroker.mjs";
@@ -19,6 +18,8 @@ import {createDiscordModeration} from "./discordModeration.mjs";
 import {registerDiscordAiRoutes} from "./registerDiscordAiRoutes.mjs";
 import {createAppaChatService} from "./appaChatService.mjs";
 import {createNoonaChatService} from "./noonaChatService.mjs";
+import {createDiscordOperations} from "./discordOperations.mjs";
+import {createNoonaChatRoute} from "./noonaChatRoute.mjs";
 import {
   buildNoonaVisualIdentityContext,
   buildNoonaVisualIdentityReply,
@@ -1101,7 +1102,9 @@ export const registerInternalBrokerRoutes = (app, {
   });
   const moderation = createDiscordModeration({vault: vaultClient, serviceJson, config, readSettings: () => readPortalDiscordSettings(vaultClient)});
   registerDiscordAiRoutes(app, {moderation, requireService, config, vaultClient});
+  const discordOperations = createDiscordOperations({config, vaultClient, serviceJson});
   const noonaChatService = createNoonaChatService({
+    operations: discordOperations,
     config,
     vaultClient,
     serviceJson,
@@ -1109,6 +1112,7 @@ export const registerInternalBrokerRoutes = (app, {
     readPortalDiscordSettings: () => readPortalDiscordSettings(vaultClient)
   });
   const appaChatService = createAppaChatService({
+    operations: discordOperations,
     config,
     vaultClient,
     serviceJson,
@@ -1822,21 +1826,10 @@ export const registerInternalBrokerRoutes = (app, {
       : result.payload);
   }));
 
-  app.post("/api/internal/portal/noona-chat", withService(requireService, ["scriptarr-portal"], async (req, res) => {
-    const payload = req.body || {};
-    if (isNoonaPrivacyCommand(payload.message)) {
-      const result = await noonaChatService.handlePortalMention(payload);
-      res.status(result.status || (result.ok === false ? 400 : 200)).json(result); return;
-    }
-    const assessment = await moderation.assess({...payload, user: payload.user || {}});
-    if (!assessment.disabled && assessment.decision.verdict !== "allow") {res.json({ok: true, reply: "I can’t answer that right now. A moderator can help if needed.", moderation: assessment}); return;}
-    const result = await noonaChatService.handlePortalMention(payload);
-    if (result.ok && !result.deterministic && !assessment.disabled) {
-      const output = await moderation.assess({...payload, message: result.reply + " " + (result.recommendations?.cards || []).map(c => c.title + " " + c.summary).join(" "), direction: "output"});
-      if (output.decision.verdict !== "allow") {res.json({ok: true, reply: "I couldn’t verify a suitable reply. Try me again in a moment.", moderation: output}); return;}
-    }
-    res.status(result.status || (result.ok === false ? 400 : 200)).json(result);
-  }));
+  app.post("/api/internal/portal/noona-chat", withService(requireService, ["scriptarr-portal"], createNoonaChatRoute({
+    operations: discordOperations, chat: noonaChatService, moderation,
+    readSettings: () => readPortalDiscordSettings(vaultClient)
+  })));
 
   app.post("/api/internal/portal/appa-chat", withService(requireService, ["scriptarr-portal"], async (req, res) => {
     const result = await appaChatService.handlePortalAdminMention(req.body || {});
