@@ -137,3 +137,24 @@ test("unavailable request sweep expires stale requests, marks source-found match
     sourceFoundOptions: []
   });
 });
+
+test("a recovered exact source still requires community staff approval", async () => {
+  const updates = [], calls = [];
+  await runUnavailableRequestSweep({
+    config: {ravenBaseUrl: "http://raven.invalid"},
+    vaultClient: {
+      getSetting: async key => ({value: {enabled: key === "portal.community"}}),
+      listRequests: async () => [{id: "4", status: "unavailable", createdAt: new Date().toISOString(),
+        details: {selectedMetadata: {provider: "mangadex", providerSeriesId: "md-4"}}}],
+      updateRequest: async (_, payload) => updates.push(payload)
+    },
+    serviceJson: async (_, path) => {
+      calls.push(path);
+      return {ok: true, payload: {results: [{providerId: "weebcentral", titleUrl: "https://weebcentral.com/series/test",
+        titleName: "Test", requestType: "manga", confidenceBand: "exact", warnings: [], nsfw: false}]}};
+    },
+    readRequestWorkflowSettings: async () => ({autoApproveAndDownload: true})
+  });
+  assert.deepEqual(calls, ["/v1/intake/download-options"]);
+  assert.deepEqual(updates.map(u => [u.status, u.eventType]), [["pending", "source-found"]]);
+});

@@ -2,6 +2,7 @@
  * Background reconciliation for unavailable Scriptarr requests.
  */
 
+import {communityState} from "./community.mjs";
 import {
   normalizeArray,
   normalizeObject,
@@ -108,7 +109,7 @@ export const runUnavailableRequestSweep = async ({
     const currentOptions = normalizeArray(details.sourceFoundOptions);
     if (nextOptions.length) {
       const workflowSettings = await readRequestWorkflowSettings();
-      const autoSelectedDownload = workflowSettings?.autoApproveAndDownload
+      const autoSelectedDownload = workflowSettings?.autoApproveAndDownload && !(await communityState(vaultClient)).enabled
         ? selectAutoApproveDownload(nextOptions)
         : null;
       const optionsChanged = serializeSourceOptions(nextOptions) !== serializeSourceOptions(currentOptions);
