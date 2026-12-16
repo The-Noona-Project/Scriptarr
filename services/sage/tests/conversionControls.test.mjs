@@ -48,8 +48,22 @@ test("download safety caps leave the owner preference intact and do not change l
   const input = {value: {activeTitleDownloads: 8, activeTitleDownloadsPerType: 3}}, before = structuredClone(input);
   const limited = await applyConversionDownloadAdmission({ravenIngest: async () => ({payload: {control: {managed: true, configured: true, downloadPerTypeLimit: 2}}})}, input);
   assert.equal(limited.value.activeTitleDownloadsPerType, 2); assert.equal(limited.value.configuredActiveTitleDownloadsPerType, 3); assert.deepEqual(input, before);
+  assert.equal(limited.value.activeTitleDownloads, 2); assert.equal(limited.value.configuredActiveTitleDownloads, 8);
+  const approved = await applyConversionDownloadAdmission({ravenIngest: async () => ({status: 200, payload: {control: {managed: true, configured: true, downloadCapacity: 4, downloadPerTypeLimit: 4}}})}, {value: {activeTitleDownloads: 4, activeTitleDownloadsPerType: 4}});
+  assert.equal(approved.value.activeTitleDownloads, 4); assert.equal(approved.value.activeTitleDownloadsPerType, 4);
   assert.deepEqual(await applyConversionDownloadAdmission({ravenIngest: async () => ({payload: {}})}, input), input);
   await assert.rejects(applyConversionDownloadAdmission({ravenIngest: async () => ({status: 503, payload: {}})}, input), /temporarily unavailable/);
+});
+
+test("only the coordinator may reserve title ownership; conversion workers cannot change assignments", async t => {
+  const app = express(), calls = []; app.use(express.json());
+  registerRavenIngestBroker(app, {config, requireService: createServiceAuth(config), secureWorkerTransport: () => true,
+    vaultClient: {ravenIngest: async (method, path, body) => {calls.push({method, path, body}); return {status: 200, payload: {workerId: "ai"}};}}});
+  const base = await listen(t, app);
+  const send = token => fetch(base + "/api/internal/raven-ingest/titles/title/reservation", {method: "PUT", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"}, body: JSON.stringify({active: true, owner: {downloadTaskId: "task"}})});
+  assert.equal((await send("isolated-worker")).status, 403);
+  assert.equal((await send("isolated-coordinator")).status, 200);
+  assert.equal(calls.length, 1); assert.equal(calls[0].method, "PUT");
 });
 
 test("the lifecycle evaluator retries a pending reload without restarting or advancing download attempts", async () => {

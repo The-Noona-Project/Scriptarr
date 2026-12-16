@@ -30,6 +30,9 @@ export const applyConversionDownloadAdmission = async (vaultClient, setting) => 
   const pool = await vaultClient.ravenIngest("GET", "/pool"), control = pool.payload?.control;
   if (pool.status >= 400) throw Object.assign(new Error("Conversion admission is temporarily unavailable."), {status: 503, code: "CONVERSION_ADMISSION_UNAVAILABLE"});
   if (!control?.managed || !control.configured || !setting?.value) return setting;
-  const configured = Math.max(1, Math.min(3, Number(setting.value.activeTitleDownloadsPerType) || 1));
-  return {...setting, value: {...setting.value, configuredActiveTitleDownloadsPerType: configured, activeTitleDownloadsPerType: Math.min(configured, control.downloadPerTypeLimit)}};
+  const configured = Math.max(1, Math.min(4, Number(setting.value.activeTitleDownloadsPerType) || 1));
+  const target = Math.max(1, Math.min(8, Number(setting.value.activeTitleDownloads) || 2));
+  return {...setting, value: {...setting.value, configuredActiveTitleDownloads: target,
+    activeTitleDownloads: Math.min(target, control.downloadCapacity ?? 2),
+    configuredActiveTitleDownloadsPerType: configured, activeTitleDownloadsPerType: Math.min(configured, control.downloadPerTypeLimit)}};
 };

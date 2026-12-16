@@ -31,6 +31,19 @@ test("managed startup waits for a plan and status GETs never seed or alter contr
   assert.ok(await f.store.claimConversionJob(claim("ai", "started")));
 });
 
+test("independent source capacity is explicit, rollback-safe and cannot bypass an active guard", async () => {
+  const f = fixture(); await f.plan(6, {ai: 3, pc: 3});
+  await f.heartbeat("ai", 3); await f.heartbeat("pc", 3); await f.telemetry();
+  assert.equal((await f.store.getConversionPool()).control.downloadCapacity, 2);
+  await f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadCapacity: 4, downloadPerTypeLimit: 4});
+  assert.equal((await f.store.getConversionPool()).control.downloadCapacity, 4);
+  await assert.rejects(f.action({action: "validate"}), /observation|thirty|30/i);
+  const p = f.repository.controls.get("pool"); p.guard = {active: true, reason: "storage-pressure:core", at: new Date(f.time()).toISOString(), healthySince: null};
+  f.repository.controls.set("pool", p);
+  await assert.rejects(f.action({action: "admit", capacity: 6, workerLimits: {ai: 3, pc: 3}, downloadCapacity: 4}), /safety reduction/i);
+  assert.equal((await f.store.getConversionPool()).control.guard.active, true);
+});
+
 for (const [capacity, limits] of [[6, {ai: 3, pc: 3}], [7, {ai: 4, pc: 3}], [8, {ai: 4, pc: 4}]]) test(`${capacity} global lanes enforce independent quotas under concurrent claims`, async () => {
   const f = fixture(); await f.plan(capacity, limits);
   assert.equal((await f.store.getConversionPool()).capacity, 4, "A new managed plan cannot skip the safe baseline.");

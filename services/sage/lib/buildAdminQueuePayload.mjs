@@ -51,6 +51,7 @@ const isRavenTitleTask = (task = {}) => {
 
 const normalizeTask = (task = {}) => ({
   ...task,
+  pipeline: task.pipeline || task.details?.pipeline || {},
   downloadSpeedBytesPerSecond: Math.max(0, toNumber(
     task.downloadSpeedBytesPerSecond ?? task.details?.downloadSpeedBytesPerSecond,
     0
@@ -99,6 +100,7 @@ const sortNewestFirst = (tasks = []) => [...normalizeArray(tasks)].sort((left, r
 const isStaleActiveTask = (task) => {
   const status = normalizeString(task.status);
   if (status !== "running") return false;
+  if (task.pipeline?.phase === "awaiting-conversion") return false;
   if (["waiting-for-encoder", "waiting-for-worker"].includes(normalizeString(task.details?.stage))) return false;
   const progress = task.details?.actualProgressAt || task.actualProgressAt || task.updatedAt || task.startedAt;
   return Boolean(parseTimestamp(progress)) && Date.now() - parseTimestamp(progress) >= STALE_THRESHOLD_MS;
@@ -118,6 +120,7 @@ const isIngestTask = (task = {}) =>
   || normalizeString(task.details?.recoveryAction).toLowerCase() === "retry-ingest";
 
 const estimateActiveEtaMinutes = (task = {}) => {
+  if (task.pipeline?.phase && task.pipeline.phase !== "downloading") return null;
   const now = Date.now();
   const progress = Math.max(0, Math.min(100, toNumber(task.percent, 0)));
   const startedAt = parseTimestamp(task.startedAt);
@@ -202,6 +205,8 @@ export const buildAdminQueuePayload = (tasks = [], {concurrency = 2} = {}) => {
       historicalFailureCount: historicalFailures.length,
       activeSlots: running.length,
       totalSlots: concurrency,
+      pipeline: Object.fromEntries(["downloading", "awaiting-conversion", "converting", "verifying", "legacy-processing"].map(phase =>
+        [phase, running.filter(task => (task.pipeline.phase || "legacy-processing") === phase).length])),
       retryableAttentionCount
     },
     running,

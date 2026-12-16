@@ -651,11 +651,11 @@ export const SettingsPage = ({user}) => {
                 })}
               />
             </label>
-            <label><span>Bulk titles per library type</span><input type="number" min="1" max="3" step="1" disabled={!canSave}
+            <label><span>Bulk downloads per library type</span><input type="number" min="1" max="4" step="1" disabled={!canSave}
               value={draft.ravenDownloadRuntime.activeTitleDownloadsPerType}
-              onChange={event=>patchDraft("ravenDownloadRuntime",{activeTitleDownloadsPerType:Math.max(1,Math.min(3,Number.parseInt(event.target.value,10)||1))})}/></label>
+              onChange={event=>patchDraft("ravenDownloadRuntime",{activeTitleDownloadsPerType:Math.max(1,Math.min(4,Number.parseInt(event.target.value,10)||1))})}/></label>
           </div>
-          <p className="admin-muted">The total limit is shared. Bulk runs can use up to three titles per type; page and WebP conversion limits stay separate.</p>
+          <p className="admin-muted">Source downloads share the total fairly across types, borrowing spare slots up to the per-type limit. Conversion uses separate worker slots after the whole title is downloaded. Twelve waiting titles reserve buffer room; pressure safeguards can reduce admissions.</p>
           <div className="admin-action-row">
             <button className="admin-button solid" type="button" disabled={!canSave || busy === "Raven download runtime"} onClick={() => void saveDownloadRuntime()}>Save active downloads</button>
           </div>

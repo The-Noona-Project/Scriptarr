@@ -22,9 +22,10 @@ const normalizeObject = (value, fallback = {}) => value && typeof value === "obj
 const isStaleRavenTask = (task) => {
   const status = normalizeString(task?.status).toLowerCase();
   const stage = normalizeString(task?.details?.stage || task?.stage);
+  const pipelinePhase = task?.pipeline?.phase || task?.details?.pipeline?.phase;
   const updated = Date.parse(normalizeString(task?.details?.actualProgressAt || task?.actualProgressAt || task?.updatedAt));
   return status === "failed"
-    || (status === "running" && !["waiting-for-encoder", "waiting-for-worker"].includes(stage)
+    || (status === "running" && pipelinePhase !== "awaiting-conversion" && !["waiting-for-encoder", "waiting-for-worker"].includes(stage)
       && Number.isFinite(updated) && updated < Date.now() - STALE_QUEUE_THRESHOLD_MS);
 };
 

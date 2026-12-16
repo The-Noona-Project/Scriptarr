@@ -1601,6 +1601,7 @@ public class BulkRunService {
     }
 
     private boolean isTitleTaskStale(Map<String, Object> task) {
+        if ("awaiting-conversion".equals(DownloadPipeline.state(task).get("phase"))) return false;
         if (Set.of("waiting-for-encoder", "waiting-for-worker").contains(stringValue(task.get("stage")))) {
             return false;
         }

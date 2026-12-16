@@ -1,5 +1,6 @@
 /** @file Atomic owned download/job/task checkpoints with durable replay and ordering fences. */
 import {createHash} from "node:crypto";
+import {withDownloadTitleThroughput} from "./downloadTitleThroughput.mjs";
 const stable = value => value && typeof value === "object" ? Array.isArray(value) ? value.map(stable)
   : Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])) : value;
 const fingerprint = value => createHash("sha256").update(JSON.stringify(stable(value)) ?? "undefined").digest("hex");
@@ -31,10 +32,11 @@ export const withOwnedDownloadCheckpoint = (store,{pool,state}) => {
       }
     }
   };
-  return {...store, async checkpointOwnedDownload(body = {}) {
+  return {...withDownloadTitleThroughput(store, {pool, state}), async checkpointOwnedDownload(body = {}) {
     const {task,job,jobTask,sequence} = body;
     const details = task?.details || {};
-    if (!task?.taskId || !details.bulkRunId || !job?.jobId || job.jobId !== (task.jobId || task.taskId) || jobTask?.jobId !== job.jobId || !jobTask?.taskId
+    const pipeline = details.pipeline?.version === 1 && details.pipeline.taskId === task?.taskId;
+    if (!task?.taskId || (!details.bulkRunId && !pipeline) || !job?.jobId || job.jobId !== (task.jobId || task.taskId) || jobTask?.jobId !== job.jobId || !jobTask?.taskId
       || !Number.isSafeInteger(sequence) || sequence < 1 || details.checkpointSequence !== sequence) throw conflict();
     const key = `raven.checkpoint.${task.taskId}`, hash = fingerprint(body);
     return retryAtomic(async()=>{
@@ -42,13 +44,14 @@ export const withOwnedDownloadCheckpoint = (store,{pool,state}) => {
         await pool.query("INSERT IGNORE INTO settings(setting_key,setting_value,updated_at) VALUES (?,'null',NOW())",[key]);
         await pool.query("SELECT setting_value FROM settings WHERE setting_key=? FOR UPDATE",[key]);
         // Fence the parent before taking a potentially shared missing-task gap lock.
-        await pool.query("SELECT job_id FROM vault_jobs WHERE job_id=? FOR UPDATE",[details.bulkRunId]);
+        if (details.bulkRunId) await pool.query("SELECT job_id FROM vault_jobs WHERE job_id=? FOR UPDATE",[details.bulkRunId]);
         await pool.query("SELECT task_id FROM raven_download_tasks WHERE task_id=? FOR UPDATE",[task.taskId]);
       }
       const previous = (await store.listRavenDownloadTasks({taskId:task.taskId})).find(row=>row.taskId===task.taskId);
-      const before = previous?.details || {}, parent = await store.getJob(details.bulkRunId);
+      const before = previous?.details || {}, parent = details.bulkRunId ? await store.getJob(details.bulkRunId) : null;
       if(parent?.status === "cancelled" && !["cancelled","failed"].includes(task.status))throw conflict();
       if(previous) {
+        if (before.completedAt && before.completedAt !== details.completedAt) throw conflict();
         for(const name of ["bulkRunId","bulkBatchId","bulkPlanId"])if(before[name] && before[name] !== details[name])throw conflict();
         for(const name of ["titleUrl","providerId","requestedBy","requestType"])if(previous[name] && previous[name] !== task[name])throw conflict();
         if(before.selectedMetadata && fingerprint(before.selectedMetadata) !== fingerprint(details.selectedMetadata || {}))throw conflict();

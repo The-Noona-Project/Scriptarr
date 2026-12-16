@@ -329,7 +329,7 @@ Owned bulk-download state is acknowledged as one durable checkpoint; a lost ackn
 checkpoint. Existing archives and ready reader pages remain reusable through recovery.
 
 
-Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–3 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
+Bulk source concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–4 downloads per library type. Legacy settings retain one per type until changed. Waiting and converting titles use independent admission limits.
 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
 
@@ -349,3 +349,5 @@ three per type), and existing archives, reader pages, title assignments and qual
 
 Bulk retry verification reads the exact durable title task through the broker. It does not reload the full task
 history for each retry; ownership, execution receipts, cancellation and checkpoint fences remain authoritative.
+
+Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.

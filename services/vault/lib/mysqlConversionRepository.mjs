@@ -69,6 +69,11 @@ export const createMysqlConversionRepository = pool => {
         const tx = {
           raw: connection, now: Number(clock[0].now_ms), afterCommit: () => { throw new Error("MySQL publication must use the current transaction."); },
           get: id => read(connection, id), list: () => list(connection, {}, {runnable: true}),
+          downloadStateRequired: true,
+          async getDownloadState(id) {
+            const [rows] = await connection.query("SELECT status_name,details_json FROM raven_download_tasks WHERE task_id=? LIMIT 1", [id]);
+            return rows[0] ? {status: rows[0].status_name, details: parse(rows[0].details_json) || {}} : null;
+          },
           async activeJobs() { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_jobs WHERE status_name IN ('running','result-ready','publishing')"); return rows.map(row => parse(row.record_json)); },
           async getControl(id) { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_controls WHERE control_id = ?", [id]); return rows[0] ? parse(rows[0].record_json) : null; },
           async putControl(id, value) { await connection.query("INSERT INTO raven_conversion_controls (control_id,record_json) VALUES (?,?) ON DUPLICATE KEY UPDATE record_json=VALUES(record_json)", [id, JSON.stringify(value)]); },

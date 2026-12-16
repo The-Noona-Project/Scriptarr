@@ -1039,6 +1039,9 @@ public final class LibraryService {
         return ingestService.canReuseReadyChapter(chapter);
     }
 
+    /** @return whether this deployment requires distributed WebP workers without local fallback */
+    public boolean remoteIngestRequired() { return ingestService.remoteRequired(); }
+
     /**
      * Resolve reader ingest encoder status.
      *

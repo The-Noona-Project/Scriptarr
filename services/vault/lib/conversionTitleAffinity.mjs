@@ -1,5 +1,6 @@
 /** @file Durable title-to-worker affinity, independent of transient chapter leases. */
 import {createHash} from "node:crypto";
+import {chooseConversionWorker} from "./conversionTitleScheduling.mjs";
 
 /** @param {object} options Store dependencies. @returns {object} Transaction-scoped assignment and explicit handoff operations. */
 export const createTitleAffinity = ({enabled, limits, identifier, conflict, now}) => ({
@@ -9,7 +10,7 @@ export const createTitleAffinity = ({enabled, limits, identifier, conflict, now}
     if (saved) return saved.workerId;
     // Adopt the existing worker for already-started titles; finished files never need rebuilding.
     const previous = await tx.priorTitleWorker(titleId);
-    const workerId = previous || requestingWorker;
+    const workerId = previous || await chooseConversionWorker(tx, limits, now(tx)) || requestingWorker;
     await tx.putTitleWorker({titleId, workerId, assignedAt: new Date(now(tx)).toISOString(), history: []});
     return workerId;
   },
@@ -24,7 +25,7 @@ export const createTitleAffinity = ({enabled, limits, identifier, conflict, now}
     if (receipt) { if (receipt.fingerprint !== fingerprint) conflict("This handoff request id has different parameters."); return old; }
     if (old.workerId !== body.expectedWorkerId || old.workerId === workerId) conflict("The title worker assignment has changed.");
     const jobs = await tx.list();
-    if (jobs.some(job => job.spec.input.titleId === titleId && (job.status === "running" && Date.parse(job.lease.expiresAt) > now(tx) || job.status === "publishing"))) conflict("Wait for active chapter leases and publication to settle before handing off this title.");
+    if (jobs.some(job => job.spec.input.titleId === titleId && (job.status === "running" && Date.parse(job.lease.expiresAt) > now(tx) || ["result-ready", "publishing"].includes(job.status)))) conflict("Wait for active chapter leases and publication to settle before handing off this title.");
     if (old.history.length >= 2000) conflict("Retained title handoff history requires operator attention.");
     const at = new Date(now(tx)).toISOString(), next = {...old, workerId, assignedAt: at,
       history: [...old.history, {requestId, fingerprint, from: old.workerId, to: workerId, reason: body.reason, at}]};

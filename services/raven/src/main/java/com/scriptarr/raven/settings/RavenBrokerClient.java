@@ -10,6 +10,14 @@ import java.util.Map;
  * Raven talks to Sage, and Sage owns the first-party hop to Vault.
  */
 public interface RavenBrokerClient {
+    /** @return effective conversion pool, or null in embedded/local implementations
+     * @throws IOException on unavailable broker @throws InterruptedException on cancellation */
+    default JsonNode getConversionPool() throws IOException, InterruptedException { return null; }
+
+    /** Reserve durable whole-title worker ownership through Sage.
+     * @param titleId canonical identity @param payload stable execution owner and active flag @return assignment or empty while no worker is ready
+     * @throws IOException on unavailable broker @throws InterruptedException on cancellation */
+    default JsonNode reserveConversionTitle(String titleId, Map<String, Object> payload) throws IOException, InterruptedException { return null; }
     /**
      * Load a non-secret setting value from the shared broker.
      *

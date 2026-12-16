@@ -168,7 +168,9 @@ Read this before editing Scriptarr.
   missing, and failed ingest should remain retryable from the existing CBZ.
 - Raven title-download concurrency is Sage-backed runtime config. Default to `2`, allow only `1` through `8`, apply
   reloads live when possible without cancelling active titles, and treat the Moon Settings value as the owner of that
-  limit. All-type bulk scheduling also honors `activeTitleDownloadsPerType` (1–3, legacy default 1).
+  limit. All-type bulk source scheduling also honors `activeTitleDownloadsPerType` (1–4, legacy default 1).
+  Whole-title conversion is a separate stage: acknowledge verified archives/catalogue before releasing source permits,
+  reserve waiting-buffer room before downloading, and preserve one worker and one active chapter per canonical title.
 - Moon admin Wanted should keep `/admin/wanted/missing-content` as the canonical repair surface for chapter gaps,
   missing pages, and bad-source quality states, with `/admin/wanted/missing-chapters` left as an alias only.
 - Oracle now lives in `services/oracle` as a Python FastAPI service even though the repo-level test and Docker helpers

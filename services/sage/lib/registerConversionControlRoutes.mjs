@@ -7,7 +7,7 @@ export const registerConversionControlRoutes = (app, {root, vaultClient, service
     if (!req.user?.isOwner && req.user?.role !== "owner") { res.status(403).json({error: "Only the site owner can change conversion admission."}); return; }
     const body = req.body || {};
     if (!["drain", "resume", "admit", "validate", "acknowledge"].includes(body.action)) { res.status(400).json({error: "Unsupported conversion control action."}); return; }
-    const allowed = ["action", "requestId", "expectedRevision", "workerId", "drainId", "capacity", "workerLimits", "downloadPerTypeLimit", "readerBaselineMs"];
+    const allowed = ["action", "requestId", "expectedRevision", "workerId", "drainId", "capacity", "workerLimits", "downloadPerTypeLimit", "downloadCapacity", "readerBaselineMs"];
     const payload = Object.fromEntries(allowed.filter(k => Object.hasOwn(body, k)).map(k => [k, body[k]]));
     const result = await vaultClient.ravenIngest("POST", "/control/action", payload);
     if (result.status < 300 && ["admit", "acknowledge"].includes(body.action)) {

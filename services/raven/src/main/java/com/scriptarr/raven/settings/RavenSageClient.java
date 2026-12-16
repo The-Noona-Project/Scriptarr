@@ -25,6 +25,18 @@ import java.util.concurrent.TimeoutException;
  */
 @Component
 public class RavenSageClient implements RavenBrokerClient {
+    /** @return current effective conversion admissions @throws IOException on broker failure @throws InterruptedException on cancellation */
+    @Override public JsonNode getConversionPool() throws IOException, InterruptedException {
+        JsonNode pool = get("/api/internal/raven-ingest/pool");
+        if (pool == null || !pool.has("workers") || !pool.has("capacity")) throw new IOException("Conversion pool is unavailable.");
+        return pool;
+    }
+
+    /** @param titleId canonical title @param payload idempotent execution owner @return durable assignment
+     * @throws IOException on broker failure @throws InterruptedException on cancellation */
+    @Override public JsonNode reserveConversionTitle(String titleId, Map<String, Object> payload) throws IOException, InterruptedException {
+        return put("/api/internal/raven-ingest/titles/" + encode(titleId) + "/reservation", payload);
+    }
     private static final int MAX_ATTEMPTS = 3;
     private final HttpClient httpClient;
     private final Duration getTimeout;

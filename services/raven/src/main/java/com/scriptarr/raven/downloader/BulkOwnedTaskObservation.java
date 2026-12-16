@@ -28,6 +28,8 @@ final class BulkOwnedTaskObservation {
         Set<String> ids = strings(previous.get("taskIds")); ids.addAll(snapshots.keySet()); ids.addAll(terminals.keySet());
         Set<String> completed = strings(previous.get("completedTaskIds")), failed = new LinkedHashSet<>(), missing = new LinkedHashSet<>(), stalled = new LinkedHashSet<>();
         Map<String, Object> observed = new LinkedHashMap<>(); int queued = 0, running = 0;
+        Map<String, Integer> phases = new LinkedHashMap<>();
+        for (String phase : List.of("downloading", "awaiting-conversion", "converting", "verifying", "legacy-processing")) phases.put(phase, 0);
         for (String id : ids) {
             Map<String, Object> task = snapshots.get(id);
             String state = task == null ? "missing" : text(task.get("status"));
@@ -42,7 +44,11 @@ final class BulkOwnedTaskObservation {
                         "titleId", task == null ? "" : text(task.get("titleId"))));
                 }
                 case "queued", "pending" -> queued++;
-                case "running" -> { running++; if (stale.test(task)) stalled.add(id); }
+                case "running" -> {
+                    running++; if (stale.test(task)) stalled.add(id);
+                    String phase = text(DownloadPipeline.state(task).get("phase"));
+                    phases.merge(phases.containsKey(phase) ? phase : "legacy-processing", 1, Integer::sum);
+                }
                 case "missing" -> missing.add(id);
                 default -> failed.add(id);
             }
@@ -63,6 +69,7 @@ final class BulkOwnedTaskObservation {
         result.put("missingTaskIds", List.copyOf(missing)); result.put("removedTaskIds", List.of()); result.put("staleTaskIds", List.copyOf(stalled));
         result.put("terminalOutcomes", terminals); result.put("observedStatuses", observed);
         result.put("runningTitleTaskCount", running); result.put("queuedTitleTaskCount", queued);
+        result.put("pipelineCounts", phases);
         result.put("lastFinishedCount", completed.size());
         result.put("terminalCounts", Map.of("completed", completed.size(), "failed", failed.size(), "missing", missing.size(), "removed", 0, "stale", stalled.size()));
         Map<String, Object> recovery = map(result.get("recoveryAction"));
