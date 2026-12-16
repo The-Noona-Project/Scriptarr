@@ -124,7 +124,9 @@ export const createRoleManager = ({getSettings, getCommandSettings, staffOnly = 
       };
     }
 
-    if (staffOnly && resolveUserId(interaction) !== settings.superuserId && !(settings.appa?.adminRoleIds || []).some(id => memberHasRole(interaction.member, id))) return {allowed: false, reason: "role", message: "Appa is restricted to Pax-Kun staff."};
+    const reviewFlag = commandName === "strike" && interaction.options?.getSubcommand?.(false) === "flag"
+      && (settings.appa?.moderation?.staffRoleIds || []).some(id => memberHasRole(interaction.member, id));
+    if (staffOnly && !reviewFlag && resolveUserId(interaction) !== settings.superuserId && !(settings.appa?.adminRoleIds || []).some(id => memberHasRole(interaction.member, id))) return {allowed: false, reason: "role", message: "Appa is restricted to Pax-Kun staff."};
     const staffCommands = ["ding", "status", "discord", "ingest"];
     const staffRoleIds = settings.appa?.adminRoleIds || [];
     if (staffRoleIds.length && staffCommands.includes(commandName)) {
