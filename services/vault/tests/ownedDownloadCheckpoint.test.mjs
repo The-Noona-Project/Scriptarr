@@ -21,6 +21,17 @@ test("same checkpoint repairs a lost response without resetting progress and rej
   assert.equal((await store.listRavenDownloadTasks({taskId:"owned"}))[0].status,"completed");
 });
 
+test("ordinary pipeline handoffs are atomic and replayable without weakening frozen ownership", async () => {
+  const store = createStore(); await store.init();
+  const body = envelope(1); delete body.task.details.bulkRunId; delete body.task.details.bulkBatchId; delete body.task.details.bulkPlanId;
+  await assert.rejects(store.checkpointOwnedDownload(body), {code: "CHECKPOINT_CONFLICT"});
+  body.task.details.pipeline = {version: 1, taskId: "owned", phase: "awaiting-conversion"};
+  const receipt = await store.checkpointOwnedDownload(body);
+  assert.deepEqual(await store.checkpointOwnedDownload(structuredClone(body)), receipt);
+  const changed = structuredClone(body); changed.sequence = 2; changed.task.details.checkpointSequence = 2; changed.task.titleUrl += "/another";
+  await assert.rejects(store.checkpointOwnedDownload(changed), {code: "CHECKPOINT_CONFLICT"});
+});
+
 test("cancelled run cannot be advanced by an old running checkpoint",async()=>{
   const store=createStore();await store.init();
   await store.upsertJob({jobId:"run",kind:"bulk",ownerService:"scriptarr-raven",status:"cancelled"});

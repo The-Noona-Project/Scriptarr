@@ -250,10 +250,12 @@ Enforcement defaults to staff approval. **Review & apply** shows exact actions b
 Announcement updates describe reader benefits without maintenance instructions or a forced “Try it” section. Technical commit links are labeled separately. Malformed AI formatting gets one bounded retry; unavailable or degraded summaries remain pending for the next update check. Edited moderation messages receive a new case revision, preserving old evidence and rejecting stale staff controls.
 
 
-Bulk title concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–2 titles per library type. Legacy settings retain one per type until changed. These limits include final reader processing; conversion and page-download limits are separate.
+Bulk source concurrency is configurable from admin download settings: the shared total accepts 1–8 titles, and all-type bulk runs accept 1–4 downloads per library type. Legacy settings retain one per type until changed. Waiting and converting titles use independent admission limits.
 
 For a failed source title, the site owner can choose **Continue other titles** in the admin queue. The title stays failed, its files and missing-chapter requirements stay intact, and other approved titles continue. When healthy work drains, the run pauses rather than declaring completion. A subsequent explicit Continue retries held work when only those failures remain. New infrastructure failures still require recovery. Status summaries count held failures within the failed total, separately from completed titles.
 
 ## Managing chapter alerts
 
 Followed titles appear on the website’s Following page, where each title has a chapter-DM switch. Muting DMs keeps the follow and website updates; enabling them again does not replay muted chapters. Saved for later sends no alerts. Website **Mark seen** is separate from chapter reading history and Discord delivery receipts. Use the private reader help panel to test DMs or explicitly retry blocked deliveries.
+
+Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.

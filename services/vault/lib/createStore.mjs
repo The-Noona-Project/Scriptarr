@@ -1263,7 +1263,7 @@ const createMemoryStore = (options = {}) => {
     requestSeq: 1,
     eventSeq: 1
   };
-  const conversionRepository = createMemoryConversionRepository({now: options.conversionNow || Date.now});
+  const conversionRepository = createMemoryConversionRepository({now: options.conversionNow || Date.now, getDownloadState: id => state.ravenDownloadTasks.get(id) || null});
 
   const readMemoryGroups = () => ensureSingleDefaultGroup(Array.from(state.permissionGroups.values()));
   const persistMemoryGroups = (groups) => {

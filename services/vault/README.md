@@ -2,7 +2,7 @@
 
 Vault is Scriptarr's shared auth, cache, and state broker over MySQL.
 
-Distributed conversion enforces a global limit of one through four active chapters and independent per-worker limits.
+Distributed conversion enforces a global limit of one through eight active chapters and independent per-worker limits.
 Reducing capacity does not cancel accepted leases or remove finished reader pages. Worker readiness, active jobs and
 content-free conversion timings are available through the existing authenticated administration path.
 Each title stays assigned to one worker across chapter gaps, restarts and worker sleep. Workers can handle several
@@ -146,4 +146,6 @@ Workers support 1–4 lanes each, with a shared ceiling of eight. Increasing lim
 and fresh host telemetry. A safety reduction retains work and lowers new admissions to the last validated limits;
 acknowledging it requires ten healthy minutes and does not automatically raise capacity. Higher capacity cannot be
 marked healthy until thirty observed minutes have passed. Download limits remain independent (eight total, up to
-three per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+four per type), and existing archives, reader pages, title assignments and quality settings are preserved.
+
+Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.

@@ -60,6 +60,7 @@ export const registerRavenIngestBroker = (app, {config, vaultClient, requireServ
     return send(res, call("POST", "/telemetry", req.body));
   });
   route("get", "/titles/:titleId/worker", [...COORDINATOR, "scriptarr-warden"], (req, res) => send(res, call("GET", `/titles/${encodeURIComponent(req.params.titleId)}/worker`)));
+  route("put", "/titles/:titleId/reservation", COORDINATOR, (req, res) => send(res, call("PUT", `/titles/${encodeURIComponent(req.params.titleId)}/reservation`, req.body)));
   route("post", "/titles/:titleId/worker", [...COORDINATOR, "scriptarr-warden"], (req, res) => send(res, call("POST", `/titles/${encodeURIComponent(req.params.titleId)}/worker`, req.body)));
   route("get", "/workers/status", WORKER, (_req, res) => res.json({ok: true, protocolVersion: 1, format: "webp"}));
   route("post", "/workers/heartbeat", WORKER, (req, res) => send(res, call("POST", "/workers/heartbeat", req.body)));

@@ -45,6 +45,7 @@ final class BulkRunSummary {
         summary.put("removedFailedTaskCount", 0);
         summary.put("staleTitleTaskCount", 0);
         summary.put("runningTitleTaskCount", 0);
+        summary.put("pipelineCounts", new LinkedHashMap<String, Integer>());
         summary.put("queuedTitleTaskCount", 0);
         summary.put("missingTitleTaskCount", 0);
         summary.put("skippedUnavailableCount", 0);
@@ -97,6 +98,8 @@ final class BulkRunSummary {
             increment(summary, "removedFailedTaskCount", stringList(result.get("removedTaskIds")).size());
             increment(summary, "staleTitleTaskCount", stringList(result.get("staleTaskIds")).size());
             increment(summary, "runningTitleTaskCount", toInt(result.get("runningTitleTaskCount"), 0));
+            Map<String, Object> phases = (Map<String, Object>) summary.get("pipelineCounts");
+            if (result.get("pipelineCounts") instanceof Map<?, ?> values) values.forEach((key, value) -> increment(phases, String.valueOf(key), toInt(value, 0)));
             increment(summary, "queuedTitleTaskCount", toInt(result.get("queuedTitleTaskCount"), 0));
             increment(summary, "missingTitleTaskCount", stringList(result.get("missingTaskIds")).size());
             increment(summary, "skippedUnavailableCount", toInt(result.get("skippedUnavailableCount"), 0));

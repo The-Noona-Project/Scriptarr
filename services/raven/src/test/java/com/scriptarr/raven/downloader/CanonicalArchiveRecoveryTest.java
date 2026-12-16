@@ -45,6 +45,30 @@ class CanonicalArchiveRecoveryTest {
     private DownloaderService downloader;
     private HttpServer server;
 
+    /** A post-swap replacement resumes from its acknowledged canonical CBZs without returning to the source. */
+    @Test void replacementHandoffRestoresIngestWithoutSourceAccess() throws Exception {
+        Context context = context(); LibraryTitle title = seed(context, 2, 1);
+        Map<Path, Fingerprint> untouched = fingerprints(title, true);
+        seedTask(context, title, List.of(chapter(1), chapter(2)), "offline-fixture", "running", "Converting replacement", true);
+        Map<String, Object> task = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(context.broker().listDownloadTasks("restore-task").get(0), Map.class);
+        Map<String, Object> details = new LinkedHashMap<>((Map<String, Object>) task.get("details"));
+        details.put("pipeline", Map.of("version", 1, "taskId", "restore-task", "attemptId", "initial", "phase", "converting", "archiveRoot", canonicalRoot().toString()));
+        task.put("details", details); context.broker().putDownloadTask("restore-task", task);
+        start(context); assertCompleted(awaitTask()); assertFingerprints(untouched); verifyNoProvider(context.provider());
+    }
+
+    /** A mismatched replacement handoff stays recoverable and never falls back to a new source execution. */
+    @Test void replacementHandoffRejectsADifferentAcknowledgedRoot() throws Exception {
+        Context context = context(); LibraryTitle title = seed(context, 2, 1);
+        Map<Path, Fingerprint> untouched = fingerprints(title, true);
+        seedTask(context, title, List.of(chapter(1), chapter(2)), "offline-fixture", "running", "Converting replacement", true);
+        Map<String, Object> task = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(context.broker().listDownloadTasks("restore-task").get(0), Map.class);
+        Map<String, Object> details = new LinkedHashMap<>((Map<String, Object>) task.get("details"));
+        details.put("pipeline", Map.of("version", 1, "taskId", "restore-task", "attemptId", "initial", "phase", "awaiting-conversion", "archiveRoot", root.resolve("downloaded/manhua/foreign").toString()));
+        task.put("details", details); context.broker().putDownloadTask("restore-task", task);
+        start(context); assertEquals("failed", awaitTask().get("status")); assertFingerprints(untouched); verifyNoProvider(context.provider());
+    }
+
     /** Two owned titles fetch real pages together while an existing chapter remains readable.
      * @throws Exception if either download, archive promotion, or WebP ingest fails */
     @Test void twoOwnedDownloadsPreserveConcurrentReaderOutput() throws Exception {

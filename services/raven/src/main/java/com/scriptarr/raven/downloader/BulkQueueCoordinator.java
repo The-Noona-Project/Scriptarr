@@ -346,7 +346,7 @@ public final class BulkQueueCoordinator implements BulkRunGateway {
                 if (durable == null) return;
                 Map<String, Object> merged = new LinkedHashMap<>(durable);
                 if ("running".equals(text(durable.get("status"))) && "running".equals(text(live.get("status")))) {
-                    for (String key : List.of("actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+                    for (String key : List.of("actualProgressAt", "stage", "pipeline", "completedAt", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
                         if (live.containsKey(key)) merged.put(key, live.get(key));
                     }
                 }

@@ -4,6 +4,7 @@ import {createConversionControl} from "./conversionControl.mjs";
 import {conversionPressure, recordConversionTelemetry} from "./conversionTelemetry.mjs";
 import {publicationMetric, summarizePublications, PUBLICATION_WINDOW_MS} from "./conversionPublicationMetrics.mjs";
 import {createTitleAffinity} from "./conversionTitleAffinity.mjs";
+import {reserveConversionTitle} from "./conversionTitleScheduling.mjs";
 
 export const CONVERSION_LEASE_MS = 120000;
 const LEASE_RENEW_SECONDS = 20;
@@ -132,7 +133,9 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
   const time = tx => Number.isFinite(tx.now) ? tx.now : now();
   const affinityEnabled = Boolean(limits && Object.keys(limits).length > 1);
   const controls = createConversionControl({capacity, workerLimits: limits, managed: managedCapacity, now});
-  const affinityFor = policy => createTitleAffinity({enabled: Boolean(policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1) || affinityEnabled, limits: policy.configuredWorkerLimits || limits, identifier, conflict, now: time});
+  const affinityFor = policy => createTitleAffinity({enabled: Boolean(policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1) || affinityEnabled,
+    limits: policy.configuredWorkerLimits || limits,
+    admissionLimits: Object.fromEntries(Object.keys(policy.configuredWorkerLimits || limits || {}).map(id => [id, controls.admission(policy, id)])), identifier, conflict, now: time});
   const requireJob = async (tx, id) => {
     const job = await tx.get(identifier(id, "job id"));
     if (!job) fail(404, "CONVERSION_NOT_FOUND", "Conversion job not found.");
@@ -205,6 +208,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
     async evaluateConversionSafety() { return repository.transaction(tx => controls.evaluate(tx, async policy => conversionPressure(policy, (await tx.getControl("telemetry"))?.hosts || {}, time(tx)))); },
     async heartbeatConversionWorker(body) { return repository.transaction(tx => workerHeartbeat(tx, body)); },
     async getConversionTitleWorker(titleId) { return repository.transaction(tx => tx.getTitleWorker(identifier(titleId, "title id"))); },
+    async reserveConversionTitle(titleId, body) { return repository.transaction(async tx => reserveConversionTitle(tx, identifier(titleId, "title id"), body, await controls.read(tx), {identifier, conflict, time: time(tx)})); },
     async reassignConversionTitleWorker(titleId, body) { return repository.transaction(async tx => affinityFor(await controls.read(tx)).reassign(tx, identifier(titleId, "title id"), body)); },
     async createConversionJob(body) {
       const normalized = normalizeConversionSpec(body);
@@ -243,13 +247,16 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
         }
         const jobs = await tx.list();
         const policy = await controls.read(tx), affinity = affinityFor(policy);
-        const active = jobs.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx));
+        const inProgress = await tx.activeJobs();
+        const active = inProgress.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx));
         if (!policy.configured || active.length >= policy.capacity || active.filter(job => job.lease.workerId === workerId).length >= controls.admission(policy, workerId)) return null;
         const candidates = jobs.filter(job => job.status === "queued" || (job.status === "running" && Date.parse(job.lease.expiresAt) <= time(tx)))
           .sort((a, b) => PRIORITIES[a.priority || "interactive"] - PRIORITIES[b.priority || "interactive"] || a.createdAt.localeCompare(b.createdAt) || a.jobId.localeCompare(b.jobId));
         for (const job of candidates) {
           if (await tx.isTitleFenced?.(job.spec.input.titleId, job.spec.owner)) continue;
           const worker = await affinity.workerFor(tx, job.spec.input.titleId, workerId);
+          if (inProgress.some(other => other.jobId !== job.jobId && other.spec.input.titleId === job.spec.input.titleId
+            && ACTIVE.has(other.status) && (other.status !== "running" || Date.parse(other.lease.expiresAt) > time(tx)))) continue;
           if (worker !== workerId) continue;
           job.status = "running";
           if (affinityEnabled || policy.configuredWorkerLimits && Object.keys(policy.configuredWorkerLimits).length > 1) job.assignedWorkerId = workerId;
@@ -461,7 +468,7 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
 };
 
 /** In-memory transactional repository used by development and deterministic tests. */
-export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map(), controls = new Map(), publications = new Map(), controlReceipts = new Map()} = {}) => {
+export const createMemoryConversionRepository = ({now = Date.now, records = new Map(), claims = new Map(), fences = new Map(), workers = new Map(), titleWorkers = new Map(), controls = new Map(), publications = new Map(), controlReceipts = new Map(), getDownloadState} = {}) => {
   let tail = Promise.resolve();
   if (!controls.has("publication-observation")) controls.set("publication-observation", {startedAt: new Date(now()).toISOString()});
   return {
@@ -483,7 +490,9 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         const publicationWorking = new Map(Array.from(publications, ([id, value]) => [id, copy(value)]));
         const commits = [];
         const result = await action({now: now(), raw: null, afterCommit: fn => commits.push(fn), get: async id => copy(working.get(id) || null), put: async job => working.set(job.jobId, copy(job)), list: async () => Array.from(working.values()).map(copy), getClaim: async (worker, id) => copy(claimWorking.get(`${worker}:${id}`) || null), putClaim: async (worker, id, value) => claimWorking.set(`${worker}:${id}`, copy(value)),
+          ...(getDownloadState ? {downloadStateRequired: true, getDownloadState: async id => copy(await getDownloadState(id))} : {}),
           getWorker: async id => copy(workerWorking.get(id) || null), putWorker: async w => workerWorking.set(w.workerId, copy(w)),
+          listWorkers: async () => Array.from(workerWorking.values()).map(copy),
           getControl: async id => copy(controlWorking.get(id) || null), putControl: async (id, value) => controlWorking.set(id, copy(value)),
           getControlReceipt: async id => copy(receiptWorking.get(id) || null), putControlReceipt: async (id, value) => receiptWorking.set(id, copy(value)),
           recordPublication: async job => publicationWorking.set(job.jobId + ":" + job.lease.epoch, publicationMetric(job)),

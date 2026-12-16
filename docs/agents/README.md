@@ -277,3 +277,5 @@ When the next task is "make Moon faster," start with observation instead of edit
 - [Raven](raven/README.md)
 
 Discord reader access and games: [durable onboarding, trivia and DM invariants](discord-reader-trivia.md).
+
+- [Independent download and conversion queues](download-pipeline.md)

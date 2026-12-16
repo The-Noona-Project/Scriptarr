@@ -145,7 +145,10 @@ try {
     const parallelA = createStore({...config, conversionCapacity: 2}), parallelB = createStore({...config, conversionCapacity: 2});
     try {
       await parallelA.init(); await parallelB.init();
-      for (let index = 0; index < 4; index++) await parallelA.createConversionJob(request(`parallel-proof-${index}`));
+      for (let index = 0; index < 4; index++) {
+        const spec = request(`parallel-proof-${index}`); spec.input.titleId = `parallel-title-${index}`;
+        await parallelA.createConversionJob(spec);
+      }
       const claims = await Promise.all(Array.from({length: 12}, (_, index) => (index % 2 ? parallelA : parallelB).claimConversionJob(worker(200 + index))));
       const accepted = claims.filter(Boolean);
       assert.equal(accepted.length, 2); assert.equal(new Set(accepted.map(row => row.job.jobId)).size, 2);

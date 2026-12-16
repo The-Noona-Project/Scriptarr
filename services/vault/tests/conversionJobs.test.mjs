@@ -17,10 +17,15 @@ const fixture = (capacity = 1) => {
   return {repository, store: createConversionJobs({repository, now: () => clock, capacity, publishChapter: async (_tx, _job, chapter) => chapter}), advance: ms => { clock += ms; }};
 };
 const fenced = error => error.status === 409 && error.code === "CONVERSION_FENCE_CONFLICT";
+const finish = async (store, job, lease) => {
+  const publication = {epoch: lease.epoch, artifactSha256: artifact.sha256};
+  await store.publishConversionJob(job.jobId, publication);
+  return store.completeConversionJob(job.jobId, {...publication, chapter: {...readyChapter, id: job.spec.input.chapterId}});
+};
 
 test("two-lane capacity admits exactly two distinct claims and cancellation preserves the other lane", async () => {
   const {store} = fixture(2);
-  for (let i = 0; i < 4; i++) await store.createConversionJob(spec(`parallel-${i}`));
+  for (let i = 0; i < 4; i++) { const input = spec(`parallel-${i}`); input.input.titleId = `parallel-title-${i}`; await store.createConversionJob(input); }
   const requests = Array.from({length: 12}, (_, i) => claim("same-worker", `lane-${i}`));
   const replies = await Promise.all(requests.map(request => store.claimConversionJob(request)));
   const accepted = replies.map((reply, index) => ({reply, request: requests[index]})).filter(x => x.reply);
@@ -38,7 +43,7 @@ test("two-lane capacity admits exactly two distinct claims and cancellation pres
 
 test("restart and capacity rollback retain both live leases, and expired epochs cannot publish", async () => {
   const {store, repository, advance} = fixture(2);
-  for (let i = 0; i < 3; i++) await store.createConversionJob(spec(`restart-${i}`));
+  for (let i = 0; i < 3; i++) { const input = spec(`restart-${i}`); input.input.titleId = `restart-title-${i}`; await store.createConversionJob(input); }
   const requests = [claim("worker", "one"), claim("worker", "two")];
   const replies = await Promise.all(requests.map(request => store.claimConversionJob(request)));
   const rollback = createConversionJobs({repository, capacity: 1});
@@ -96,10 +101,11 @@ test("two workers enforce three global lanes and independent quotas under concur
 
 test("title affinity survives chapter gaps, restart and worker sleep without spreading a title", async () => {
   let clock = Date.now();const repository = createMemoryConversionRepository({now: () => clock}), limits = {ai: 2, "local-pc": 1};
-  const store = createConversionJobs({repository, capacity: 3, workerLimits: limits});
+  const store = createConversionJobs({repository, capacity: 3, workerLimits: limits, publishChapter: async (_tx, _job, chapter) => chapter});
   const one = await store.createConversionJob(spec("one")), first = await store.claimConversionJob(claim("ai", "first"));
   assert.equal(first.job.jobId, one.jobId);
   await store.submitConversionJob(one.jobId, {...claim("ai", "first"), epoch: first.lease.epoch, artifact});
+  await finish(store, one, first.lease);
   const two = await store.createConversionJob(spec("two"));
   assert.equal(await store.claimConversionJob(claim("local-pc", "must-not-split")), null);
   const restarted = createConversionJobs({repository, capacity: 3, workerLimits: limits});
@@ -114,8 +120,9 @@ test("title affinity survives chapter gaps, restart and worker sleep without spr
 
 test("already converted chapters seed affinity and explicit handoff is fenced and idempotent", async () => {
   let clock = Date.now();const repository = createMemoryConversionRepository({now: () => clock});
-  const legacy = createConversionJobs({repository, capacity: 2}), job = await legacy.createConversionJob(spec()), first = await legacy.claimConversionJob(claim("ai", "legacy"));
+  const legacy = createConversionJobs({repository, capacity: 2, publishChapter: async (_tx, _job, chapter) => chapter}), job = await legacy.createConversionJob(spec()), first = await legacy.claimConversionJob(claim("ai", "legacy"));
   await legacy.submitConversionJob(job.jobId,{...claim("ai","legacy"),epoch:first.lease.epoch,artifact});
+  await finish(legacy, job, first.lease);
   const modern = createConversionJobs({repository,capacity:3,workerLimits:{ai:2,"local-pc":1}});
   const request=spec("later");await modern.createConversionJob(request);
   assert.equal(await modern.claimConversionJob(claim("local-pc","new-worker")),null);
@@ -338,7 +345,8 @@ test("heartbeats renew server lease, keep logical progress monotone, and expire 
 });
 
 test("accepted artifact frees encoder slot, survives lease expiry, and publishes exactly once", async () => {
-  const {store, advance} = fixture(); const job = await store.createConversionJob(spec()); advance(1); await store.createConversionJob(spec("chapter-2"));
+  const {store, advance} = fixture(); const job = await store.createConversionJob(spec()); advance(1);
+  const independent = spec("chapter-2"); independent.input.titleId = "independent-title"; await store.createConversionJob(independent);
   const leased = await store.claimConversionJob(claim()); const proof = {...claim(), epoch: leased.lease.epoch, artifact};
   const submitted = await store.submitConversionJob(job.jobId, proof);
   assert.equal(submitted.status, "result-ready");

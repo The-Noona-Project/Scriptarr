@@ -1410,8 +1410,12 @@ export const registerMoonV3Routes = (app, {
     const pendingTitles = Number.parseInt(String(summary.pendingTitles ?? summary.pending ?? 0), 10) || 0;
     const failedTitles = Number.parseInt(String(summary.failedTitles ?? summary.failed ?? 0), 10) || 0;
     const runs = await normalizeIngestRunGroups(payload, requestOptions);
-    const pool = await vaultClient.ravenIngest?.("GET", "/pool").catch(() => null);
-    const conversionPool = pool?.status === 200 ? pool.payload : {capacity: 1, activeJobs: 0, queuedJobs: 0, resultReadyJobs: 0, publishingJobs: 0, workers: [], unavailable: true};
+    const [pool, throughput] = await Promise.all([
+      vaultClient.ravenIngest?.("GET", "/pool").catch(() => null),
+      vaultClient.ravenIngest?.("GET", "/pipeline/throughput").catch(() => null)
+    ]);
+    const conversionPool = pool?.status === 200 ? {...pool.payload} : {capacity: 1, activeJobs: 0, queuedJobs: 0, resultReadyJobs: 0, publishingJobs: 0, workers: [], unavailable: true};
+    if (throughput?.status === 200 && Array.isArray(throughput.payload?.windows)) conversionPool.titleThroughput = throughput.payload;
     return {
       ...payload,
       hardware,

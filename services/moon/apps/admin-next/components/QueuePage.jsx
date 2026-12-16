@@ -124,12 +124,17 @@ const QueueTaskCard = ({task, permissions, onAction, onDirtyChange}) => {
   const selectedDownload = task.selectedDownload || {};
   const status = normalizeString(task.status, "queued");
   const active = status.toLowerCase() === "running";
-  const speedSummary = active ? formatTransferRate(task.downloadSpeedBytesPerSecond) : "";
-  const etaSummary = active ? formatEta(task.etaMinutes) || "measuring" : "";
+  const pipeline = task.pipeline || task.details?.pipeline || {};
+  const stageLabels = {downloading: "Downloading", "awaiting-conversion": "Waiting for conversion", converting: "Converting", verifying: "Verifying"};
+  const sourceActive = active && (!pipeline.phase || pipeline.phase === "downloading");
+  const speedSummary = sourceActive ? formatTransferRate(task.downloadSpeedBytesPerSecond) : "";
+  const etaSummary = sourceActive ? formatEta(task.etaMinutes) || "measuring" : "";
   const metaItems = [
     `Progress ${formatPercent(task.percent)}`,
     `Priority ${normalizeString(task.priority, "normal")}`
   ];
+  if (active && pipeline.phase) metaItems.push(stageLabels[pipeline.phase] || pipeline.phase);
+  if (active && pipeline.workerId) metaItems.push(`Worker ${pipeline.workerId}`);
   if (speedSummary) {
     metaItems.push(`Speed ${speedSummary}`);
   }
@@ -487,7 +492,9 @@ export const QueuePage = ({user}) => {
           <MetricCard label="Running" value={stats.runningCount ?? 0} />
           <MetricCard label="Queued" value={stats.queuedCount ?? 0} />
           <MetricCard label="Needs attention" value={stats.needsAttentionCount ?? 0} />
-          <MetricCard label="Active slots" value={`${stats.activeSlots ?? 0}/${stats.totalSlots ?? 0}`} />
+          <MetricCard label="Downloading / slots" value={`${stats.pipeline?.downloading ?? stats.activeSlots ?? 0}/${stats.totalSlots ?? 0}`} />
+          <MetricCard label="Waiting for conversion" value={stats.pipeline?.["awaiting-conversion"] ?? 0} />
+          <MetricCard label="Converting / verifying" value={`${stats.pipeline?.converting ?? 0} / ${stats.pipeline?.verifying ?? 0}`} />
         </div>
       </section>
       {hasAdminGrant(user, "activity", "root") ? <BulkMetadataRecoveryPanel /> : null}

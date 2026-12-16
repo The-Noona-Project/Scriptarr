@@ -17,7 +17,11 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
   const bootstrap = () => ({revision: 0, configuredCapacity: capacity, configuredWorkerLimits: clone(workerLimits), capacity: managed ? 0 : capacity,
     workerLimits: clone(workerLimits), managed, configured: !managed, drains: {}, guard: null, downloadPerTypeLimit: 2,
     lastHealthy: {capacity, workerLimits: clone(workerLimits), downloadPerTypeLimit: 2}, receipts: {}});
-  const read = async tx => clone(await tx.getControl("pool") || bootstrap());
+  const read = async tx => {
+    const p = clone(await tx.getControl("pool") || bootstrap());
+    p.downloadCapacity ??= 2;
+    return p;
+  };
   const save = async (tx, policy) => { policy.revision++; policy.updatedAt = new Date(tx.now ?? now()).toISOString(); await tx.putControl("pool", policy); return policy; };
   const admission = (policy, workerId) => policy.drains[workerId] ? 0 : policy.workerLimits?.[workerId] ?? (policy.workerLimits ? 0 : policy.capacity);
   const publicPolicy = policy => { const {receipts, ...rest} = policy; return clone(rest); };
@@ -71,7 +75,8 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
           if (p.guard?.active) conflict("A safety reduction is active.");
           const next = validated(conversionCapacity, body.capacity), limits = validated(conversionWorkerLimits, body.workerLimits);
           if (!limits || next > p.configuredCapacity || next > sum(limits) || Object.entries(limits).some(([w, n]) => n > (p.configuredWorkerLimits?.[w] || 0)) || Object.keys(limits).length !== Object.keys(p.configuredWorkerLimits).length) conflict("Admission exceeds configured resources.");
-          const increasing = next > p.capacity || Object.entries(limits).some(([w, n]) => n > (p.workerLimits?.[w] || 0)) || (body.downloadPerTypeLimit || 0) > p.downloadPerTypeLimit;
+          const downloads = bounded(body.downloadCapacity ?? p.downloadCapacity, 1, 8);
+          const increasing = next > p.capacity || downloads > p.downloadCapacity || Object.entries(limits).some(([w, n]) => n > (p.workerLimits?.[w] || 0)) || (body.downloadPerTypeLimit || 0) > p.downloadPerTypeLimit;
           if (increasing) {
             const hosts = (await tx.getControl("telemetry"))?.hosts || {};
             if (Object.keys(p.hostRoles || {}).some(host => !hosts[host] || Date.parse(hosts[host].receivedAt) + 90000 < time) || conversionPressure(p, hosts, time).reason) conflict("Fresh healthy host telemetry is required before increasing admission.");
@@ -81,17 +86,17 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
             const current = await tx.getWorker(w);
             if (!current?.capabilities.selfTestPassed || (current.capabilities.chapterConcurrency || 0) < n || Date.parse(current.lastSeenAt) + 90000 < time) conflict("The configured worker process is not ready for higher admission.");
           }
-          p.capacity = next; p.workerLimits = limits; p.downloadPerTypeLimit = bounded(body.downloadPerTypeLimit ?? p.downloadPerTypeLimit, 1, 3);
+          p.capacity = next; p.workerLimits = limits; p.downloadCapacity = downloads; p.downloadPerTypeLimit = bounded(body.downloadPerTypeLimit ?? p.downloadPerTypeLimit, 1, 4);
         } else if (body.action === "validate") {
           if (p.guard?.active || Object.keys(p.drains).length) conflict("Draining or guarded capacity cannot be validated.");
-          const expanded = p.capacity > p.lastHealthy.capacity || p.downloadPerTypeLimit > p.lastHealthy.downloadPerTypeLimit || Object.entries(p.workerLimits).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
+          const expanded = p.capacity > p.lastHealthy.capacity || p.downloadCapacity > (p.lastHealthy.downloadCapacity ?? 2) || p.downloadPerTypeLimit > p.lastHealthy.downloadPerTypeLimit || Object.entries(p.workerLimits).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
           if (expanded) {
             const hosts = (await tx.getControl("telemetry"))?.hosts || {};
             if (!p.admittedAt || time - Date.parse(p.admittedAt) < 1800000 || conversionPressure(p, hosts, time).reason
               || !hasConversionTelemetryCoverage(p, hosts, time, 1800000)) conflict("Thirty observed healthy minutes are required before validating higher capacity.");
           }
           if (expanded) p.previousHealthy = clone(p.lastHealthy);
-          p.lastHealthy = {capacity: p.capacity, workerLimits: clone(p.workerLimits), downloadPerTypeLimit: p.downloadPerTypeLimit};
+          p.lastHealthy = {capacity: p.capacity, workerLimits: clone(p.workerLimits), downloadPerTypeLimit: p.downloadPerTypeLimit, downloadCapacity: p.downloadCapacity};
           if (body.readerBaselineMs != null) p.readerBaselineMs = bounded(body.readerBaselineMs, 1, 120000);
           else if (!p.readerBaselineMs) {
             const hosts = (await tx.getControl("telemetry"))?.hosts || {};
@@ -110,12 +115,13 @@ export const createConversionControl = ({capacity, workerLimits, managed = false
       const result = await evaluate(p);
       if (result.reason) {
         if (p.guard?.active && p.guard.reason === result.reason && !p.guard.healthySince) return publicPolicy(p);
-        const trial = p.capacity > p.lastHealthy.capacity || p.downloadPerTypeLimit > p.lastHealthy.downloadPerTypeLimit || Object.entries(p.workerLimits || {}).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
+        const trial = p.capacity > p.lastHealthy.capacity || p.downloadCapacity > (p.lastHealthy.downloadCapacity ?? 2) || p.downloadPerTypeLimit > p.lastHealthy.downloadPerTypeLimit || Object.entries(p.workerLimits || {}).some(([w, n]) => n > (p.lastHealthy.workerLimits?.[w] || 0));
         const candidates = [trial ? p.lastHealthy : p.previousHealthy || p.lastHealthy, p.previousHealthy, p.baselineHealthy];
         const affected = result.reason.split(":").at(-1), lanes = p.workerLimits?.[affected];
         const last = candidates.find(candidate => candidate && (lanes == null || (candidate.workerLimits?.[affected] ?? lanes) < lanes)) || candidates[0];
         p.capacity = Math.min(p.capacity, last.capacity); p.workerLimits = Object.fromEntries(Object.entries(p.workerLimits || {}).map(([w, n]) => [w, Math.min(n, last.workerLimits?.[w] || 1)]));
         p.downloadPerTypeLimit = Math.min(p.downloadPerTypeLimit, last.downloadPerTypeLimit);
+        p.downloadCapacity = Math.min(p.downloadCapacity, last.downloadCapacity ?? 2);
         p.guard = {active: true, reason: result.reason, at: p.guard?.active ? p.guard.at : new Date(tx.now ?? now()).toISOString(), healthySince: null};
       } else if (p.guard?.active && !p.guard.healthySince) p.guard.healthySince = new Date(tx.now ?? now()).toISOString();
       else return publicPolicy(p);

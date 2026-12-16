@@ -161,6 +161,7 @@ public class DownloaderService {
     private final RavenBrokerClient brokerClient;
     private final RavenSettingsService settingsService;
     private final ScriptarrLogger logger;
+    private final DownloadPipeline pipeline;
 
     /**
      * Create the download queue service.
@@ -192,6 +193,8 @@ public class DownloaderService {
         this.brokerClient = brokerClient;
         this.settingsService = settingsService;
         this.logger = logger;
+        this.pipeline = new DownloadPipeline(brokerClient, tasks, () -> queueWorker, this::persistTask, this::isCancellationRequested,
+            () -> libraryService != null && libraryService.remoteIngestRequired());
         this.completionVerifier = new DownloadCompletionVerifier(libraryService);
         this.canonicalArchiveRecovery = new CanonicalArchiveRecovery(libraryService, completionVerifier);
         this.bulkQueueCoordinator = new BulkQueueCoordinator(this, downloadProviderRegistry, libraryService, downloadIntakeService, brokerClient, settingsService);
@@ -292,7 +295,7 @@ public class DownloaderService {
                     }
                     copyIfPresent(detailsNode, task, "startedAt");
                     copyNumberIfPresent(detailsNode, task, "downloadSpeedBytesPerSecond");
-                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "pipeline", "completedAt", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
                         if (detailsNode.has(key)) task.put(key, brokerClientValue(detailsNode.path(key)));
                     }
                     if (restoredSortOrder < 0) {
@@ -534,7 +537,7 @@ public class DownloaderService {
                     if (taskId.equals(node.path("taskId").asText())) {
                         existing = brokerClientPayloadToMap(node);
                         Map<String, Object> detail = normalizeMap(existing.get("details"));
-                        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "selectedMetadata", "selectedDownload", "actualProgressAt", "stage")) {
+                        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "selectedMetadata", "selectedDownload", "actualProgressAt", "stage", "pipeline", "completedAt")) {
                             if (!existing.containsKey(key) && detail.containsKey(key)) existing.put(key, detail.get(key));
                         }
                         break;
@@ -711,7 +714,7 @@ public class DownloaderService {
         throw new IllegalStateException(message);
     }
 
-    private void finishCanonicalIngest(String taskId, DownloadRequest request, LibraryTitle recovered) {
+    private void finishCanonicalIngest(String taskId, DownloadRequest request, LibraryTitle recovered) throws Exception {
         throwIfCancelled(taskId);
         LibraryTitle title = persistSelectedMetadata(recovered, request);
         Map<String, Object> task = tasks.get(taskId);
@@ -722,9 +725,13 @@ public class DownloaderService {
         task.put("downloadRoot", normalizeString(title.downloadRoot()));
         task.put("coverUrl", normalizeString(title.coverUrl()));
         update(taskId, "running", "Resuming reader-page ingest from verified canonical CBZ archives.", 98);
-        title = libraryService.ingestTitle(title.id(), request.requestedBy(), () -> isCancellationRequested(taskId), progress -> rememberIngestProgress(taskId, progress));
+        if (!completionVerifier.complete(title, expectedChapters(task))) {
+            pipeline.handoff(taskId, title.id(), title.downloadRoot());
+            title = libraryService.ingestTitle(title.id(), request.requestedBy(), () -> isCancellationRequested(taskId), progress -> rememberIngestProgress(taskId, progress));
+        }
         throwIfCancelled(taskId);
         requireComplete(taskId, title);
+        pipeline.verifying(taskId);
         update(taskId, "completed", "Recovered Raven download from unchanged canonical archives.", 100);
     }
 
@@ -884,7 +891,7 @@ public class DownloaderService {
         long failed = tasks.values().stream().filter(entry -> "failed".equals(entry.get("status"))).count();
         long complete = tasks.values().stream().filter(entry -> "completed".equals(entry.get("status"))).count();
         int titleSlots = configuredActiveTitleDownloads;
-        return Map.of(
+        Map<String, Object> summary = new LinkedHashMap<>(Map.of(
             "queued", queued,
             "running", running,
             "failed", failed,
@@ -893,7 +900,9 @@ public class DownloaderService {
             "totalSlots", titleSlots,
             "runningSlots", running,
             "pageSlots", PAGE_DOWNLOAD_WORKER_COUNT
-        );
+        ));
+        summary.put("pipeline", queueWorker.pipeline());
+        return summary;
     }
 
     /**
@@ -908,6 +917,7 @@ public class DownloaderService {
         configuredActiveTitleDownloadsPerType = settings.activeTitleDownloadsPerType();
         resizeQueueWorker(settings.activeTitleDownloads());
         queueWorker.resizePerType(configuredActiveTitleDownloadsPerType);
+        try { pipeline.refresh(); } catch (Exception unavailable) { queueWorker.resizeConversions(0, Map.of(), 12); }
         Map<String, Object> runtime = new LinkedHashMap<>();
         runtime.put("activeTitleDownloads", configuredActiveTitleDownloads);
         runtime.put("activeTitleDownloadsPerType", settings.activeTitleDownloadsPerType());
@@ -962,6 +972,11 @@ public class DownloaderService {
             throw new IllegalStateException("This Raven task is still winding down. Try retrying it again in a moment.");
         }
         cancellationRequestedTaskIds.remove(taskId);
+        if (normalizeString(task.get("bulkRunId")).isBlank() && !DownloadPipeline.state(task).isEmpty()) {
+            Map<String, Object> previousAttempt = normalizeMap(task.get("bulkRetryAttempt"));
+            task.put("bulkRetryAttempt", Map.of("attemptId", UUID.randomUUID().toString(),
+                "cumulativeAttempt", toLong(previousAttempt.getOrDefault("cumulativeAttempt", 1L)) + 1L));
+        }
         task.put("status", "queued");
         task.put("message", "Queued for Raven retry.");
         task.put("percent", 0);
@@ -1030,7 +1045,7 @@ public class DownloaderService {
                 if (!taskId.equals(node.path("taskId").asText())) continue;
                 Map<String, Object> restored = brokerClientPayloadToMap(node);
                 Map<String, Object> details = normalizeMap(restored.get("details"));
-                for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
+                for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage", "pipeline", "completedAt")) {
                     if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                 }
                 Map<String, Object> stable = new ConcurrentHashMap<>();
@@ -1247,6 +1262,7 @@ public class DownloaderService {
             throwIfCancelled(taskId);
             ChapterSelection.numbers(request.selectedDownload());
             com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot());
+            pipeline.begin(taskId);
             update(taskId, "running", "Preparing Raven download.", 5);
             verifyCanonicalSourceOwner(taskId, request);
             if (tasks.get(taskId).containsKey("chapterRepair")) {
@@ -1262,9 +1278,12 @@ public class DownloaderService {
             if (recoverCompletedTask(taskId)) return;
             LibraryTitle canonicalTitle = canonicalArchiveRecovery.inspect(tasks.get(taskId), request, expectedChapters(tasks.get(taskId)),
                 logger.getDownloadsRoot(), settingsService.getNamingSettings(), () -> isCancellationRequested(taskId));
-            if (!isReplacementDownload(request) && completionVerifier.archivesComplete(canonicalTitle, expectedChapters(tasks.get(taskId)))) {
+            if (completionVerifier.archivesComplete(canonicalTitle, expectedChapters(tasks.get(taskId)))) {
                 finishCanonicalIngest(taskId, request, canonicalTitle);
                 return;
+            }
+            if (DownloadPipeline.conversionReady(tasks.get(taskId))) {
+                throw new IllegalStateException("pipeline_archives_missing: Verified handoff archives require recovery before downloading can resume.");
             }
             if (connectivity != null && !connectivity.check() && (vpnService == null || vpnService.networkRecoveryAllowed()))
                 throw new SourceFailure("network_connection", "Protected source connectivity is unavailable.", null);
@@ -1359,6 +1378,7 @@ public class DownloaderService {
             throwIfCancelled(taskId);
             update(taskId, "running", "Converting downloaded CBZ files into reader-ready pages.", 98);
             tasks.get(taskId).put("titleId", title.id());
+            pipeline.handoff(taskId, title.id(), title.downloadRoot());
             title = libraryService.ingestTitle(title.id(), request.requestedBy(), () -> isCancellationRequested(taskId), progress -> rememberIngestProgress(taskId, progress));
             if (title == null || isAppendDownload(request) || ChapterSelection.explicit(request.selectedDownload())
                 || !normalizeString(tasks.get(taskId).get("bulkRunId")).isBlank()) requireComplete(taskId, title);
@@ -1375,6 +1395,7 @@ public class DownloaderService {
             }
 
             throwIfCancelled(taskId);
+            pipeline.verifying(taskId);
             update(taskId, "completed", "Raven download completed.", 100);
         } catch (CancellationException error) {
             markTaskCancelled(taskId);
@@ -1395,6 +1416,7 @@ public class DownloaderService {
                 logger.error("DOWNLOAD", "Raven download failed.", error);
             }
         } finally {
+            pipeline.finished(taskId);
             ingestProgressPersistedAt.remove(taskId);
             queuedTasks.remove(taskId);
             cancellationRequestedTaskIds.remove(taskId);
@@ -1923,7 +1945,7 @@ public class DownloaderService {
         }
         Map<String, Object> previousSnapshot = task;
         String nextStatus = normalizeString(status).toLowerCase(Locale.ROOT);
-        boolean checkedCompletion = "completed".equals(nextStatus) && (!normalizeString(task.get("bulkRunId")).isBlank() || task.containsKey("chapterRepair")
+        boolean checkedCompletion = "completed".equals(nextStatus) && (!normalizeString(task.get("bulkRunId")).isBlank() || !DownloadPipeline.state(task).isEmpty() || task.containsKey("chapterRepair")
             || ChapterSelection.explicit(normalizeMap(task.get("selectedDownload"))));
         if (checkedCompletion) task = new ConcurrentHashMap<>(task);
         String currentStatus = normalizeString(task.get("status")).toLowerCase(Locale.ROOT);
@@ -1936,6 +1958,7 @@ public class DownloaderService {
         task.put("message", message);
         task.put("percent", percent);
         String updatedAt = Instant.now().toString();
+        if ("completed".equals(nextStatus)) task.putIfAbsent("completedAt", updatedAt);
         task.put("updatedAt", updatedAt);
         if ("running".equals(nextStatus) && !"running".equals(currentStatus)) {
             task.put("startedAt", updatedAt);
@@ -1995,7 +2018,7 @@ public class DownloaderService {
     private void persistTaskSnapshotLocked(String taskId, Map<String, Object> task) {
         task.remove("persistenceError");
         try {
-            boolean owned = !normalizeString(task.get("bulkRunId")).isBlank();
+            boolean owned = !normalizeString(task.get("bulkRunId")).isBlank() || !DownloadPipeline.state(task).isEmpty();
             long sequence = 0L;
             if (owned) {
                 sequence = Math.max(toLong(task.get("checkpointSequence")), checkpointSequences.getOrDefault(taskId, 0L)) + 1L;
@@ -2015,7 +2038,7 @@ public class DownloaderService {
                 brokerClient.putJobTask(jobId, jobTaskId(jobId), buildJobTaskPayload(jobId, task));
             }
         } catch (Exception error) {
-            if (!normalizeString(task.get("bulkRunId")).isBlank() || task.containsKey("chapterRepair")
+            if (!normalizeString(task.get("bulkRunId")).isBlank() || !DownloadPipeline.state(task).isEmpty() || task.containsKey("chapterRepair")
                 || ChapterSelection.explicit(normalizeMap(task.get("selectedDownload")))) {
                 task.put("persistenceError", "Could not persist the owned download state.");
                 throw new IllegalStateException("Could not persist owned task " + taskId + ": " + normalizeString(error.getMessage(), "checkpoint unavailable"), error);
@@ -2070,7 +2093,7 @@ public class DownloaderService {
         details.put("sortOrder", taskSortOrder(task));
         details.put("startedAt", String.valueOf(task.getOrDefault("startedAt", "")));
         details.put("downloadSpeedBytesPerSecond", toLong(task.get("downloadSpeedBytesPerSecond")));
-        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "pipeline", "completedAt", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
             if (task.containsKey(key)) details.put(key, task.get(key));
         }
         return details;
@@ -2696,7 +2719,8 @@ public class DownloaderService {
             request,
             normalizeString(task.get("bulkRunId")),
             normalizeString(task.get("bulkBatchId")),
-            () -> process(taskId, request)
+            () -> process(taskId, request),
+            DownloadPipeline.conversionReady(task)
         );
         boolean owned = !normalizeString(task.get("bulkRunId")).isBlank() || task.containsKey("chapterRepair");
         String dispatchIdentity = normalizeString(normalizeMap(task.get("bulkRetryAttempt")).get("attemptId"), "initial");
@@ -2762,7 +2786,7 @@ public class DownloaderService {
                     Map<String, Object> restored = brokerClientPayloadToMap(node);
                     Map<String, Object> details = normalizeMap(restored.get("details"));
                     if (normalizeString(details.get("bulkRunId")).isBlank() && !details.containsKey("chapterRepair")) break;
-                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage")) {
+                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage", "pipeline", "completedAt")) {
                         if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                     }
                     Map<String, Object> stable = new ConcurrentHashMap<>();
@@ -3133,6 +3157,7 @@ public class DownloaderService {
         private final String runId;
         private final String batchId;
         private final Runnable delegate;
+        private final boolean conversionReady;
 
         private PrioritizedTask(
             String taskId,
@@ -3142,7 +3167,8 @@ public class DownloaderService {
             DownloadRequest request,
             String runId,
             String batchId,
-            Runnable delegate
+            Runnable delegate,
+            boolean conversionReady
         ) {
             this.taskId = taskId;
             this.priorityRank = priorityRank;
@@ -3152,6 +3178,7 @@ public class DownloaderService {
             this.runId = runId;
             this.batchId = batchId;
             this.delegate = delegate;
+            this.conversionReady = conversionReady;
         }
 
         @Override
@@ -3173,6 +3200,9 @@ public class DownloaderService {
             return Long.compare(this.sequence, other.sequence);
         }
 
+        @Override public String taskId() { return taskId; }
+        @Override public int priority() { return priorityRank; }
+        @Override public boolean conversionReady() { return conversionReady; }
         @Override public String runId() { return runId; }
         @Override public String batchId() { return batchId; }
         @Override public String type() { return LibraryNaming.normalizeTypeSlug(request.requestType()); }

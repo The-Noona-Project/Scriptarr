@@ -16,6 +16,7 @@ export const registerConversionRoutes = (app, {store, requireJson}) => {
     }
   });
   route("get", "/pool", () => store.getConversionPool());
+  route("get", "/pipeline/throughput", () => store.downloadTitleThroughput());
   route("post", "/control/plan", req => store.applyConversionPlan(req.body));
   route("post", "/control/action", req => store.controlConversionWorker(req.body));
   route("post", "/control/evaluate", () => store.evaluateConversionSafety());
@@ -30,6 +31,7 @@ export const registerConversionRoutes = (app, {store, requireJson}) => {
   });
   route("post", "/claims", req => store.claimConversionJob(req.body));
   route("get", "/titles/:titleId/worker", req => store.getConversionTitleWorker(req.params.titleId));
+  route("put", "/titles/:titleId/reservation", req => store.reserveConversionTitle(req.params.titleId, req.body));
   route("post", "/titles/:titleId/worker", req => store.reassignConversionTitleWorker(req.params.titleId, req.body));
   route("post", "/jobs/:jobId/lease", req => store.authorizeConversionLease(req.params.jobId, req.body, {artifactReplay: req.body.artifactReplay === true}));
   route("post", "/jobs/:jobId/heartbeat", req => store.renewConversionJob(req.params.jobId, req.body, {coordinator: req.body.coordinator === true}));

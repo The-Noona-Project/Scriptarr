@@ -22,7 +22,7 @@ export const ConversionWorkersPanel = ({pool, user, onRefresh}) => {
     const key = `${kind}:${worker?.workerId || "pool"}`;
     const body = pending.current[key] || {action: kind, expectedRevision: control.revision, requestId: `ui_${kind}_${crypto.randomUUID()}`,
       ...(worker ? {workerId: worker.workerId, ...(kind === "resume" ? {drainId: worker.drain?.id} : {})} : {}),
-      ...(kind === "admit" ? {capacity: control.configuredCapacity, workerLimits: control.configuredWorkerLimits, downloadPerTypeLimit: 3} : {})};
+      ...(kind === "admit" ? {capacity: control.configuredCapacity, workerLimits: control.configuredWorkerLimits, downloadCapacity: 4, downloadPerTypeLimit: 4} : {})};
     pending.current[key] = body; setBusy(key);
     try {
       const result = await requestJson("/api/moon/v3/admin/ingest/control", {method: "POST", json: body});
@@ -38,6 +38,8 @@ export const ConversionWorkersPanel = ({pool, user, onRefresh}) => {
     <div className="admin-section-heading"><div><div className="admin-kicker">Conversion pool</div><h2>Workers and capacity</h2></div>
       <AdminStatusBadge tone={workers.some(w => w.ready) ? "good" : "warning"}>{workers.filter(w => w.ready).length} ready</AdminStatusBadge></div>
     <p>{pool.activeJobs ?? 0}/{pool.capacity ?? 0} admitted slots busy · {pool.configuredCapacity ?? pool.capacity ?? 0} configured · {pool.queuedJobs ?? 0} chapters queued · {(pool.resultReadyJobs ?? 0) + (pool.publishingJobs ?? 0)} awaiting publication</p>
+    <p className="admin-muted">Source target: 4 titles · effective safety ceiling: {control?.downloadCapacity ?? 2}. Worker slots process different titles, one chapter at a time per title. A title stays on its assigned worker.</p>
+    {pool.titleThroughput ? <p className="admin-muted">Completed titles: {pool.titleThroughput.windows.map(w => `${w.titles} in ${w.hours}h (${w.titlesPerDay.toFixed(1)}/day)`).join(" · ")}.{pool.titleThroughput.unknownCompletionTimes ? ` ${pool.titleThroughput.unknownCompletionTimes} historical records lack a completion timestamp and are excluded.` : ""}</p> : null}
     {control?.guard?.active ? <AdminActionBanner tone="warning">Capacity was reduced: {control.guard.reason}. Active chapters finish normally. {control.guard.healthySince ? `Healthy since ${formatDate(control.guard.healthySince)}; acknowledgement requires ten healthy minutes.` : "Waiting for healthy telemetry."}</AdminActionBanner> : null}
     {pool.throughput ? <p className="admin-muted">Published {pool.throughput.coverageComplete ? "in the last 30 minutes" : `since monitoring started (${(pool.throughput.windowMinutes || 0).toFixed(1)} minutes)`}: {pool.throughput.chapters} chapters · {pool.throughput.pages} logical pages{number(pool.throughput.pagesPerMinute) != null ? ` (${pool.throughput.pagesPerMinute.toFixed(1)}/min)` : " · measuring rate"}. Encoded pages count only after publication.</p> : null}
     <AdminDenseTable rows={workers} getKey={w => w.workerId} columns={[

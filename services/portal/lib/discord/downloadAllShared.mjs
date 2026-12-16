@@ -250,6 +250,12 @@ export const formatBulkRunSummary = (result = {}) => {
     `- Title tasks completed: ${completedTitles}`,
     `- Queued titles: ${queued}`,
     `- Active titles: ${toCount(counts.runningTitleTaskCount, 0)}`,
+    ...(counts.pipelineCounts ? [
+      `- Downloading: ${toCount(counts.pipelineCounts.downloading, 0)}`,
+      `- Waiting for conversion: ${toCount(counts.pipelineCounts["awaiting-conversion"], 0)}`,
+      `- Converting: ${toCount(counts.pipelineCounts.converting, 0)} · Verifying: ${toCount(counts.pipelineCounts.verifying, 0)}`,
+      ...(toCount(counts.pipelineCounts["legacy-processing"], 0) ? [`- Earlier task format (stage unavailable): ${toCount(counts.pipelineCounts["legacy-processing"], 0)}`] : [])
+    ] : []),
     ...(toCount(counts.deferredTitleTaskCount, 0)>0?[status.toLowerCase()==="running"?"- Other approved titles are continuing; held failures remain incomplete.":"- Held failures still require recovery before this run can complete."]:[]),
     `- Append updates: ${appended}`,
     "",

@@ -23,10 +23,11 @@ const fixture = async t => {
     }
   }); await listen(main);
   const app = express(), pool = {capacity: 1, activeJobs: 1, queuedJobs: 7, resultReadyJobs: 1, publishingJobs: 0, workers: [{workerId: "worker-1", instanceId: "instance-1", ready: true, lastSeenAt: "2026-11-08T00:00:00Z", format: "webp"}]};
+  const throughput = {windows: [{hours: 6, titles: 2, titlesPerDay: 8}, {hours: 24, titles: 7, titlesPerDay: 7}], unknownCompletionTimes: 0};
   const pass = (req, _res, next) => {req.user = {discordUserId: "owner", username: "Owner", role: "owner"}; return next();};
   registerMoonV3Routes(app, {
     config: {ravenBaseUrl: `http://127.0.0.1:${main.address().port}`}, logger: {warn() {}}, requireUser: pass, requirePermission: () => pass, requireAdminGrant: () => pass,
-    vaultClient: {async ravenIngest(method, pathname) {poolCalls.push({method, pathname}); if (poolUnavailable) throw new Error("offline"); return {status: 200, payload: pool};}},
+    vaultClient: {async ravenIngest(method, pathname) {poolCalls.push({method, pathname}); if (poolUnavailable) throw new Error("offline"); return {status: 200, payload: pathname === "/pipeline/throughput" ? throughput : pool};}},
     async serviceJson(base, pathname) {
       if (pathname.startsWith("/v1/ingest")) return {ok: true, status: 200, payload: {summary: {totalTitles: 5, readyTitles: 1}, runs: {active: [{runId: "run-1", status: "running"}], recent: [{runId: "run-2", status: "completed"}]}}};
       const response = await fetch(base + pathname); return {ok: response.ok, status: response.status, payload: await response.json()};
@@ -34,7 +35,7 @@ const fixture = async t => {
   });
   const server = http.createServer(app); await listen(server);
   t.after(async () => {await close(server); await close(main);});
-  return {base: `http://127.0.0.1:${server.address().port}`, calls, poolCalls, pool, noIdentity: () => {variantIdentity = false;}, unavailablePool: () => {poolUnavailable = true;}};
+  return {base: `http://127.0.0.1:${server.address().port}`, calls, poolCalls, pool, throughput, noIdentity: () => {variantIdentity = false;}, unavailablePool: () => {poolUnavailable = true;}};
 };
 
 test("reader HTTP bytes and probes preserve exact tile/whole-thumbnail identity, including revision", async t => {
@@ -63,9 +64,10 @@ test("ingest overview reads compact durable pool statistics without title hydrat
   for (const suffix of ["", "/overview"]) {
     const response = await fetch(f.base + "/api/moon-v3/admin/ingest" + suffix);
     assert.equal(response.status, 200);
-    const payload = await response.json(); assert.deepEqual(payload.summary.conversionPool, f.pool); assert.equal(payload.summary.totalTitles, 5);
+    const payload = await response.json(); assert.deepEqual(payload.summary.conversionPool, {...f.pool, titleThroughput: f.throughput}); assert.equal(payload.summary.totalTitles, 5);
   }
-  assert.deepEqual(f.poolCalls, [{method: "GET", pathname: "/pool"}, {method: "GET", pathname: "/pool"}]);
+  assert.deepEqual(f.poolCalls, ["/pool", "/pipeline/throughput", "/pool", "/pipeline/throughput"].map(pathname => ({method: "GET", pathname})));
+  assert.equal(Object.hasOwn(f.pool, "titleThroughput"), false, "Read projections do not mutate cached pool objects");
   assert.equal(f.calls.length, 0);
   f.unavailablePool();
   const degraded = await (await fetch(f.base + "/api/moon-v3/admin/ingest/overview")).json();

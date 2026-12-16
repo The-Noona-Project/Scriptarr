@@ -14,8 +14,8 @@ public record RavenDownloadRuntimeSettings(int activeTitleDownloads, int activeT
     /** Preserve legacy callers and saved settings. @param activeTitleDownloads global bound */
     public RavenDownloadRuntimeSettings(int activeTitleDownloads) { this(activeTitleDownloads, 1); }
 
-    /** Normalize the bounded bulk type lanes. @param value requested bound @return one through three titles */
-    public static int normalizePerType(int value) { return Math.max(1, Math.min(3, value)); }
+    /** Normalize the bounded bulk type lanes. @param value requested bound @return one through four titles */
+    public static int normalizePerType(int value) { return Math.max(1, Math.min(4, value)); }
 
     /**
      * Clamp a requested title-download worker count into the supported range.
