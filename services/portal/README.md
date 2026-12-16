@@ -271,6 +271,9 @@ These reports work while AI conversation is unavailable and do not pause, resume
 public reader chat and Appa’s existing staff-approved moderation controls remain available as configured.
 Guild questions receive one report from the mentioned bot; DM routing does not respond to guild messages.
 
+Staff can ask either bot “How are we doing?” or “How’s the B run?” in a DM or approved staff room.
+For a general question like “Give me an update”, choose **Open dashboard** to see live progress.
+
 **Refresh** updates the report in place. **Waiting** lists titles awaiting conversion. **Details** shows chapter
 and page progress, worker limits and policy skips. **Failures** appears when a task or run needs attention.
 In a staff channel, only you see the extra views. Buttons expire after 15 minutes. Ask again to start a new report.
