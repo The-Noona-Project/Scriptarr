@@ -60,6 +60,7 @@ try {
   assert.deepEqual(await second.getConversionTitleWorker("title-0"), before);
   const completedAt = new Date(Date.now() - 3600000).toISOString();
   for (let n = 0; n < 225; n++) await first.upsertRavenDownloadTask({taskId: `done-${n}`, titleName: `Done ${n}`, titleUrl: `https://fixture.invalid/series/done-${n}`, status: "completed", details: {completedAt}});
+  await first.upsertRavenDownloadTask({taskId: "child-ingest", titleName: "Internal ingest", titleUrl: "https://fixture.invalid/internal", providerId: "raven-ingest", status: "completed", details: {kind: "library-ingest", completedAt}});
   const pace = await second.downloadTitleThroughput(); assert.deepEqual(pace.windows.map(w => w.titles), [225, 225]); assert.equal(pace.unknownCompletionTimes, 0);
   console.log(JSON.stringify({passed: true, balancedTitles: 6, activeConversions: 6, handoffRollback: true, replayAcrossBrokers: true, durableCompletions: 225}));
 } finally {

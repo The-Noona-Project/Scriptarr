@@ -9,6 +9,9 @@ test("six-hour and daily rates use final durable completions, including more tha
   const completedAt = new Date(Date.now() - 3600000).toISOString();
   for (let n = 0; n < 250; n++) await store.upsertRavenDownloadTask({taskId: `task-${n}`, titleName: `Title ${n}`, status: "completed", details: {completedAt}});
   await store.upsertRavenDownloadTask({taskId: "still-converting", status: "running", details: {completedAt}});
+  await store.upsertRavenDownloadTask({taskId: "child-ingest", status: "completed", providerId: "raven-ingest", details: {completedAt}});
+  await store.upsertRavenDownloadTask({taskId: "child-kind", status: "completed", details: {kind: "library-ingest", completedAt}});
+  await store.upsertRavenDownloadTask({taskId: "chapter-repair", status: "completed", details: {chapterRepair: {chapterIds: ["one"]}, completedAt}});
   const result = await store.downloadTitleThroughput();
   assert.deepEqual(result.windows.map(w => w.titles), [250, 250]);
   assert.deepEqual(result.windows.map(w => w.titlesPerDay), [1000, 250]);
