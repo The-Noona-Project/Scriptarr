@@ -725,8 +725,10 @@ public class DownloaderService {
         task.put("downloadRoot", normalizeString(title.downloadRoot()));
         task.put("coverUrl", normalizeString(title.coverUrl()));
         update(taskId, "running", "Resuming reader-page ingest from verified canonical CBZ archives.", 98);
-        pipeline.handoff(taskId, title.id());
-        title = libraryService.ingestTitle(title.id(), request.requestedBy(), () -> isCancellationRequested(taskId), progress -> rememberIngestProgress(taskId, progress));
+        if (!completionVerifier.complete(title, expectedChapters(task))) {
+            pipeline.handoff(taskId, title.id(), title.downloadRoot());
+            title = libraryService.ingestTitle(title.id(), request.requestedBy(), () -> isCancellationRequested(taskId), progress -> rememberIngestProgress(taskId, progress));
+        }
         throwIfCancelled(taskId);
         requireComplete(taskId, title);
         pipeline.verifying(taskId);
@@ -1276,7 +1278,7 @@ public class DownloaderService {
             if (recoverCompletedTask(taskId)) return;
             LibraryTitle canonicalTitle = canonicalArchiveRecovery.inspect(tasks.get(taskId), request, expectedChapters(tasks.get(taskId)),
                 logger.getDownloadsRoot(), settingsService.getNamingSettings(), () -> isCancellationRequested(taskId));
-            if (!isReplacementDownload(request) && completionVerifier.archivesComplete(canonicalTitle, expectedChapters(tasks.get(taskId)))) {
+            if (completionVerifier.archivesComplete(canonicalTitle, expectedChapters(tasks.get(taskId)))) {
                 finishCanonicalIngest(taskId, request, canonicalTitle);
                 return;
             }
@@ -1376,7 +1378,7 @@ public class DownloaderService {
             throwIfCancelled(taskId);
             update(taskId, "running", "Converting downloaded CBZ files into reader-ready pages.", 98);
             tasks.get(taskId).put("titleId", title.id());
-            pipeline.handoff(taskId, title.id());
+            pipeline.handoff(taskId, title.id(), title.downloadRoot());
             title = libraryService.ingestTitle(title.id(), request.requestedBy(), () -> isCancellationRequested(taskId), progress -> rememberIngestProgress(taskId, progress));
             if (title == null || isAppendDownload(request) || ChapterSelection.explicit(request.selectedDownload())
                 || !normalizeString(tasks.get(taskId).get("bulkRunId")).isBlank()) requireComplete(taskId, title);

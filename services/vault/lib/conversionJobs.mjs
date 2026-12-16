@@ -245,14 +245,15 @@ export const createConversionJobs = ({repository, now = Date.now, publishChapter
         }
         const jobs = await tx.list();
         const policy = await controls.read(tx), affinity = affinityFor(policy);
-        const active = jobs.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx));
+        const inProgress = await tx.activeJobs();
+        const active = inProgress.filter(job => job.status === "running" && Date.parse(job.lease.expiresAt) > time(tx));
         if (!policy.configured || active.length >= policy.capacity || active.filter(job => job.lease.workerId === workerId).length >= controls.admission(policy, workerId)) return null;
         const candidates = jobs.filter(job => job.status === "queued" || (job.status === "running" && Date.parse(job.lease.expiresAt) <= time(tx)))
           .sort((a, b) => PRIORITIES[a.priority || "interactive"] - PRIORITIES[b.priority || "interactive"] || a.createdAt.localeCompare(b.createdAt) || a.jobId.localeCompare(b.jobId));
         for (const job of candidates) {
           if (await tx.isTitleFenced?.(job.spec.input.titleId, job.spec.owner)) continue;
           const worker = await affinity.workerFor(tx, job.spec.input.titleId, workerId);
-          if (jobs.some(other => other.jobId !== job.jobId && other.spec.input.titleId === job.spec.input.titleId
+          if (inProgress.some(other => other.jobId !== job.jobId && other.spec.input.titleId === job.spec.input.titleId
             && ACTIVE.has(other.status) && (other.status !== "running" || Date.parse(other.lease.expiresAt) > time(tx)))) continue;
           if (worker !== workerId) continue;
           job.status = "running";
@@ -489,6 +490,7 @@ export const createMemoryConversionRepository = ({now = Date.now, records = new 
         const result = await action({now: now(), raw: null, afterCommit: fn => commits.push(fn), get: async id => copy(working.get(id) || null), put: async job => working.set(job.jobId, copy(job)), list: async () => Array.from(working.values()).map(copy), getClaim: async (worker, id) => copy(claimWorking.get(`${worker}:${id}`) || null), putClaim: async (worker, id, value) => claimWorking.set(`${worker}:${id}`, copy(value)),
           ...(getDownloadState ? {downloadStateRequired: true, getDownloadState: async id => copy(await getDownloadState(id))} : {}),
           getWorker: async id => copy(workerWorking.get(id) || null), putWorker: async w => workerWorking.set(w.workerId, copy(w)),
+          listWorkers: async () => Array.from(workerWorking.values()).map(copy),
           getControl: async id => copy(controlWorking.get(id) || null), putControl: async (id, value) => controlWorking.set(id, copy(value)),
           getControlReceipt: async id => copy(receiptWorking.get(id) || null), putControlReceipt: async (id, value) => receiptWorking.set(id, copy(value)),
           recordPublication: async job => publicationWorking.set(job.jobId + ":" + job.lease.epoch, publicationMetric(job)),

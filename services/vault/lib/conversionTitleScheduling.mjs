@@ -15,7 +15,7 @@ export const chooseConversionWorker = async (tx, limits, time) => {
     const task = row.owner?.downloadTaskId && await tx.getDownloadState?.(row.owner.downloadTaskId);
     if (task && terminal.has(task.status)) delete state.titles[id];
   }
-  const jobs = await tx.list(), load = new Map();
+  const jobs = [...new Map([...await tx.list(), ...await tx.activeJobs()].map(job => [job.jobId, job])).values()], load = new Map();
   for (const [id, row] of Object.entries(state.titles)) {
     if (!load.has(row.workerId)) load.set(row.workerId, new Set());
     load.get(row.workerId).add(id);
@@ -67,7 +67,10 @@ export const reserveConversionTitle = async (tx, titleId, body, policy, {identif
   let assignment = saved;
   if (!assignment) {
     const prior = await tx.priorTitleWorker(titleId);
-    const limits = Object.fromEntries(Object.entries(policy.workerLimits || policy.configuredWorkerLimits || {}).map(([id, n]) => [id, policy.drains?.[id] ? 0 : n]));
+    const configured = policy.workerLimits || policy.configuredWorkerLimits;
+    const registered = configured || Object.fromEntries((await tx.listWorkers()).map(w =>
+      [w.workerId, Math.min(policy.capacity, w.capabilities?.chapterConcurrency || policy.capacity)]));
+    const limits = Object.fromEntries(Object.entries(registered).map(([id, n]) => [id, policy.drains?.[id] ? 0 : n]));
     const workerId = prior || await chooseConversionWorker(tx, limits, time);
     if (!workerId) return null;
     assignment = {titleId, workerId, assignedAt: new Date(time).toISOString(), history: []};

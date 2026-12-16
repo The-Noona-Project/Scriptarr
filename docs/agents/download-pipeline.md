@@ -6,6 +6,8 @@ Normal title tasks use that route too; bulk ownership, frozen selection, attempt
 remain authoritative. A failed acknowledgement cannot advance conversion. An explicit ordinary retry gets a new
 attempt receipt. Same-attempt restored handoffs use verified canonical archives and never fetch source content while
 bypassing source admission. Missing handoff archives fail recoverably; completed media and partial WebP output stay.
+Post-swap replacements also retain their acknowledged archive root. Recovery requires the same canonical target,
+source, type and planned chapter paths; it cannot reuse the pre-replacement catalogue merely by chapter number.
 
 `TitleTaskScheduler` holds bounded execution threads across both stages, retaining source-owner and maintenance
 claims until actual cleanup. Source permits and per-type counters end at the acknowledged handoff. Waiting plus
@@ -21,7 +23,11 @@ without deleting sticky assignments. A release matches the exact owner fingerpri
 a newer reservation. Existing or legacy chapter history always wins. New assignments minimize normalized unfinished
 title load, then use retained fair tie-breaking among live, self-tested workers with effective capacity. Worker polling
 order does not decide new title placement. Conversion claims fence a second live/result-ready/publishing chapter of
-the same title until publication settles. Existing lease replays remain valid after limit reductions.
+the same title until publication settles, using all active publication states inside the MySQL transaction. Existing
+lease replays remain valid after limit reductions. Without explicit worker quotas, registered ready workers use the
+effective global limit and their reported process capacity; durable reservations still bind whole-title ownership.
+Waiting executions reread that binding at bounded intervals so an explicitly approved handoff can recover an offline
+assignment, without automatically moving work on heartbeat expiry.
 
 Control `downloadCapacity` is an effective safety ceiling, projected as two for legacy records without a GET mutation.
 Sage caps the owner's saved total/per-type preference; settings remain unchanged by pressure reduction. Owner `admit`

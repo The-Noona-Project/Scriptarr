@@ -8,6 +8,17 @@ const heartbeat = workerId => ({workerId, instanceId: `${workerId}-instance`, ca
 const owner = n => ({downloadTaskId: `task-${n}`, runId: "run", attemptId: `attempt-${n}`});
 const input = (titleId, chapterId) => ({input: {titleId, chapterId, sourceFingerprint: {sha256: "a".repeat(64), size: 123}, sourcePageCount: 1, archiveName: "chapter.cbz", entries: ["001.png"]}});
 
+test("registered workers retain admission and whole-title ownership without explicit worker limits", async () => {
+  const repository = createMemoryConversionRepository(), store = createConversionJobs({repository, capacity: 2});
+  for (const worker of ["ai", "pc"]) await store.heartbeatConversionWorker(heartbeat(worker));
+  const saved = await store.reserveConversionTitle("dynamic-title", {active: true, owner: owner(0)});
+  assert.ok(["ai", "pc"].includes(saved.workerId));
+  const job = await store.createConversionJob(input("dynamic-title", "one"));
+  const request = workerId => ({...heartbeat(workerId), claimId: "dynamic", leaseToken: "T".repeat(40)});
+  assert.equal(await store.claimConversionJob(request(saved.workerId === "ai" ? "pc" : "ai")), null);
+  assert.equal((await store.claimConversionJob(request(saved.workerId))).job.jobId, job.jobId);
+});
+
 test("concurrent new titles balance independently of polling order and preserve assignments on restart", async () => {
   const repository = createMemoryConversionRepository(), store = createConversionJobs({repository, capacity: 6, workerLimits: limits});
   for (const worker of Object.keys(limits)) await store.heartbeatConversionWorker(heartbeat(worker));

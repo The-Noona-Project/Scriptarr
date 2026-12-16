@@ -82,6 +82,30 @@ class DownloadPipelineTest {
         } finally {scheduler.shutdownNow();}
     }
 
+    /** A staff-approved handoff during a worker outage updates the waiting execution's durable target.
+     * @throws Exception on a missed handoff barrier */
+    @Test void waitingTitleNoticesAnExplicitWorkerHandoff() throws Exception {
+        TitleTaskScheduler scheduler = new TitleTaskScheduler(1);
+        Map<String, Map<String, Object>> tasks = new ConcurrentHashMap<>(); tasks.put("task", new ConcurrentHashMap<>());
+        AtomicBoolean moved = new AtomicBoolean(); CountDownLatch oldAssigned = new CountDownLatch(1), done = new CountDownLatch(1);
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        FakeRavenBrokerClient broker = new FakeRavenBrokerClient() {
+            @Override public JsonNode getConversionPool() {return new ObjectMapper().valueToTree(Map.of("capacity", 1, "workers", java.util.List.of(
+                Map.of("workerId", "old", "capacity", 1, "ready", false), Map.of("workerId", "new", "capacity", 1, "ready", true))));}
+            @Override public JsonNode reserveConversionTitle(String title, Map<String, Object> body) {
+                oldAssigned.countDown(); return new ObjectMapper().valueToTree(Map.of("workerId", moved.get() ? "new" : "old"));
+            }
+        };
+        DownloadPipeline pipeline = new DownloadPipeline(broker, tasks, () -> scheduler, id -> {}, id -> false);
+        try {
+            scheduler.execute(new Work(() -> {try {pipeline.begin("task"); pipeline.handoff("task", "canonical");} catch (Exception e) {error.set(e);} finally {done.countDown();}}));
+            assertTrue(oldAssigned.await(3, TimeUnit.SECONDS)); moved.set(true);
+            assertTrue(done.await(5, TimeUnit.SECONDS)); assertNull(error.get());
+            assertEquals("new", DownloadPipeline.state(tasks.get("task")).get("workerId"));
+            assertEquals("converting", DownloadPipeline.state(tasks.get("task")).get("phase"));
+        } finally {scheduler.shutdownNow();}
+    }
+
     /** @param latch lifetime controlled by the test */
     private static void await(CountDownLatch latch) {try {latch.await();} catch (InterruptedException e) {Thread.currentThread().interrupt();}}
     /** Ordinary execution fixture with a stable durable identity. */

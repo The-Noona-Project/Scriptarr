@@ -28,11 +28,33 @@ try {
   const receipt = await first.checkpointOwnedDownload(body);
   assert.deepEqual(await second.checkpointOwnedDownload(body), receipt, "Lost acknowledgement repairs across broker processes");
   assert.deepEqual(await second.reserveConversionTitle("title-0", {active: true, owner: owner(0)}), assignments[0]);
-  for (let n = 0; n < 6; n++) await first.createConversionJob({input: {titleId: `title-${n}`, chapterId: "one", sourceFingerprint: {sha256: "a".repeat(64), size: 123}, sourcePageCount: 1, archiveName: "chapter.cbz", entries: ["001.png"]}});
-  const replies = await Promise.all(["ai", "pc"].flatMap(workerId => Array.from({length: 8}, (_, n) => second.claimConversionJob({workerId, instanceId: `${workerId}-instance`, claimId: `lane-${n}`, leaseToken: "T".repeat(40) + n, capabilities: {format: "webp", profileVersion: 1, selfTestPassed: true, chapterConcurrency: 3}}))));
+  for (let n = 0; n < 6; n++) {
+    await first.upsertRavenTitle({id: `title-${n}`, title: `Title ${n}`, libraryTypeSlug: "manga", mediaType: "manga"});
+    await first.createConversionJob({input: {titleId: `title-${n}`, chapterId: "one", sourceFingerprint: {sha256: "a".repeat(64), size: 123}, sourcePageCount: 1, archiveName: "chapter.cbz", entries: ["001.png"]}});
+  }
+  const requests = ["ai", "pc"].flatMap(workerId => Array.from({length: 8}, (_, n) => ({workerId, instanceId: `${workerId}-instance`, claimId: `lane-${n}`, leaseToken: "T".repeat(40) + n, capabilities: {format: "webp", profileVersion: 1, selfTestPassed: true, chapterConcurrency: 3}})));
+  const replies = await Promise.all(requests.map(request => second.claimConversionJob(request)));
   assert.equal(replies.filter(Boolean).length, 6);
   for (const workerId of ["ai", "pc"]) assert.equal(replies.filter(row => row?.lease.workerId === workerId).length, 3);
   await first.createConversionJob({input: {titleId: "title-0", chapterId: "two", sourceFingerprint: {sha256: "a".repeat(64), size: 123}, sourcePageCount: 1, archiveName: "chapter.cbz", entries: ["001.png"]}});
+  const index = replies.findIndex(row => row?.job.spec.input.titleId === "title-0"), accepted = replies[index], proof = {...requests[index], epoch: accepted.lease.epoch};
+  const artifact = {sha256: "b".repeat(64), manifestSha256: "c".repeat(64), size: 100, pageCount: 1, segmentCount: 1};
+  await first.submitConversionJob(accepted.job.jobId, {...proof, artifact});
+  const probe = {...requests[index], claimId: "publication-probe"};
+  assert.equal(await second.claimConversionJob(probe), null, "A free encoder does not permit overlapping publication for one title");
+  await assert.rejects(first.reassignConversionTitleWorker("title-0", {workerId: accepted.lease.workerId === "ai" ? "pc" : "ai", expectedWorkerId: accepted.lease.workerId, requestId: "publication-handoff", reason: "owner-request"}), {status: 409});
+  const publication = {epoch: accepted.lease.epoch, artifactSha256: artifact.sha256};
+  await first.publishConversionJob(accepted.job.jobId, publication);
+  assert.equal(await second.claimConversionJob(probe), null, "Publishing chapters are visible inside the MySQL pool lock");
+  await first.completeConversionJob(accepted.job.jobId, {...publication, chapter: {id: "one", label: "Chapter 1", chapterNumber: "1", pageCount: 1, sourcePageCount: 1, expectedPageCount: 1,
+    available: true, ingestStatus: "ready", ingestRevision: "webp-0123456789abcdef", ingestedPageCount: 1, expectedSegmentCount: 1, ingestedSegmentCount: 1, segmentsReady: true,
+    ingestManifestPath: "/downloads/ingested/manga/title-0/one/webp-0123456789abcdef/manifest.json"}});
+  assert.equal((await second.claimConversionJob(probe)).job.spec.input.chapterId, "two");
+  const dynamic = createStore({...config, conversionWorkerLimits: undefined, conversionCapacity: 2});
+  try {
+    await dynamic.init(); await first.checkpointOwnedDownload(checkpoint(6, 1, "awaiting-conversion"));
+    assert.ok((await dynamic.reserveConversionTitle("dynamic-title", {active: true, owner: owner(6)})).workerId);
+  } finally {await dynamic.close();}
   const before = await first.getConversionTitleWorker("title-0");
   await first.reserveConversionTitle("title-0", {active: false, owner: owner(0)});
   assert.deepEqual(await second.getConversionTitleWorker("title-0"), before);

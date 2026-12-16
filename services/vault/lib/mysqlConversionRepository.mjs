@@ -95,6 +95,7 @@ export const createMysqlConversionRepository = pool => {
             await connection.query("INSERT INTO raven_conversion_claims (worker_id, claim_id, job_id, epoch_value, token_hash) VALUES (?, ?, ?, ?, ?)", [workerId, claimId, receipt.jobId, receipt.epoch, receipt.tokenHash]);
           },
           async getWorker(id) { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_workers WHERE worker_id = ?", [id]); return rows[0] ? parse(rows[0].record_json) : null; },
+          async listWorkers() { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_workers"); return rows.map(row => parse(row.record_json)); },
           async putWorker(worker) { await connection.query("INSERT INTO raven_conversion_workers (worker_id,record_json) VALUES (?,?) ON DUPLICATE KEY UPDATE record_json=VALUES(record_json)", [worker.workerId, JSON.stringify(worker)]); },
           async getTitleWorker(id) { const [rows] = await connection.query("SELECT record_json FROM raven_conversion_title_workers WHERE title_id = ?", [id]); return rows[0] ? parse(rows[0].record_json) : null; },
           async putTitleWorker(row) { await connection.query("INSERT INTO raven_conversion_title_workers (title_id,record_json) VALUES (?,?) ON DUPLICATE KEY UPDATE record_json=VALUES(record_json)", [row.titleId, JSON.stringify(row)]); },

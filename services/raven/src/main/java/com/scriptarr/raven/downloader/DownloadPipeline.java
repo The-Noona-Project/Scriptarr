@@ -70,7 +70,11 @@ final class DownloadPipeline {
         JsonNode pool = broker.getConversionPool();
         if (pool != null) {
             Map<String, Integer> limits = new LinkedHashMap<>();
-            for (JsonNode worker : pool.path("workers")) limits.put(worker.path("workerId").asText(), worker.path("ready").asBoolean() ? worker.path("capacity").asInt() : 0);
+            for (JsonNode worker : pool.path("workers")) {
+                int capacity = worker.path("capacity").asInt();
+                if (worker.path("processCapacity").isIntegralNumber()) capacity = Math.min(capacity, worker.path("processCapacity").asInt());
+                limits.put(worker.path("workerId").asText(), worker.path("ready").asBoolean() ? capacity : 0);
+            }
             scheduler.get().resizeConversions(pool.path("capacity").asInt(), limits, 12);
             lastPool = pool; poolReadAt = System.currentTimeMillis();
         }
@@ -81,27 +85,41 @@ final class DownloadPipeline {
      * @param taskId stable task @param titleId verified canonical catalogue identity
      * @throws Exception on cancellation or unacknowledged broker state */
     void handoff(String taskId, String titleId) throws Exception {
+        handoff(taskId, titleId, "");
+    }
+
+    /** Persist the canonical root only after archive promotion and catalogue acknowledgement.
+     * @param taskId stable execution @param titleId canonical identity @param archiveRoot acknowledged canonical root
+     * @throws Exception on cancellation or unacknowledged handoff */
+    void handoff(String taskId, String titleId, String archiveRoot) throws Exception {
         check(taskId);
         Map<String, Object> task = tasks.get(taskId);
         task.put("titleId", titleId);
         Map<String, Object> previous = state(task);
         previous.putIfAbsent("downloadCompletedAt", Instant.now().toString());
+        if (archiveRoot != null && !archiveRoot.isBlank()) {
+            previous.put("archiveRoot", archiveRoot);
+            task.put("downloadRoot", archiveRoot);
+        }
         task.put("pipeline", previous);
         phase(taskId, "awaiting-conversion", String.valueOf(previous.getOrDefault("workerId", "")));
         scheduler.get().releaseSource(taskId);
-        String worker;
+        String worker = "";
+        long assignmentReadAt = 0;
         while (true) {
             check(taskId);
             JsonNode pool = refresh();
-            if (pool == null) { worker = "local"; break; }
-            JsonNode assignment = broker.reserveConversionTitle(titleId, Map.of("owner", owner(taskId), "active", true));
-            worker = assignment == null ? "" : assignment.path("workerId").asText();
-            if (!worker.isBlank()) break;
-            Thread.sleep(2000);
-        }
-        phase(taskId, "awaiting-conversion", worker);
-        while (!scheduler.get().tryConversion(taskId, titleId, worker, () -> cancelled.test(taskId))) {
-            refresh(); check(taskId); Thread.sleep(500);
+            if (pool == null) worker = "local";
+            else if (System.currentTimeMillis() - assignmentReadAt >= 2000) {
+                JsonNode assignment = broker.reserveConversionTitle(titleId, Map.of("owner", owner(taskId), "active", true));
+                worker = assignment == null ? "" : assignment.path("workerId").asText();
+                assignmentReadAt = System.currentTimeMillis();
+            }
+            if (!worker.isBlank()) {
+                if (!worker.equals(state(task).get("workerId"))) phase(taskId, "awaiting-conversion", worker);
+                if (scheduler.get().tryConversion(taskId, titleId, worker, () -> cancelled.test(taskId))) break;
+            }
+            Thread.sleep(500);
         }
         check(taskId);
         phase(taskId, "converting", worker);

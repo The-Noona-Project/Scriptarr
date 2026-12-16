@@ -29,7 +29,8 @@ final class CanonicalArchiveRecovery {
     /** Resolve or reconstruct canonical catalog rows before any provider request. */
     LibraryTitle inspect(Map<String, Object> task, DownloadRequest request, List<Map<String, String>> expected,
         Path downloadsRoot, RavenNamingSettings naming, BooleanSupplier cancelled) throws Exception {
-        if (library == null || downloadsRoot == null || expected.isEmpty() || !text(request.replacementTitleId()).isEmpty()) return null;
+        if (library == null || downloadsRoot == null || expected.isEmpty()) return null;
+        if (!text(request.replacementTitleId()).isEmpty()) return replacementHandoff(task, request, expected, downloadsRoot, cancelled);
         check(cancelled);
         String id = text(task.get("titleId"));
         if (id.isEmpty() && request.selectedDownload() != null) id = text(request.selectedDownload().get("appendTitleId"));
@@ -77,6 +78,36 @@ final class CanonicalArchiveRecovery {
             title = library.recordDownloadedTitle(request.titleName(), request.requestType(), request.titleUrl(), text(task.get("coverUrl")),
                 null, List.copyOf(chapters.values()), working.isEmpty() ? null : Path.of(working), root);
             if (title == null || text(title.id()).isEmpty()) throw new IllegalStateException("Canonical archive recovery could not persist its catalog rows.");
+        }
+        return title;
+    }
+
+    /** Resume only an acknowledged post-swap replacement with its exact canonical source and planned archives.
+     * @param task durable execution @param request frozen replacement @param expected planned source chapters
+     * @param downloadsRoot managed storage @param cancelled cancellation fence @return verified replacement, or null
+     * @throws Exception on interrupted broker or archive inspection */
+    private LibraryTitle replacementHandoff(Map<String, Object> task, DownloadRequest request, List<Map<String, String>> expected,
+        Path downloadsRoot, BooleanSupplier cancelled) throws Exception {
+        if (!DownloadPipeline.conversionReady(task) || text(task.get("titleId")).isEmpty()) return null;
+        check(cancelled);
+        LibraryTitle title = library.findTitle(text(task.get("titleId"))), target = library.findTitle(request.replacementTitleId());
+        if (title == null || target == null || !title.id().equals(target.id()) || text(title.downloadRoot()).isEmpty()
+            || !CanonicalSourceOwnership.sourceKey(title.sourceUrl()).equals(CanonicalSourceOwnership.sourceKey(request.titleUrl()))
+            || !LibraryNaming.normalizeTypeSlug(title.libraryTypeSlug()).equals(LibraryNaming.normalizeTypeSlug(request.requestType()))) return null;
+        Path root = Path.of(title.downloadRoot()).toAbsolutePath().normalize();
+        Path base = downloadsRoot.resolve("downloaded").toAbsolutePath().normalize();
+        String acknowledgedRoot = text(DownloadPipeline.state(task).get("archiveRoot"));
+        if (!root.startsWith(base) || root.equals(base) || !Files.isDirectory(root)
+            || !acknowledgedRoot.isEmpty() && !root.equals(Path.of(acknowledgedRoot).toAbsolutePath().normalize())) return null;
+        Path realRoot = root.toRealPath();
+        Path realBase = base.toRealPath();
+        if (!realRoot.startsWith(realBase) || realRoot.equals(realBase) || !verifier.archivesComplete(title, expected)) return null;
+        for (Map<String, String> row : expected) {
+            check(cancelled);
+            LibraryChapter chapter = title.chapters().stream().filter(c -> DownloadCompletionVerifier.matches(c, row)).findFirst().orElse(null);
+            if (chapter == null || text(row.get("href")).isEmpty() || !text(row.get("href")).equals(text(chapter.sourceUrl()))
+                || !Path.of(chapter.archivePath()).toAbsolutePath().normalize().startsWith(root)
+                || !Path.of(chapter.archivePath()).toRealPath().startsWith(realRoot)) return null;
         }
         return title;
     }
