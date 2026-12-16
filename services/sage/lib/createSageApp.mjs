@@ -1207,7 +1207,10 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
         return;
       }
 
-      const queued = await serviceJson(config.ravenBaseUrl, "/v1/downloads/queue", {
+      if((await communityState(vaultClient)).enabled) {
+      return res.status(201).json({request:normalizePublicRequestSummary(await vaultClient.getRequest(request.id))});
+    }
+    const queued = await serviceJson(config.ravenBaseUrl, "/v1/downloads/queue", {
         method: "POST",
         body: {
           titleName: normalizeString(selectedDownload.titleName, request.title),

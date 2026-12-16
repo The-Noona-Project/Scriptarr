@@ -1841,6 +1841,7 @@ export const registerMoonV3Routes = (app, {
         providerId: normalizeString(selectedDownload.providerId),
         requestId: String(requestId),
         requestedBy,
+        ...(requestSummary.source==="external_api"?{priority:"low"}:{}),
         selectedMetadata: requestSummary.details?.selectedMetadata || null,
         selectedDownload
       }

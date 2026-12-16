@@ -34,6 +34,21 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
     return r.payload;
   };
   const guild=()=>getClient().guilds.fetch(policy.guild);
+  const restoreGrants=async(g,member,reader)=>{
+    for(const grant of policy.conditionalGrants||[]){
+      if(grant.user!==member.id)continue;
+      const channel=await g.channels.fetch(grant.channel,{force:true});
+      const overwrite=channel?.permissionOverwrites.cache.get(member.id);
+      if(overwrite?.allow.has("ViewChannel")&&reader || overwrite?.deny.has("ViewChannel")&&!reader)continue;
+      if(!overwrite || overwrite.allow.has("ViewChannel") || overwrite.deny.has("ViewChannel")){
+        await channel.permissionOverwrites.edit(member,{ViewChannel:reader?grant.original:false},{reason:"Reader access to existing private channel"});
+      }
+    }
+  };
+  const safeRole=async(g,id,reader=false)=>{
+    const role=await g.roles.fetch(id,{force:true});
+    if(!role || role.managed || !role.editable || (reader?role.permissions.has("Administrator"):role.permissions.bitfield!==0n))throw Error("Role permissions changed.");
+  };
   const sync=async()=>{
     const g=await guild(),members={};
     let after;
@@ -81,8 +96,10 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
     if(m.pending){await i.editReply("Complete Discord screening first.");return true;}
     await sync();
     if(key==="accept"){
+      await safeRole(g,p.reader,true);
       await call("accept",{actor,rules:p.rules});
       if(!m.roles.cache.has(p.reader))await m.roles.add(p.reader,"Accepted community rules "+p.rules);
+      await restoreGrants(g,m,true);
       await sync();
       await i.editReply("Welcome! You have Reader access. Choose your optional alerts below.");return true;
     }
@@ -91,7 +108,10 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
     if(keys.length){
       const remove=key==="clear"||keys.every(has);
       if(!remove&&!(await call("eligible",{actor})).eligible){await i.editReply("Accept the rules and claim Reader first.");return true;}
-      for(const k of keys)if(has(k)===remove)await m.roles[remove?"remove":"add"](p.roles[k],"Member alert preference");
+      for(const k of keys)if(has(k)===remove){
+        await safeRole(g,p.roles[k]);
+        await m.roles[remove?"remove":"add"](p.roles[k],"Member alert preference");
+      }
     }
     const updated=await g.members.fetch({user:actor,force:true});
     await i.editReply("Reader "+(updated.roles.cache.has(p.reader)?"✓":"—")+" · Alerts · "+(all.filter(k=>updated.roles.cache.has(p.roles[k])).map(k=>names[k]).join(", ")||"None"));
@@ -111,7 +131,12 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
       const m=await g.members.fetch({user:j.target,force:true}).catch(e=>{if(e.code!==10007)throw e;});
       if(!m||membership(m,p).staff||!m.roles.cache.has(p.reader)||(await call("eligible",{actor:j.target})).accepted)result="skipped";
       else if(j.type==="expire"){
+        await restoreGrants(g,m,false);
         await m.roles.remove(p.reader,"Reader grace period ended");result="removed";
+        if((await call("eligible",{actor:j.target})).accepted){
+          await safeRole(g,p.reader,true);await m.roles.add(p.reader,"Concurrent rules acceptance");
+          await restoreGrants(g,m,true);result="accepted";
+        }
       }
     }
     if(result==="delivered"&&["audit","remind","warning"].includes(j.type)){

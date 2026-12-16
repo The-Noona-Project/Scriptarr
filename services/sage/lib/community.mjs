@@ -34,7 +34,8 @@ const enqueue = (s,type,target,key,data={}) => {
   const id=hash(type+":"+target+":"+key);
   s.jobs[id] ||= {id,type,target,...data};
 };
-const tasks = s=>Object.values(s.jobs).filter(x=>!x.done).slice(0,20);
+const tasks = s=>Object.values(s.jobs).filter(x=>!x.done)
+  .sort((a,b)=>Number(["expire","remind"].includes(a.type))-Number(["expire","remind"].includes(b.type))).slice(0,20);
 const view = (s,id,now)=>({access:access(s,id,now),rolesUrl:"https://discord.com/channels/"+s.policy.guild+"/"+s.policy.channels.roles,
   strikes:active(s,id,now).map(({id,rule,reason,expires})=>({id,rule,reason,expires})),appeal:s.appeals[id]?.status||null});
 /** Pure reducer. A conflicted transition never sends a message or invokes a ban. */
@@ -64,7 +65,7 @@ export function transition(s,op,b,now=Date.now()) {
     const job=s.jobs[b.id];
     if(!job || job.done) return {ok:true};
     job.done=now;job.result=clean(b.result,80);
-    if(job.type==="expire" && b.result==="removed" && s.members[job.target]) s.members[job.target].reader=false;
+    if(job.type==="expire" && b.result==="removed" && s.members[job.target] && s.accepted[job.target]?.version!==p.rules) s.members[job.target].reader=false;
     if(job.type==="unban" && b.result==="lifted") {
       s.bans[job.target].active=false;
       s.appeals[job.target].status="approved";
@@ -157,10 +158,12 @@ export async function community(v,op,b={}) {
     if(!state.enabled || ["config","status","history","pending","eligible"].includes(op))return result;
     if(op==="sync"){
       for(const job of result.jobs.filter(j=>j.type==="invalidate")){
+        try{
         await v.clearSessionsForUser(job.target);
         const keys=await v.listApiKeys({kind:"user",ownerDiscordUserId:job.target});
         for(const key of keys)if(key.ownerDiscordUserId===job.target&&!key.revokedAt)await v.revokeApiKey(key.id);
         job.done=Date.now();
+        }catch{ /* The durable ban already blocks access. Continue independent delivery and retry invalidation. */ }
       }
     }
     try{
