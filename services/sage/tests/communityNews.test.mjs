@@ -13,8 +13,9 @@ const settings = {guildId: "1042600881905999893", notifications: {updateChannelI
 const messageId = "1300000000000000001";
 function setup() {
   let stored = {lastBaselineSha: base}, now = Date.now();
+  const config = structuredClone(settings);
   const vault = {
-    async getSetting(key) {return {value: structuredClone(key === "portal.discord" ? settings : stored)};},
+    async getSetting(key) {return {value: structuredClone(key === "portal.discord" ? config : stored)};},
     async commitPortalState(key, rev, next) {
       if ((stored.revision || 0) !== rev) return {committed: false};
       stored = {...structuredClone(next), revision: rev + 1};
@@ -24,7 +25,7 @@ function setup() {
   const fetchImpl = async url => Response.json(url.includes("/compare/") ? {status: "ahead", ahead_by: 101,
     commits: url.endsWith("page=1") ? Array.from({length: 100}, (_, i) => ({sha: String(i).padStart(40, "0")})) : [{sha}]} :
     url.includes("/commits/") ? {sha} : {default_branch: "master"});
-  return {vault, state: () => stored, advance: ms => now += ms, clock: () => now,
+  return {vault, config, state: () => stored, advance: ms => now += ms, clock: () => now,
     check: (options, overrides) => createCommunityNews({vaultClient: vault, config: {}, fetchImpl, clock: () => now,
       serviceJson: async () => {throw new Error("offline");}, ...overrides}).checkForNewCommits(options),
     list: async () => (await listAnnouncements(vault, now)).items,
@@ -97,4 +98,26 @@ test("maintenance is silent, incomplete comparisons and rate limits never advanc
   assert.equal(t.state().lastBaselineSha, sha);
   assert.equal(t.state().lastPostedSha, undefined);
   assert.deepEqual(await t.list(), []);
+});
+
+test("a channel correction moves unsent work but cannot redirect an uncertain send or its receipt", async () => {
+  const t = setup();
+  await recordDeployment(t.vault, release, "owner");
+  await t.check();
+  const [post] = await t.list();
+  const corrected = "1500000000000000001";
+  t.config.notifications.updateChannelId = corrected;
+  const send = await t.act("claim", post);
+  assert.equal(send.channelId, corrected);
+  assert.equal(send.phase, "send");
+  t.config.notifications.updateChannelId = settings.notifications.updateChannelId;
+  t.advance(181000);
+  const reconcile = await t.act("claim", post);
+  assert.equal(reconcile.channelId, corrected);
+  assert.equal(reconcile.phase, "reconcile");
+  await t.act("record", {...post, ...reconcile, messageId});
+  t.advance(181000);
+  const ack = await t.act("claim", post);
+  assert.equal(ack.phase, "ack");
+  assert.equal(ack.channelId, corrected);
 });

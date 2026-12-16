@@ -62,7 +62,7 @@ export async function deliverNews({sage, discord, getSettings, publicBaseUrl, ge
         const settings = getSettings();
         const guild = await discord.client.guilds.fetch(item.guildId);
         if (staff ? !await verifyChannel(guild, channelId, settings) :
-          guild.id !== settings.guildId || channelId !== settings.notifications.updateChannelId ||
+          guild.id !== settings.guildId || (phase === "send" && channelId !== settings.notifications.updateChannelId) ||
           !(await guild.channels.fetch(channelId, {force: true}))) throw new Error("Channel not verified.");
         const payload = staff ? staffCard(item) : buildUpdateChannelPayload(item, publicBaseUrl, getBrandName());
         if (!canContinue()) throw new Error("Connection changed.");

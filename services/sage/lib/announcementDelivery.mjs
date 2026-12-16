@@ -71,9 +71,11 @@ export async function announcementAction(vault, action, input, now = Date.now())
     if (!item || item.id !== input.id || (!staff && item.phase !== "ready")) fail("No pending delivery.");
     if (action === "claim") {
       if (item.version !== input.version || !due(item, now) || (staff && item.sentVersion === item.version)) fail("Delivery changed.");
-      const channelId = staff ? settings.notifications.announcementStaffChannelId : settings.notifications.updateChannelId;
-      if (!channelId || (item.channelId && item.channelId !== channelId) ||
-          (staff && !settings.appa?.adminMentionChannelIds?.includes(channelId))) {
+      // A corrected destination is safe until the first possible send. Reconcile or acknowledge
+      // any existing attempt in its original channel, even after a settings change.
+      const configured = staff ? settings.notifications.announcementStaffChannelId : settings.notifications.updateChannelId;
+      const channelId = item.attemptedAt || item.messageId ? item.channelId : configured;
+      if (!channelId || (staff && (channelId !== configured || !settings.appa?.adminMentionChannelIds?.includes(channelId)))) {
         item.deliveryError = "Check the configured channel";
         item.nextRetryAt = retryTime(now, 1);
         if (!staff) incident(news, item.deliveryError, now);
