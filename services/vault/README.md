@@ -154,3 +154,7 @@ four per type), and existing archives, reader pages, title assignments and quali
 Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.
 
 Discord announcement checkpoints, staff decisions and message receipts use revision checks so simultaneous workers cannot overwrite each other.
+
+### Community records
+
+Rule receipts, grace eligibility, moderation decisions, appeal locks and delivery receipts survive restarts. Preserve them alongside accounts and request history.

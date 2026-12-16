@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/auth.mjs.
  */
+import {allowed} from "./community.mjs";
 import {createHash, randomUUID} from "node:crypto";
 import {transportFailureCode} from "@scriptarr/logging";
 import {
@@ -206,7 +207,7 @@ export const hasPermission = (user, permission) => {
  * @param {ReturnType<import("./vaultClient.mjs").createVaultClient>} vaultClient
  * @returns {import("express").RequestHandler}
  */
-export const requireSession = (vaultClient) => async (req, res, next) => {
+export const requireSession = (vaultClient, restricted = false) => async (req, res, next) => {
   const presentedApiKey = req.get("X-Scriptarr-Api-Key");
   if (presentedApiKey) {
     let resolved = null;
@@ -223,6 +224,7 @@ export const requireSession = (vaultClient) => async (req, res, next) => {
     req.user = resolved.user;
     req.apiKey = resolved.apiKey;
     req.authMethod = "api-key";
+    if (restricted || (resolved.apiKey.kind==="user" && !await allowed(vaultClient,req.user.discordUserId))) return res.status(403).json({error:"Reader access required."});
     return next();
   }
 
@@ -242,6 +244,7 @@ export const requireSession = (vaultClient) => async (req, res, next) => {
     res.status(401).json({error: "Invalid session token."});
     return;
   }
+  if(!restricted && !await allowed(vaultClient,user.discordUserId)) return res.status(403).json({error:"Reader access required.",code:"READER_REQUIRED"});
   req.sessionToken = token;
   req.user = user;
   req.authMethod = "session";

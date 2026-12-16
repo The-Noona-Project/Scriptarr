@@ -10,8 +10,8 @@ import AdminProviders from "../components/AdminProviders.jsx";
 import AdminShell from "../components/AdminShell.jsx";
 
 export const metadata = {
-  title: "Scriptarr Admin",
-  description: "Scriptarr's Arr-style admin surface."
+  title: "Administration",
+  description: "Administration"
 };
 
 /**

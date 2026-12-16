@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/portalDiscordSettings.mjs.
  */
+import {communityState} from "./community.mjs";
 import {discordConversationPolicy, discordModerationPolicy} from "@scriptarr/access";
 
 export const PORTAL_DISCORD_KEY = "portal.discord";
@@ -371,7 +372,9 @@ export const normalizePortalDiscordSettings = (value) => {
  */
 export const readPortalDiscordSettings = async (vaultClient, options = {}) => {
   const setting = await vaultClient.getSetting(PORTAL_DISCORD_KEY, options);
-  return normalizePortalDiscordSettings(setting?.value ?? defaultPortalDiscordSettings());
+  const settings=normalizePortalDiscordSettings(setting?.value ?? defaultPortalDiscordSettings());
+  if(settings.onboarding.autoReaderRoleEnabled && (await communityState(vaultClient)).enabled) settings.onboarding.autoReaderRoleEnabled=false;
+  return settings;
 };
 
 /**

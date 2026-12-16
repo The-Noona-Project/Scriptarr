@@ -8,12 +8,13 @@ import "./globals.css";
 import "./list-loading.css";
 import "./title-page.css";
 import "./tracking.css";
+import "./requests.css";
 import UserProviders from "../components/UserProviders.jsx";
 import MoonShell from "../components/MoonShell.jsx";
 
 export const metadata = {
-  title: "Scriptarr",
-  description: "Scriptarr's reading-first user surface."
+  title: "Library",
+  description: "Library"
 };
 
 /**

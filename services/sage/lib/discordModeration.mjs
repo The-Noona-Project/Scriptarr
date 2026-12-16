@@ -1,4 +1,5 @@
 /** @file Sage-owned moderation policy, durable cases, and idempotent action receipts. */
+import {communityState} from "./community.mjs";
 import {createHash} from "node:crypto";
 import {failedModerationCheck, moderationRevision, moderationPolicyVersion, moderationCaseView, moderationOutcome} from "./moderationCaseState.mjs";
 import {isDiscordModerator} from "@scriptarr/access";
@@ -19,7 +20,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
   if (instances.has(vault)) return instances.get(vault);
   const locks = new Map(), cache = new Map(), recent = new Map(); let inFlight = 0;
   const rollout = createModerationRollout({vault, clock});
-  const canAutomate = async (job, settings) => settings.appa?.moderation?.approvalPolicy === "limited-auto"
+  const canAutomate = async (job, settings) => settings.appa?.moderation?.approvalPolicy === "limited-auto" && !(await communityState(vault)).enabled
     && automaticModerationCandidate(job.result.decision) && await rollout.status().then(s => s.eligible && s.model === job.result.assessmentModel).catch(() => false);
   const serial = (key, fn) => {const p = (locks.get(key) || Promise.resolve()).catch(() => {}).then(fn); locks.set(key, p);
     void p.finally(() => {if (locks.get(key) === p) locks.delete(key);}).catch(() => {}); return p;};
@@ -29,7 +30,22 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
     const row = await vault.getJob(id); if (!row || row.kind !== "discord-moderation") throw fail(404, "Case unavailable."); return row;};
   const staff = async actor => {const settings = await readSettings(); if (!isDiscordModerator(actor, settings)) throw fail(403, "Appa is restricted to configured moderation staff."); return settings;};
   const rows = async () => {const result = await vault.listJobs({kind: "discord-moderation", requestedBy: "scriptarr-portal"}); return Array.isArray(result) ? result : result?.items || result?.jobs || [];};
-  const view = async job => moderationCaseView(job, strikesFor(await rows(), job));
+  const penalty = async (actor,action) => {
+    const s=await communityState(vault);
+    if(!s.enabled || ["dismiss","false-positive"].includes(action))return;
+    const member=s.members[actor.discordUserId];
+    if(action==="undo-strike" || !(member?.mod||member?.admin))throw fail(403,"Moderator approval required. Use /strike for strike decisions.");
+  };
+  const caseView=async(job,items)=>{
+    const s=await communityState(vault);
+    if(!s.enabled)return moderationCaseView(job,strikesFor(items,job));
+    const count=s.strikes.filter(x=>x.target===job.payload.discordUserId&&x.confirmed&&!x.revoked&&x.expires>clock()).length;
+    const result=moderationCaseView(job,count);
+    result.view.separateStrikes=true;
+    result.view.controls=result.view.controls.filter(a=>a!=="undo-strike");
+    return result;
+  };
+  const view = async job => caseView(job, await rows());
   const memberFor = async job => {
     const member = fetchMember ? await fetchMember(job.payload.discordUserId) : (await serviceJson(config.portalBaseUrl,
       `/api/runtime/discord/actor/${encodeURIComponent(job.payload.discordUserId)}`, {timeoutMs: 5000})).payload;
@@ -118,6 +134,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
   };
   const requestKey = value => {if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(value)) throw fail(400, "A stable action requestId is required."); return value;};
   const preview = (id, actor, action, options = {}) => serial(id, async () => {
+    await penalty(actor,action);
     const settings = await staff(actor), job = await get(id), requestId = requestKey(options.requestId);
     if (!["confirm", "timeout"].includes(action) || failedModerationCheck(job.result.decision) || job.payload.caseType === "health") throw fail(409, "This check cannot establish a violation.");
     if (job.result.supersededBy || job.result.sourceChanged || job.result.dismissed || options.expectedRevision !== moderationRevision(job) || Date.parse(job.payload.expiresAt) <= clock()) throw fail(409, "Case changed or expired. Refresh it before applying a penalty.");
@@ -130,13 +147,14 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       if (old.action !== action || old.revision !== options.expectedRevision) throw fail(409, "Preview request was reused for a different decision.");
       return {ok: true, preview: old};
     }
-    const count = strikesFor(await rows(), job) + (job.result.confirmed ? 0 : 1);
+    const count = (await communityState(vault)).enabled ? 0 : strikesFor(await rows(), job) + (job.result.confirmed ? 0 : 1);
     const enforcing = settings.appa?.moderation?.enabled && settings.appa.moderation.mode === "enforce" && job.payload.direction === "input";
     const actions = enforcing ? ["remove", "warning-dm", ...(action === "timeout" ? ["timeout"] : [])].filter(a => !job.result.actions?.[a] || job.result.actions[a].phase === "failed") : [];
     const next = {previewId, action, actorId: actor.discordUserId, revision: options.expectedRevision, policy: moderationPolicyVersion(settings), targetRoles: target ? hash(JSON.stringify([...target.roleIds].sort())) : "", expiresAt: new Date(clock() + 300000).toISOString(), actions, strikes: enforcing ? count : 0, timeoutMinutes: settings.appa?.moderation?.timeoutMinutes || 10, mode: enforcing ? "enforce" : "observe"};
     previews[previewId] = next; await save(job, {...job.result, previews}); return {ok: true, preview: next};
   });
   const confirm = (id, actor, action = "confirm", options = {}) => serial(id, async () => {
+    await penalty(actor,action);
     const settings = await staff(actor), job = await get(id);
     const requestId = options.requireRequest || options.requestId ? requestKey(options.requestId) : "";
     const prior = requestId && job.result.decisions?.[requestId];
@@ -191,7 +209,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       await save(job, {...job.result, confirmed: true, confirmationSource: "automatic", targetStaff}); job = await get(id);
     }
     if (!job.result.confirmed) return empty();
-    const strikes = strikesFor(await rows(), job), actions = ["remove", "warning-dm"];
+    const strikes = (await view(job)).view.strikes, actions = ["remove", "warning-dm"];
     if (job.result.confirmationSource === "staff" && job.result.manualTimeout === "timeout") actions.push("timeout");
     let pendingActions = actions.filter(a => !job.result.actions?.[a]);
     if (job.result.confirmationSource === "staff" && pendingActions.length) {
@@ -204,7 +222,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       // Later strike decisions cannot add a penalty absent from this approval.
       pendingActions = pendingActions.filter(a => approval.actions.includes(a));
     }
-    return {ok: true, job: moderationCaseView(job, strikes), strikes, timeoutMinutes: job.result.confirmationSource === "staff" ? job.result.executionApproval?.timeoutMinutes : m.timeoutMinutes, actions: pendingActions};
+    return {ok: true, job: await view(job), strikes, timeoutMinutes: job.result.confirmationSource === "staff" ? job.result.executionApproval?.timeoutMinutes : m.timeoutMinutes, actions: pendingActions};
   });
   const claim = (id, action, target) => serial(id, async () => {
     const job = await get(id); if (!["remove", "warning-dm", "warning-public", "timeout", "untimeout", "report"].includes(action)) throw fail(400, "Invalid delivery action.");
@@ -259,11 +277,11 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       const uncertain = Object.values(job.result.actions || {}).some(r => ["sending", "ambiguous"].includes(r.phase));
       const enforcement = settings.appa?.moderation?.enabled && settings.appa.moderation.mode === "enforce" && !(job.result.targetStaff && job.result.confirmationSource !== "staff") && !job.result.sourceChanged && !job.result.dismissed && !failedModerationCheck(job.result.decision) && job.payload.direction === "input" && (job.result.confirmed || job.result.decision.verdict === "block");
       const missingActions = ["remove", "warning-dm"].some(a => !job.result.actions?.[a]) || !job.result.actions?.timeout && job.result.manualTimeout === "timeout";
-      if (dirtyCard || uncertain || enforcement && missingActions || job.result.manualTimeout === "untimeout" && !job.result.actions?.untimeout) result.push(moderationCaseView(job, strikesFor(items, job)));
+      if (dirtyCard || uncertain || enforcement && missingActions || job.result.manualTimeout === "untimeout" && !job.result.actions?.untimeout) result.push(await caseView(job,items));
     }
     return {ok: true, cases: result.slice(0, 100)};
   };
-  const api = {assess, confirm, preview, plan, claim, receipt, pending, snapshot, sourceChanged, rendered, checkHealth, rollout: rollout.status, async cases(actor) {await staff(actor); const items = await rows(); return items.filter(j => Date.parse(j.payload?.expiresAt) > clock()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 100).map(j => moderationCaseView(j, strikesFor(items, j)));}};
+  const api = {assess, confirm, preview, plan, claim, receipt, pending, snapshot, sourceChanged, rendered, checkHealth, rollout: rollout.status, async cases(actor) {await staff(actor); const items = await rows(); return Promise.all(items.filter(j => Date.parse(j.payload?.expiresAt) > clock()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 100).map(j => caseView(j,items)));}};
   const retention = setInterval(() => {void pending().catch(() => {});}, 300000); retention.unref?.();
   instances.set(vault, api); return api;
 };

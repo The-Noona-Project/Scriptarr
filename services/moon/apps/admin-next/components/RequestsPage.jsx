@@ -370,12 +370,11 @@ export const RequestsPage = ({user}) => {
       {error ? <AdminActionBanner tone="bad">{error}</AdminActionBanner> : null}
       {flash ? <AdminActionBanner tone={flashTone}>{flash}</AdminActionBanner> : null}
       {live.stale && busy ? <AdminActionBanner tone="warning">Requests changed while {busy.toLowerCase()} is running. Moon will refresh this inbox when the action settles.</AdminActionBanner> : null}
-      <section className="admin-panel">
+      <section className="admin-panel request-queue">
         <div className="admin-section-heading">
           <div>
-            <div className="admin-kicker">Community</div>
             <h2>Requests</h2>
-            <p className="admin-muted">Review saved metadata, pick Raven sources, resolve unavailable requests, and close bad matches.</p>
+            <p className="admin-muted">Verify the edition and content rating before approving a download.</p>
           </div>
           <AdminStatusBadge tone={refreshing ? "warning" : "good"}>{refreshing ? "Refreshing" : "Live"}</AdminStatusBadge>
         </div>
@@ -404,7 +403,6 @@ export const RequestsPage = ({user}) => {
       <section className="admin-panel">
         <div className="admin-section-heading">
           <div>
-            <div className="admin-kicker">Inbox</div>
             <h2>{visibleRequests.length} request{visibleRequests.length === 1 ? "" : "s"}</h2>
           </div>
         </div>
@@ -452,6 +450,8 @@ export const RequestsPage = ({user}) => {
             {key: "status", label: "Status", render: (row) => <AdminStatusBadge tone={statusTone(row.status)}>{row.status}</AdminStatusBadge>},
             {key: "metadata", label: "Metadata", render: (row) => formatDisplayValue(row.details?.selectedMetadata?.providerName, row.details?.selectedMetadata?.provider || "pending")},
             {key: "source", label: "Source", render: (row) => formatDisplayValue(row.details?.selectedDownload?.providerName, row.details?.selectedDownload?.providerId || row.availability)},
+            {key:"match",label:"Match",render:row=>row.details?.selectedDownload?.confidenceBand||"Check edition"},
+            {key:"origin",label:"Origin",render:row=>row.details?.discordEvidence?.messageId?"Discord history":row.source||"Website"},
             {key: "updatedAt", label: "Updated", render: (row) => formatDate(row.updatedAt)}
           ]}
           empty="No requests match this view."

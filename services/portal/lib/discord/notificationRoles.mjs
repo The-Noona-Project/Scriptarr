@@ -29,6 +29,14 @@ export const reconcileNotificationRoles = options => {
 };
 
 const reconcile = async ({client, settings, sage}) => {
+  if(sage.community){
+    const config=checked(await sage.community("config"));
+    if(config.enabled){
+      const p=config.policy;
+      if(p.guild!==settings.guildId || !p.panel)throw new Error("Check the community roles panel.");
+      return {...settings.notifications,notificationRoleChannelId:p.channels.roles,notificationRoleMessageId:p.panel};
+    }
+  }
   const guild = await client.guilds.fetch(settings.guildId), me = await guild.members.fetchMe();
   const roles = await guild.roles.fetch();
   // Repair a journaled settings projection before any Discord mutations.

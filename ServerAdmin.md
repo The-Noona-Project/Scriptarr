@@ -1505,3 +1505,11 @@ On a worker-only Windows steward, use a local desktop role override such as
 `SCRIPTARR_HOST_METRICS_ROLES={"local-pc":"desktop"}`. Its restricted plan deliberately excludes other workers'
 credentials and descriptors. Keep the complete host-role map on the primary, which remains responsible for the
 cluster admission policy and all three hosts' telemetry coverage.
+
+### Community access and review
+
+Deploy Vault, Sage, Portal and Moon before enabling the guild policy. Verify both bots, Reader role hierarchy, private staff log visibility, four read-only Start Here channels and the existing role panel ID. Disable automatic Reader joins and request auto-approval in Discord and request settings. The community policy also suppresses both on the gated path. Snapshot existing Readers only once. Grace lasts 14 days from activation, with private reminders after seven days and with one day left. Staff remain exempt. Confirm fresh membership sync before enforcing access. Do not reset the deadline on redeployment.
+
+Use /strike flag for suggestions, /strike issue for a documented violation, /strike history or pending for review and /strike revoke to correct a decision. Each strike lasts 90 days. Strike three requires /strike approve from a different moderator within 24 hours. A confirmed third strike locks the site and queues a ban without message deletion. Timeouts require a separate decision. Helpers review only. Administrators and the owner review appeals using /appeal pending and /appeal review. An approved ban appeal lifts the ban, and the member must rejoin and reclaim Reader. Check the private log for blocked DMs and pending enforcement. Retain the community record during rollback to preserve locks and evidence.
+
+Each game has its own ping role and channel. Disable legacy scheduled leaderboard posts when using the four permanent boards. New requests always require staff approval. Check held imports against original authors, membership, exact edition, safe rating and existing work before queueing. For uncertain dispatch, inspect the task by request ID and reconcile before any retry.

@@ -1,6 +1,8 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/createSageApp.mjs.
  */
+import {allowed,community,communityState} from "./community.mjs";
+import {readerRequestCard} from "./readerTrackingRoutes.mjs";
 import {sageFetch as fetch} from "./httpTransport.mjs";
 import {createHash, randomBytes, timingSafeEqual} from "node:crypto";
 import express from "express";
@@ -807,6 +809,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
       return;
     }
 
+    if (resolved.apiKey.kind==="user" && !await allowed(vaultClient,resolved.apiKey.ownerDiscordUserId)) return res.status(403).json({error:"Reader access required."});
     req.publicApiKey = resolved.apiKey;
     await next();
   };
@@ -1059,7 +1062,10 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
     });
   });
 
-  app.post("/api/auth/logout", requireUser, async (req, res) => {
+  const restricted = requireSession(vaultClient,true);
+  app.get("/api/moon-v3/user/community",restricted,async(req,res)=>res.json(await community(vaultClient,"status",{actor:req.user.discordUserId})));
+  app.post("/api/moon-v3/user/community",restricted,async(req,res)=>res.json(await community(vaultClient,"appeal",{actor:req.user.discordUserId,reason:req.body?.reason})));
+  app.post("/api/auth/logout", restricted, async (req, res) => {
     await vaultClient.clearSession(req.sessionToken);
     await appendUserEvent(vaultClient, {
       domain: "auth",
@@ -1106,11 +1112,13 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
     res.json(payload);
   });
 
-  app.get("/api/requests", requireUser, async (_req, res) => {
-    res.json(await vaultClient.listRequests());
+  app.get("/api/requests", requireUser, async (req, res) => {
+    const id=req.user.discordUserId;
+    res.json((await vaultClient.listRequests()).filter(r=>r.requestedBy===id).map(r=>readerRequestCard(r,id)));
   });
 
   app.post("/api/requests", requireUser, async (req, res) => {
+    if((await communityState(vaultClient)).enabled)return res.status(409).json({error:"Submit an exact edition through My Requests."});
     const canCreate = hasPermission(req.user, "create_requests");
     if (!canCreate) {
       logger.warn("Request creation denied by policy.", {

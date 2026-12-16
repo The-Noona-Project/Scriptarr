@@ -1,5 +1,5 @@
 /** @file Atomic revision guards for Discord workflow state. */
-const keys = new Set(["portal.githubUpdateDigest", "portal.trivia.state", "portal.onboarding.state"]);
+const keys = new Set(["portal.community", "portal.githubUpdateDigest", "portal.trivia.state", "portal.onboarding.state"]);
 
 /** Validate a Discord state commit and build the next server-owned revision.
  * @param {string} key Allowed state key.

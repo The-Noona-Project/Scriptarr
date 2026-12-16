@@ -6,8 +6,8 @@ import "./globals.css";
 import ReaderProviders from "../components/ReaderProviders.jsx";
 
 export const metadata = {
-  title: "Scriptarr Reader",
-  description: "Scriptarr's fullscreen reader application."
+  title: "Reader",
+  description: "Reader"
 };
 
 /**

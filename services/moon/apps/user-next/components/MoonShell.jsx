@@ -4,6 +4,7 @@
  * @file Shared app shell for Moon's Next-based user experience.
  */
 
+import AccessPanel from "./AccessPanel.jsx";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
@@ -110,7 +111,7 @@ export const MoonShell = ({children}) => {
   const isLoginRoute = publicPathname === "/login";
   const [queryType, setQueryType] = useState("");
   const [chrome, setChrome] = useState({
-    branding: {siteName: "Scriptarr"},
+    branding: {siteName: "Library"},
     auth: null,
     loaded: false,
     bootstrap: null,
@@ -208,7 +209,7 @@ export const MoonShell = ({children}) => {
     return "";
   }, [pathname, queryType]);
   const menuGroups = useMemo(() => buildMenuGroups(pathname, chrome.libraryTypes, activeType), [activeType, chrome.libraryTypes, pathname]);
-  const title = chrome.branding?.siteName || "Scriptarr";
+  const title = chrome.branding?.siteName || "Library";
   const logoUrl = chrome.branding?.logo?.urls?.chrome || "";
   const promptInstall = useMemo(() => async () => {
     if (!installPrompt) {
@@ -225,6 +226,7 @@ export const MoonShell = ({children}) => {
     promptInstall
   }), [chrome, installPrompt, promptInstall, retrySession]);
   const loadingActivity = useGlobalLoadingActivity();
+  useEffect(()=>{if(chrome.loaded)document.title=title;},[title,chrome.loaded]);
 
   return (
     <MoonChromeContext.Provider value={chromeContextValue}>
@@ -235,7 +237,7 @@ export const MoonShell = ({children}) => {
           <main className="moon-login-stage">{children}</main>
         </div>
       ) : !chrome.loaded || !chrome.auth ? (
-        chrome.authFailure?.status === 403 ? <section className="moon-panel moon-state-panel"><h2>Access denied</h2><a href="/library">Back to library</a></section>
+        chrome.authFailure?.status === 403 ? <AccessPanel/>
           : sessionDelayed && !chrome.recovering ? <section className="moon-panel moon-state-panel"><h2>Session check delayed</h2><p>We could not verify your session. Please try again.</p><button type="button" onClick={() => retrySession()}>Retry</button> <a href="/library">Back to library</a></section>
           : <AuthResolvingSurface label={chrome.loaded && !sessionDelayed ? "Opening login." : "Checking your session…"} />
       ) : (

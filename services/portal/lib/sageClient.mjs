@@ -117,6 +117,9 @@ export const createSageClient = (config) => {
   };
 
   return {
+    community(action,payload={}) {
+      return requestJson(config.sageBaseUrl,jsonHeaders,"/api/internal/portal/community/"+action,{method:"POST",body:payload});
+    },
     readerAction(payload) {
       return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/engagement/action", {method: "POST", body: payload});
     },
