@@ -11,7 +11,7 @@ import {createPortalCommands} from "./discord/commands/index.mjs";
 import {createAppaMentionHandler} from "./discord/appaMentionChat.mjs";
 import {createAiResponseQueue, isAiResponseQueueCancelError} from "./discord/aiResponseQueue.mjs";
 import {createDirectMessageHandler} from "./discord/directMessageRouter.mjs";
-import {createOperationalChatHandler} from "./discord/operationalChat.mjs";
+import {createOperationalChatHandler, handleOperationsButton} from "./discord/operationalChat.mjs";
 import {normalizeBrandName} from "./discord/branding.mjs";
 import {createNoonaMentionHandler} from "./discord/noonaMentionChat.mjs";
 import {createRoleManager} from "./discord/roleManager.mjs";
@@ -419,6 +419,7 @@ export const createPortalRuntime = ({
     requestedIntents: [],
     requestedPartials: [],
     lastDirectMessageReceivedAt: null,
+    operationalDelivery: {},
     lastDownloadAllHandledAt: null,
     lastDownloadAllError: null,
     lastDownloadAllSource: null,
@@ -763,6 +764,13 @@ export const createPortalRuntime = ({
 
   const recordRuntimeEvent = (event = {}) => {
     if (!event?.type) {
+      return;
+    }
+
+    if (event.type === "operations-delivery") {
+      const key = event.persona + (event.dm ? "DM" : "Guild");
+      state = {...state, operationalDelivery: {...state.operationalDelivery,
+        [key]: {at: new Date().toISOString(), status: event.status}}};
       return;
     }
 
@@ -1209,7 +1217,8 @@ export const createPortalRuntime = ({
     let nextDiscord;
     const readerActions = createReaderActions({sage, getSettings: () => settings, getDiscord: () => nextDiscord, roleManager, publicBaseUrl: config.publicBaseUrl});
     const splitEnabled = splitOverride == null ? isAppaSplitEnabled() : Boolean(splitOverride);
-    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Noona", directMessagesOnly: true});
+    const operations = {getSettings: () => settings, sage, persona: "Noona", onRuntimeEvent: recordRuntimeEvent};
+    const operationalDm = createOperationalChatHandler({...operations, directMessagesOnly: true});
     const legacyDm = splitEnabled ? null : createDirectMessageHandler({getSettings: () => settings, sage, logger, onRuntimeEvent: recordRuntimeEvent});
     const noonaMentionHandler = createNoonaMentionHandler({
       getSettings: () => settings,
@@ -1231,7 +1240,9 @@ export const createPortalRuntime = ({
       token: config.discordToken,
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
-      componentHandler: async interaction => await handleNoonaCard({interaction, discord: nextDiscord, settings, sage, publicBaseUrl: config.publicBaseUrl}) || await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
+      componentHandler: async interaction => await handleOperationsButton(interaction, operations)
+        || await handleNoonaCard({interaction, discord: nextDiscord, settings, sage, publicBaseUrl: config.publicBaseUrl})
+        || await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
       reactionRemoveHandler: (reaction, user) => readerActions.reaction(reaction, user, true),
       roleManager,
       getSettings: () => settings,
@@ -1305,7 +1316,8 @@ export const createPortalRuntime = ({
 
   const startAppaClient = async (generation) => {
     let nextAppa;
-    const operationalDm = createOperationalChatHandler({getSettings: () => settings, sage, persona: "Appa", directMessagesOnly: true});
+    const operations = {getSettings: () => settings, sage, persona: "Appa", onRuntimeEvent: recordRuntimeEvent};
+    const operationalDm = createOperationalChatHandler({...operations, directMessagesOnly: true});
     const legacyDm = createDirectMessageHandler({getSettings: appaSettings, sage, logger, onRuntimeEvent: recordRuntimeEvent});
     const appaMentionHandler = createAppaMentionHandler({
       getSettings: () => settings,
@@ -1321,7 +1333,7 @@ export const createPortalRuntime = ({
       token: config.appaDiscordToken,
       clientId: config.appaDiscordClientId,
       commandMap: appaCommands,
-      componentHandler: interaction => moderationRuntime.component(interaction),
+      componentHandler: async interaction => await handleOperationsButton(interaction, operations) || await moderationRuntime.component(interaction),
       roleManager: appaRoleManager,
       getSettings: appaSettings,
       directMessageHandler: async message => await legacyDm(message) || await operationalDm(message),

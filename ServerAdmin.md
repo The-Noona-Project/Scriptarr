@@ -11,10 +11,21 @@ access to enable reports. Role lookup failure denies access.
 
 Reports bypass the AI generation queue. A five-second shared snapshot reduces duplicate reads; failed sources may
 show their last successful result for up to sixty seconds, clearly marked stale. Unknown state is never counted as an
-empty queue. Configured and effective slots are shown separately, including admission safeguards. ETAs without credible
-telemetry say “measuring.” Operational chat cannot execute commands; existing owner-only downloadall controls and
+empty queue. Details shows effective and configured slots. The overview flags admission safeguards and omits unreliable
+ETAs. Operational chat cannot execute commands. Existing owner-only downloadall controls and
 staff-approved moderation retain their permissions. Reading a report never changes the run, capacity or parity check.
 DM adapters accept only actual DMs, so mentioning one bot in a guild does not also invoke either bot’s DM status path.
+
+Refresh updates the overview. Staff-channel drill-downs are private to the clicker. DMs update in place.
+Buttons expire after 15 minutes. For friendly host names, the optional Portal image build argument
+`SCRIPTARR_MACHINE_LABELS` accepts a JSON object mapping worker names and `Download coordinator` to display names.
+Use non-sensitive labels only. The mapping is part of the image and never affects scheduling.
+
+For a Clyde rejection, check the shared server's **Privacy Settings → Direct Messages and Friend Requests**.
+Enabling this setting also allows contact from other server members. The verified staff channel remains available.
+The Portal runtime's `discord.operationalDelivery` records the latest outcome per bot and location.
+`discord-dm-rejected` indicates a refusal of the bot's outgoing reply. An inbound message rejected by Discord
+never reaches Portal and creates no new entry. `delivery-unconfirmed` does not mean that a retry is safe.
 
 AI conversation fallbacks distinguish disabled generation, readiness failure, generation timeout and other generation
 errors internally. A generation error alone does not mean the embedded model is offline. Check the embedded runtime

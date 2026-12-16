@@ -270,3 +270,8 @@ private location. Membership and channel visibility are checked again before del
 These reports work while AI conversation is unavailable and do not pause, resume, retry or delete anything. Noona’s
 public reader chat and Appa’s existing staff-approved moderation controls remain available as configured.
 Guild questions receive one report from the mentioned bot; DM routing does not respond to guild messages.
+
+**Refresh** updates the report in place. **Waiting** lists titles awaiting conversion. **Details** shows chapter
+and page progress, worker limits and policy skips. **Failures** appears when a task or run needs attention.
+In a staff channel, only you see the extra views. Buttons expire after 15 minutes. Ask again to start a new report.
+If Discord rejects a DM before delivery, ask in your staff channel and check your server's privacy settings.
