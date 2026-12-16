@@ -14,6 +14,7 @@ show their last successful result for up to sixty seconds, clearly marked stale.
 empty queue. Configured and effective slots are shown separately, including admission safeguards. ETAs without credible
 telemetry say “measuring.” Operational chat cannot execute commands; existing owner-only downloadall controls and
 staff-approved moderation retain their permissions. Reading a report never changes the run, capacity or parity check.
+DM adapters accept only actual DMs, so mentioning one bot in a guild does not also invoke either bot’s DM status path.
 
 AI conversation fallbacks distinguish disabled generation, readiness failure, generation timeout and other generation
 errors internally. A generation error alone does not mean the embedded model is offline. Check the embedded runtime

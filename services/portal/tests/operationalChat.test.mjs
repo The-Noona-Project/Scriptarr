@@ -84,3 +84,16 @@ test("Appa still yields co-mentions to Noona", async () => {
   const handler = createAppaMentionHandler({getSettings: () => f.settings, getBotUserId: () => "appa", getPeerBotUserIds: () => ["noona"], sage: f.sage});
   assert.equal(await handler(f.message), false); assert.equal(f.calls.length, 0);
 });
+
+test("DM adapters reject guild events, so a Noona mention cannot also trigger both DM callbacks", async () => {
+  const f = fixture();
+  for (const persona of ["Noona", "Appa"]) {
+    const dm = createOperationalChatHandler({getSettings: () => f.settings, sage: f.sage, persona, directMessagesOnly: true});
+    assert.equal(await dm(f.message), false);
+    assert.equal(await dm({...f.message, guildId: null, inGuild: () => true}), false);
+  }
+  assert.equal(f.calls.length, 0); assert.equal(f.replies.length, 0);
+  const direct = fixture({dm: true});
+  const dm = createOperationalChatHandler({getSettings: () => direct.settings, sage: direct.sage, directMessagesOnly: true});
+  assert.equal(await dm(direct.message), true); assert.equal(direct.calls.length, 1);
+});
