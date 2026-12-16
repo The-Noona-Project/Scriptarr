@@ -55,7 +55,11 @@ export const createIsolatedNextRuntime = async ({app, logger, forkImpl = fork, s
       const headers = Object.fromEntries(Object.entries(request.headers).filter(([key]) => !hopHeaders.has(key.toLowerCase())));
       const upstream = http.request({hostname: "127.0.0.1", port: target, path: request.url, method: request.method, headers}, result => {
         response.statusCode = result.statusCode || 502;
-        for (const [key, value] of Object.entries(result.headers)) if (value != null && !hopHeaders.has(key.toLowerCase())) response.setHeader(key, value);
+        const parentNoStore = String(response.getHeader("Cache-Control") || "").includes("no-store");
+        const cacheHeaders = new Set(["cache-control", "surrogate-control", "cdn-cache-control", "vercel-cdn-cache-control", "expires"]);
+        for (const [key, value] of Object.entries(result.headers)) {
+          if (value != null && !hopHeaders.has(key.toLowerCase()) && !(parentNoStore && cacheHeaders.has(key.toLowerCase()))) response.setHeader(key, value);
+        }
         result.once("error", () => {unavailable(response); finish();});
         result.once("aborted", () => {unavailable(response); finish();});
         result.once("end", finish); result.pipe(response);

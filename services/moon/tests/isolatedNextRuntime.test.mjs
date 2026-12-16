@@ -29,6 +29,16 @@ test("startup deadline kills a failed child and removes the parent lifecycle lis
   assert.equal(child.connected, false); assert.equal(process.listenerCount("exit"), count);
 });
 
+test("parent HTML no-store survives child cache headers while versioned assets retain caching", async t => {
+  const target = http.createServer((_req, res) => {res.writeHead(200, {"Cache-Control": "public,max-age=31536000,immutable", "CDN-Cache-Control": "public,max-age=31536000"}); res.end("data");});
+  const port = await listen(target), child = fakeChild();
+  const runtime = await createIsolatedNextRuntime({app: "user", forkImpl: () => {queueMicrotask(() => child.emit("message", {type: "ready", port})); return child;}});
+  const parent = http.createServer((req, res) => {if (req.url === "/") res.setHeader("Cache-Control", "no-store"); void runtime.handle(req, res);}), parentPort = await listen(parent);
+  t.after(async () => {runtime.close(); await stop(parent); await stop(target);});
+  const html = await fetch(`http://127.0.0.1:${parentPort}/`); assert.equal(html.headers.get("cache-control"), "no-store"); assert.equal(html.headers.get("cdn-cache-control"), null); await html.text();
+  const asset = await fetch(`http://127.0.0.1:${parentPort}/_next/static/app.hash.js`); assert.equal(asset.headers.get("cache-control"), "public,max-age=31536000,immutable"); await asset.text();
+});
+
 test("aborted browser navigation closes its upstream stream without breaking the renderer", async t => {
   const target = http.createServer((_req, res) => {res.write("start"); setTimeout(() => res.end("end"), 40);});
   const port = await listen(target), child = fakeChild();
