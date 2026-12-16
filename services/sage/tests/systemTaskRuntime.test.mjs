@@ -66,8 +66,8 @@ test("announcement retries run independently of image cron and expose blocked st
     serviceJson: async () => {throw Error("Summary retry must not check images");},
     githubUpdateDigest: {retryPendingSummary: async () => {calls++; await gate; return {status: "pending-summary", error: "rejected"};}}});
   for (const task of (await runtime.getTaskPayload()).tasks) await runtime.persistTaskSchedule(task.taskId,
-    {enabled: task.taskId === "update-check", cronExpression: `${(new Date().getUTCMinutes() + 5) % 60} * * * *`, timezone: "UTC"});
-  const admin = (await runtime.getTaskPayload()).tasks.find(task => task.taskId === "update-check");
+    {enabled: task.taskId === "community-news", cronExpression: `${(new Date().getUTCMinutes() + 5) % 60} * * * *`, timezone: "UTC"});
+  const admin = (await runtime.getTaskPayload()).tasks.find(task => task.taskId === "community-news");
   assert.match(admin.description, /Announcement blocked: internal-codenames/);
   assert.equal(admin.announcement.retryDue, true);
   await runtime.getTaskPayload();
@@ -82,7 +82,7 @@ test("announcement retries run independently of image cron and expose blocked st
   assert.equal(jobs[0].status, "failed");
   assert.equal(jobs[0].result.githubUpdateDigest.status, "pending-summary");
   assert.match(jobs[0].message, /announcement is blocked/);
-  await runtime.persistTaskSchedule("update-check", {enabled: false});
+  await runtime.persistTaskSchedule("community-news", {enabled: false});
   await runtime.runDueTasks();
   assert.equal(calls, 1);
 });
@@ -137,7 +137,9 @@ test("system task runtime previews, persists schedules, and blocks overlapping r
   releaseUpdateCheck();
   const job = await running;
   assert.equal(job.status, "completed");
-  assert.equal(job.result.githubUpdateDigest.status, "current");
+  assert.equal(job.result.githubUpdateDigest, undefined);
+  const news = await runtime.runTask("community-news", {manual: true});
+  assert.equal(news.result.githubUpdateDigest.status, "current");
 });
 
 test("stale queue cleanup inspects durable bulk runs and records recovery actions", async () => {

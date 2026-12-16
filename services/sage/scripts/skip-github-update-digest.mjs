@@ -48,6 +48,7 @@ const config = resolveSageConfig();
 const vaultClient = createVaultClient(config);
 const setting = await vaultClient.getSetting(GITHUB_UPDATE_DIGEST_SETTING_KEY);
 const state = normalizeGithubUpdateDigestState(setting?.value);
+if (state.news) throw new Error("Use the private announcement review controls for verified deployments.");
 const {state: nextState, skipped} = buildSkippedGithubUpdateDigestState(state, {reason});
 
 if (!skipped) {

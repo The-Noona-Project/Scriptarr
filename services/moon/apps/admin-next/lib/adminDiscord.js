@@ -150,6 +150,7 @@ export const normalizeDiscordSettings = (value = {}) => {
     notifications: {
       releaseChannelId: normalizeString(notifications.releaseChannelId),
       updateChannelId: normalizeString(notifications.updateChannelId),
+      announcementStaffChannelId: normalizeString(notifications.announcementStaffChannelId),
       releaseChannelIdsByLibraryType: normalizeChannelMap(notifications.releaseChannelIdsByLibraryType),
       readerActionsEnabled: normalizeBoolean(notifications.readerActionsEnabled, false),
       notificationRoleChannelId: normalizeString(notifications.notificationRoleChannelId),

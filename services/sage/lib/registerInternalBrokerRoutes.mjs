@@ -10,6 +10,7 @@ import {registerReleaseFeedRoutes} from "./registerReleaseFeedRoutes.mjs";
 import {registerReaderEngagementRoutes} from "./registerReaderEngagementRoutes.mjs";
 import {registerNotificationRoleRoutes} from "./notificationRoleRoutes.mjs";
 import {appendDurableEvent, buildServiceActor} from "./adminEvents.mjs";
+import {announcementAction, listAnnouncements} from "./announcementDelivery.mjs";
 import {knownPortalDiscordCommands, readPortalDiscordSettings} from "./portalDiscordSettings.mjs";
 import {createPortalTriviaService} from "./portalTrivia.mjs";
 import {buildIntakeSelection, evaluateSelectionAgainstGuardState} from "./requestSelectionGuards.mjs";
@@ -707,6 +708,7 @@ const buildUpdateNotifications = async ({vaultClient}) => {
   }
 
   const state = await readGithubUpdateDigestState(vaultClient);
+  if (state.news) return [];
   const pending = normalizeObject(state.pending, null);
   if (
     !pending
@@ -2335,6 +2337,13 @@ export const registerInternalBrokerRoutes = (app, {
     });
   }));
 
+  app.get("/api/internal/portal/announcements", withService(requireService, ["scriptarr-portal"], async (_req, res) => {
+    res.json(await listAnnouncements(vaultClient));
+  }));
+  app.post("/api/internal/portal/announcements/:action", withService(requireService, ["scriptarr-portal"], async (req, res) => {
+    res.json(await announcementAction(vaultClient, req.params.action, req.body));
+  }));
+
   app.get("/api/internal/portal/notifications/updates", withService(requireService, ["scriptarr-portal"], async (_req, res) => {
     res.json({
       notifications: await buildUpdateNotifications({vaultClient})
@@ -2349,6 +2358,7 @@ export const registerInternalBrokerRoutes = (app, {
     }
 
     const state = await readGithubUpdateDigestState(vaultClient);
+    if (state.news) return res.status(409).json({error: "A verified Discord receipt is required."});
     const pending = normalizeObject(state.pending, null);
     const postedAt = new Date().toISOString();
     if (normalizeString(pending?.id) === notificationId) {

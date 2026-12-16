@@ -1,3 +1,4 @@
+import {handleNewsInteraction} from "./discord/communityNews.mjs";
 import {createModerationRuntime} from "./discord/moderationRuntime.mjs";
 import {handleNoonaCard} from "./discord/noonaCards.mjs";
 import {createOnboardingRuntime} from "./discord/onboardingRuntime.mjs";
@@ -1241,6 +1242,7 @@ export const createPortalRuntime = ({
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
       componentHandler: async interaction => await handleOperationsButton(interaction, operations)
+        || await handleNewsInteraction(interaction, operations)
         || await handleNoonaCard({interaction, discord: nextDiscord, settings, sage, publicBaseUrl: config.publicBaseUrl})
         || await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
       reactionRemoveHandler: (reaction, user) => readerActions.reaction(reaction, user, true),
@@ -1481,6 +1483,7 @@ export const createPortalRuntime = ({
           }
         }
         followNotifier = createFollowNotifier({
+          getSettings: () => settings,
           sage,
           discord,
           adminDiscord: appaDiscord || null,

@@ -1,3 +1,4 @@
+import {buildUpdateChannelPayload, deliverNews} from "./discord/communityNews.mjs";
 import {FOLLOW_NOTIFICATION_POLL_MS} from "./discord/constants.mjs";
 import {createDownloadAllDelivery} from "./downloadAllDelivery.mjs";
 import {createReleaseFeedDelivery} from "./releaseFeedDelivery.mjs";
@@ -553,32 +554,7 @@ export const buildReleaseChannelPayload = (notification = {}, publicBaseUrl = ""
   };
 };
 
-export const buildUpdateChannelPayload = (notification = {}, publicBaseUrl = "", brandName = "Scriptarr") => {
-  const summary = normalizeString(notification.summary, `Noona found a ${brandName} update.`);
-  const compareUrl = normalizeString(notification.compareUrl);
-  const components = compareUrl
-    ? [{
-      type: 1,
-      components: [{
-        type: 2,
-        style: 5,
-        label: "Technical details",
-        url: compareUrl
-      }]
-    }]
-    : [];
-  return {
-    content: "",
-    embeds: [{
-      title: `What’s new on ${brandName}`,
-      description: truncate(summary, 1600),
-      color: 0x8b5cf6,
-      fields: [],
-      footer: {text: "Site news • Noona"}
-    }],
-    components
-  };
-};
+export {buildUpdateChannelPayload};
 
 const deliverNotifications = async ({
   list,
@@ -810,6 +786,7 @@ export const createFollowNotifier = ({
   publicBaseUrl,
   requestCommand,
   getBrandName,
+  getSettings,
   pollMs = FOLLOW_NOTIFICATION_POLL_MS
 } = {}) => {
   let timer = null;
@@ -834,6 +811,10 @@ export const createFollowNotifier = ({
     inFlight = true;
     try {
       const canContinue = () => shouldContinue(pollGeneration);
+      if (sage?.listAnnouncements) {
+        await deliverNews({sage, discord, getSettings, publicBaseUrl, getBrandName, canContinue, logger})
+          .catch(() => logger?.warn?.("Community news poll unavailable."));
+      }
       if (!await followChapterDelivery.poll(canContinue)) await deliverNotifications({
         list: () => sage?.listFollowNotifications?.(),
         acknowledge: (id) => sage?.acknowledgeFollowNotification?.(id),
@@ -880,7 +861,7 @@ export const createFollowNotifier = ({
       if (!canContinue()) {
         return;
       }
-      await deliverUpdateChannelNotifications({
+      if (!sage?.listAnnouncements) await deliverUpdateChannelNotifications({
         list: () => sage?.listUpdateNotifications?.(),
         acknowledge: (id) => sage?.acknowledgeUpdateNotification?.(id),
         discord,

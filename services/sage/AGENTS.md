@@ -90,9 +90,9 @@ HTTP broker.
 - Public Noona chat helpers live in `lib/noonaChatService.mjs` and `lib/noonaChatMemory.mjs`. Keep durable memory
   summarized in Vault settings, reject obvious secrets, and keep the public proposal allowlist stricter than the admin
   AI page.
-- GitHub update digest prompt/guard logic lives in `lib/githubUpdateDigest.mjs`; if Noona tone changes, keep the
-  "real AI only" guard intact so degraded, disabled, empty, fallback, or raw metadata-shaped summaries stay pending
-  instead of being posted to Discord.
+- Keep community-news independent of image checks. Use communityNews.mjs for verified ranges,
+  announcementDelivery.mjs for staff decisions and receipts, and announcementState.mjs for revision guards.
+  AI can only order approved highlights. Never publish generated facts or raw commit messages.
 - Appa chat and review helpers live in `lib/appaChatService.mjs`. Keep review excerpts redacted, record correction
   delivery separately from recommendations, and never store raw Discord transcripts.
 - Durable state reads and writes go through `lib/vaultClient.mjs`, which is the Sage-side client for Vault's service

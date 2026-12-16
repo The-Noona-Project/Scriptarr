@@ -711,7 +711,8 @@ test("update channel payload keeps Noona summary clean and traceability behind b
   assert.equal(payload.embeds[0].description, "Noona tuned the reader so pages are ready before you turn them.");
   assert.deepEqual(payload.embeds[0].fields, []);
   assert.equal(payload.embeds[0].footer.text, "Site news • Noona");
-  assert.equal(payload.components[0].components[0].label, "Technical details");
+  assert.deepEqual(payload.components[0].components.map(button => button.url), ["https://pax-kun.com/", "https://pax-kun.com/library"]);
+  assert.doesNotMatch(JSON.stringify(payload), /github\.com/);
   assert.equal(payload.embeds[0].fields.some((field) => field.name === "Recent commits"), false);
   assert.equal(payload.embeds[0].fields.some((field) => field.name === "Included commits"), false);
   assert.doesNotMatch(JSON.stringify(payload), /abc123def456/);

@@ -188,3 +188,5 @@ Read this before editing Scriptarr.
 - Prefer Docker-based verification for cross-service work. `npm run docker:healthcheck` is the default smoke path for
   agents and contributors, while `npm run docker:test` remains the deeper end-to-end flow. `npm run docker:test:teardown`
   is the matching manual cleanup path when the deeper test stack is left running.
+
+- After production checks, record the verified SHA range, affected features, audience and reader-facing highlights as described in ServerAdmin.md. Keep maintenance silent. Never report a push or a build as deployed.

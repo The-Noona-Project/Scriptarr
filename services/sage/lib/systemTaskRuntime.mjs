@@ -4,7 +4,8 @@
 
 import {buildAdminQueuePayload} from "./buildAdminQueuePayload.mjs";
 import {appendDurableEvent, buildServiceActor} from "./adminEvents.mjs";
-import {createGithubUpdateDigestService, githubAnnouncementStatus, GITHUB_UPDATE_DIGEST_SETTING_KEY} from "./githubUpdateDigest.mjs";
+import {createCommunityNews} from "./communityNews.mjs";
+import {githubAnnouncementStatus, GITHUB_UPDATE_DIGEST_SETTING_KEY} from "./githubUpdateDigest.mjs";
 import {defaultSystemTimezone, getNextCronRuns, normalizeCronSchedule, normalizeString, validateCronExpression} from "./systemCron.mjs";
 import {buildSystemStatusPayload} from "./systemStatusRegistry.mjs";
 import {runUnavailableRequestSweep} from "./unavailableRequestSweep.mjs";
@@ -160,6 +161,14 @@ const DEFAULT_TASKS = Object.freeze([
     enabled: true
   },
   {
+    taskId: "community-news",
+    label: "Community announcements",
+    description: "Check verified deployments for community news.",
+    cronExpression: "0 */6 * * *",
+    timezone: "America/Los_Angeles",
+    enabled: true
+  },
+  {
     taskId: "update-check",
     label: "Update check",
     description: "Ask Warden to refresh managed image update availability.",
@@ -215,7 +224,7 @@ export const createSystemTaskRuntime = ({
   serviceJson,
   logger,
   readRequestWorkflowSettings,
-  githubUpdateDigest = createGithubUpdateDigestService({config, vaultClient, serviceJson, logger})
+  githubUpdateDigest = createCommunityNews({config, vaultClient, serviceJson, logger})
 }) => {
   const runningTaskIds = new Set();
   let timer = null;
@@ -243,7 +252,7 @@ export const createSystemTaskRuntime = ({
         return [definition.taskId, {
           ...definition,
           ...configured,
-          timezone: normalizeString(configured.timezone, timezone)
+          timezone: normalizeString(configured.timezone, definition.timezone || timezone)
         }];
       }))
     };
@@ -264,13 +273,14 @@ export const createSystemTaskRuntime = ({
     const schedule = normalizeCronSchedule(definition, definition);
     const runs = await listTaskRuns(definition.taskId);
     const lastRun = runs[0] || null;
-    const announcement = definition.taskId === "update-check"
+    const announcement = definition.taskId === "community-news"
       ? githubAnnouncementStatus((await vaultClient.getSetting(GITHUB_UPDATE_DIGEST_SETTING_KEY))?.value || {}) : null;
     return {
       taskId: definition.taskId,
       label: definition.label,
-      description: definition.description + (announcement?.status === "pending-summary"
-        ? ` Announcement blocked: ${announcement.reason}. Next summary retry: ${announcement.nextRetryAt}.` : ""),
+      description: definition.description + (announcement?.reason
+        ? " Announcement blocked: " + announcement.reason + ". " + (announcement.nextRetryAt ? "Next retry " + announcement.nextRetryAt : "Review required.")
+        : announcement ? " Status: " + announcement.status + "." : "") + (announcement?.staffDelivery ? " Staff alert: " + announcement.staffDelivery : ""),
       ...(announcement ? {announcement} : {}),
       enabled: schedule.enabled,
       cronExpression: schedule.cronExpression,
@@ -347,26 +357,27 @@ export const createSystemTaskRuntime = ({
     };
   };
 
-  const executeTaskWork = async (taskId, {summaryRetry = false} = {}) => {
+  const executeTaskWork = async (taskId, {summaryRetry = false, scheduledAt} = {}) => {
     switch (taskId) {
       case "health-status-snapshot": {
         const status = await buildSystemStatusPayload({config, serviceJson, includeChecks: true});
         return {summary: status.summary};
       }
       case "update-check": {
-        const result = summaryRetry ? {ok: true, payload: {}}
-          : await serviceJson(config.wardenBaseUrl, "/api/updates/check", {method: "POST", body: {services: []}});
+        const result = await serviceJson(config.wardenBaseUrl, "/api/updates/check", {method: "POST", body: {services: []}});
         if (!result.ok) {
           throw new Error(result.payload?.error || "Warden update check failed.");
         }
-        const digest = await (summaryRetry ? githubUpdateDigest.retryPendingSummary() : githubUpdateDigest.checkForNewCommits());
-        if (digest.status === "pending-summary") {
-          const error = new Error("Update announcement is blocked while the AI summary is rewritten. See Update check for the reason and next retry time.");
+        return result.payload;
+      }
+      case "community-news": {
+        const digest = await (summaryRetry ? githubUpdateDigest.retryPendingSummary() : githubUpdateDigest.checkForNewCommits({scheduledAt}));
+        if (["pending-summary", "blocked"].includes(digest.status)) {
+          const error = new Error("Community announcement is blocked. See Community announcements for retry details.");
           error.result = {githubUpdateDigest: digest};
           throw error;
         }
         return {
-          ...result.payload,
           githubUpdateDigest: digest,
           message: digest.message
         };
@@ -404,7 +415,7 @@ export const createSystemTaskRuntime = ({
     }
   };
 
-  const runTask = async (taskId, {manual = false, actor = null, summaryRetry = false} = {}) => {
+  const runTask = async (taskId, {manual = false, actor = null, summaryRetry = false, scheduledAt} = {}) => {
     const definition = taskById.get(taskId);
     if (!definition) {
       const error = new Error("Unknown system task.");
@@ -420,31 +431,31 @@ export const createSystemTaskRuntime = ({
     const jobId = `${JOB_KIND}-${taskId}-${Date.now()}`;
     const startedAt = new Date().toISOString();
     runningTaskIds.add(taskId);
-    await vaultClient.upsertJob(jobId, {
-      ownerService: OWNER_SERVICE,
-      kind: JOB_KIND,
-      label: definition.label,
-      status: "running",
-      percent: 5,
-      message: manual ? "Manual task run started." : "Scheduled task run started.",
-      requestedBy: actor?.actorId || "scriptarr-sage",
-      payload: {
-        taskId,
-        manual
-      },
-      createdAt: startedAt,
-      updatedAt: startedAt
-    });
-    await vaultClient.upsertJobTask(jobId, taskId, {
-      label: definition.label,
-      status: "running",
-      percent: 5,
-      message: "Running task action.",
-      sortOrder: 0
-    });
-
     try {
-      const result = await executeTaskWork(taskId, {summaryRetry});
+      await vaultClient.upsertJob(jobId, {
+        ownerService: OWNER_SERVICE,
+        kind: JOB_KIND,
+        label: definition.label,
+        status: "running",
+        percent: 5,
+        message: manual ? "Manual task run started." : "Scheduled task run started.",
+        requestedBy: actor?.actorId || "scriptarr-sage",
+        payload: {
+          taskId,
+          manual
+        },
+        createdAt: startedAt,
+        updatedAt: startedAt
+      });
+      await vaultClient.upsertJobTask(jobId, taskId, {
+        label: definition.label,
+        status: "running",
+        percent: 5,
+        message: "Running task action.",
+        sortOrder: 0
+      });
+
+      const result = await executeTaskWork(taskId, {summaryRetry, scheduledAt});
       const completedAt = new Date().toISOString();
       const completedMessage = normalizeString(result?.message, "Task completed.");
       await vaultClient.upsertJobTask(jobId, taskId, {
@@ -547,10 +558,30 @@ export const createSystemTaskRuntime = ({
     });
   };
 
+  const initialNewsWindow = new Date(Date.now() - 120000).toISOString();
+  let newsCron;
   const runDueTasks = async () => {
     const schedules = await readSchedules();
     const now = new Date();
+    // A failed or slow host check cannot prevent discovery, even after a missed cron window.
+    const newsTask = schedules.tasks["community-news"];
+    if (newsTask.enabled && !runningTaskIds.has("community-news")) {
+      try {
+        const state = (await vaultClient.getSetting(GITHUB_UPDATE_DIGEST_SETTING_KEY))?.value || {};
+        const from = state.news?.window || newsTask.lastScheduledAt || state.lastCheckedAt || initialNewsWindow;
+        const key = [from, newsTask.cronExpression, newsTask.timezone].join("/");
+        if (newsCron?.key !== key) newsCron = {key, next: getNextCronRuns(newsTask.cronExpression,
+          {timezone: newsTask.timezone, from, count: 1})[0]};
+        const retry = githubAnnouncementStatus(state, now.getTime()).retryDue;
+        const due = Date.parse(newsCron.next) <= now.getTime() && !(Date.parse(state.news?.lease?.until) > now.getTime());
+        if (due || retry) {
+          void runTask("community-news", {summaryRetry: !due, scheduledAt: due ? new Date(Math.floor(now.getTime() / 60000) * 60000).toISOString() : undefined})
+            .catch(() => logger?.warn?.("Community announcement job persistence failed."));
+        }
+      } catch {logger?.warn?.("Community announcement schedule unavailable.");}
+    }
     for (const task of Object.values(schedules.tasks)) {
+      if (task.taskId === "community-news") continue;
       if (!task.enabled || runningTaskIds.has(task.taskId)) {
         continue;
       }
@@ -574,15 +605,6 @@ export const createSystemTaskRuntime = ({
           error
         });
       });
-    }
-    const updateTask = schedules.tasks["update-check"];
-    if (updateTask?.enabled && !runningTaskIds.has("update-check") && githubUpdateDigest.retryPendingSummary) {
-      const state = (await vaultClient.getSetting(GITHUB_UPDATE_DIGEST_SETTING_KEY))?.value || {};
-      if (githubAnnouncementStatus(state).retryDue && !runningTaskIds.has("update-check")) {
-        void runTask("update-check", {summaryRetry: true}).catch(error => {
-          logger?.warn?.("Announcement summary retry failed before job persistence.", {error});
-        });
-      }
     }
   };
 

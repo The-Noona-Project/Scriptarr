@@ -43,3 +43,12 @@ Reports edit their durable Discord message when state or outcomes change. Button
 Staff confirmations persist an `executionApproval` snapshot. Plan and claim both fence its policy, target roles and allowed actions; delivery uses the reviewed timeout duration. Mark mismatches `executionBlocked` and expose a fresh preview control. Portal's internal `changed` action durably fences an edited source, removes its active strike and requires a fresh assessment. Superseding a case still permits separately approved removal of its verified Appa-owned timeout.
 
 Moderation case revisions are serialized by original message identity. Superseded decisions cannot be approved or claimed and do not add duplicate strikes. Keep previous cases and delivery receipts for their retention period. Update digest formatting may be normalized or retried once, but degraded-provider and metadata guards remain authoritative.
+
+## Community news
+
+Record contiguous verified ranges after production smoke. Keep administrative changes out of public notes.
+Sage compares all pages and leases discovery separately from Warden. Vault guards the shared setting by revision.
+Portal checks the channel and actor on each staff action. A send attempt is persisted before Discord.
+Only definitive rejections allow a fresh send. Unknown outcomes reconcile by nonce or matching Noona message.
+Persist channel and message IDs before acknowledgement. Edit the same staff card on recovery.
+Keep the public posted SHA distinct from the silent processing baseline.
