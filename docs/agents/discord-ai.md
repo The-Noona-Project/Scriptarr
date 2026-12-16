@@ -15,6 +15,10 @@ Legacy owner-only downloadall DM parsing remains separate and takes precedence o
 The gateway dispatches every message to its DM callback: operational DM adapters must explicitly reject guild events,
 leaving mention checks and co-mention ownership to the guild handlers. Otherwise a guild mention can produce three reports.
 
+Portal matches short, whole conversational progress questions in `operationalChat.mjs` only for verified private
+contexts. Ambiguous prompts offer `ops:overview:0` without fetching a report. The click uses the same fresh staff
+and channel checks as Refresh. Unverified casual prompts fall through to the normal conversation policy.
+
 Portal renders Sage's existing `operationalReport` as a single dashboard. The `ops:` buttons carry only a view and
 page. Check the originating bot, channel, age and current clicker, including a second permission check after collection.
 Guild drill-downs must be ephemeral. Retry as text only on definitive embed rejection. Never convert a transport

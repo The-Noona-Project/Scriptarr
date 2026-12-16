@@ -47,8 +47,17 @@ const noPing = {parse: [], repliedUser: false};
 const isDm = event => !event.guildId && !event.inGuild?.();
 const blockedDm = error => [50007, 50278].includes(error?.code);
 
+// Match whole questions only. Ordinary conversation still belongs to the chat handlers.
+function casualIntent(prompt) {
+  const text = prompt.toLowerCase().replace(/’/g, "'").replace(/[?!.,]+/g, " ").trim()
+    .replace(/\s+/g, " ").replace(/^(?:hey )?(?:noona(?: ai)?|appa) /, "").replace(/ (?:noona(?: ai)?|appa|please)$/, "");
+  if (/^(?:how (?:are )?we doing|how(?:'s| is) (?:the )?[a-z] run(?: going)?|(?:is )?anything stuck)$/.test(text)) return "report";
+  if (/^(?:give me an update|(?:can i get )?an update|any updates?|status|progress|how(?:'s| is) it going)$/.test(text)) return "offer";
+  return "";
+}
+
 // The component clicker, never the original request author, must pass both checks.
-async function collect({getSettings, sage, persona}, event, user, prompt) {
+async function collect({getSettings, sage, persona}, event, user, prompt, offer = false) {
   const dm = isDm(event), settings = getSettings() || {};
   const guild = dm ? await event.client.guilds.fetch(settings.guildId) : event.guild;
   if (!settings.guildId || guild?.id !== settings.guildId) throw new Error("Wrong guild");
@@ -62,6 +71,7 @@ async function collect({getSettings, sage, persona}, event, user, prompt) {
   };
   const verified = await verify();
   if (!verified.privateChannel) return {status: "restricted", text: "Please ask in an approved staff channel or DM " + persona + " for a private operational report."};
+  if (offer) return {status: "offer"};
   const method = persona === "Appa" ? sage.appaChat : sage.noonaChat;
   let response;
   try {
@@ -80,6 +90,11 @@ async function collect({getSettings, sage, persona}, event, user, prompt) {
 }
 
 async function deliver(send, result, options = {}) {
+  if (result.status === "offer") {
+    await send({content: "Looking for download and conversion progress?", allowedMentions: noPing,
+      components: [{type: 1, components: [{type: 2, style: 1, label: "Open dashboard", custom_id: "ops:overview:0"}]}]});
+    return;
+  }
   if (!result.report) {
     await send({content: (result.text || unavailable).slice(0, 1950), allowedMentions: noPing});
     return;
@@ -104,15 +119,18 @@ export const createOperationalChatHandler = ({getSettings, sage, persona = "Noon
     const conversationKey = [getSettings()?.guildId, message.channelId || message.channel?.id, message.author.id].join(":");
     for (const [id, at] of followups) if (clock() - at > 300000) followups.delete(id);
     while (followups.size > 500) followups.delete(followups.keys().next().value);
-    if (!isDiscordOperationalPrompt(prompt) && !(isDiscordOperationalFollowup(prompt) && followups.has(conversationKey))) return false;
+    const direct = isDiscordOperationalPrompt(prompt) || (isDiscordOperationalFollowup(prompt) && followups.has(conversationKey));
+    const casual = direct ? "" : casualIntent(prompt);
+    if (!direct && !casual) return false;
     const record = status => onRuntimeEvent?.({type: "operations-delivery", persona, dm, status});
-    const result = await collect({getSettings, sage, persona}, message, message.author, prompt)
+    const result = await collect({getSettings, sage, persona}, message, message.author, prompt, casual === "offer")
       .catch(() => ({status: "restricted", text: denied}));
+    if (casual && result.status === "restricted") return false;
     followups.delete(conversationKey);
     try {
       await deliver(payload => message.reply(payload), result);
       if (result.status === "verified") followups.set(conversationKey, clock());
-      record(result.status === "verified" ? "delivered" : result.status);
+      record(["verified", "offer"].includes(result.status) ? "delivered" : result.status);
     } catch (error) {
       record(dm && blockedDm(error) ? "discord-dm-rejected" : "delivery-unconfirmed");
     }

@@ -16,6 +16,11 @@ ETAs. Operational chat cannot execute commands. Existing owner-only downloadall 
 staff-approved moderation retain their permissions. Reading a report never changes the run, capacity or parity check.
 DM adapters accept only actual DMs, so mentioning one bot in a guild does not also invoke either bot’s DM status path.
 
+For a dedicated status room, restrict visibility to staff and add the channel to both bots’ mention lists.
+Test “How are we doing?” for a direct report and “Give me an update” for an **Open dashboard** prompt in a fresh DM.
+Keep the roles panel and release feeds together with matching permissions. Allow Readers to view and read history,
+deny posting and thread creation, and use notification roles only for mentions.
+
 Refresh updates the overview. Staff-channel drill-downs are private to the clicker. DMs update in place.
 Buttons expire after 15 minutes. For friendly host names, the optional Portal image build argument
 `SCRIPTARR_MACHINE_LABELS` accepts a JSON object mapping worker names and `Download coordinator` to display names.

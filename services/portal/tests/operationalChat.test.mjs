@@ -35,6 +35,29 @@ for (const persona of ["Noona", "Appa"]) test(`${persona} verifies Helper member
   assert.equal(f.calls[0].operationalAccess.staffChannelVerified, true); assert.match(f.replies[0].content, /Verified report/);
 });
 
+for (const persona of ["Noona", "Appa"]) test(`${persona} handles casual staff progress and offers a dashboard for ambiguous requests`, async () => {
+  const f = fixture({dm: true}), handler = createOperationalChatHandler({getSettings: () => f.settings, sage: f.sage, persona});
+  for (const prompt of ["How we doing Noona?", "How are we doing?", "How’s the B run?", "Anything stuck?", "How are the workers doing?"]) {
+    assert.equal(await handler(f.message, prompt), true);
+    assert.equal(f.calls.at(-1).message, prompt);
+    assert.equal(f.calls.at(-1).operationalRequest, true);
+  }
+  const fresh = createOperationalChatHandler({getSettings: () => f.settings, sage: f.sage, persona});
+  assert.equal(await fresh(f.message, "Give me an update."), true);
+  assert.equal(f.calls.length, 5);
+  assert.equal(f.replies.at(-1).components[0].components[0].custom_id, "ops:overview:0");
+  assert.equal(await fresh(f.message, "How are we doing on trivia?"), false);
+});
+
+test("casual prompts in public or without verified membership leave chat untouched", async () => {
+  for (const options of [{publicChannel: true}, {dm: true, role: "reader"}, {dm: true, fetchFails: true}]) {
+    const f = fixture(options), handler = createOperationalChatHandler({getSettings: () => f.settings, sage: f.sage});
+    for (const prompt of ["How are we doing?", "Any updates?"]) assert.equal(await handler(f.message, prompt), false);
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.replies.length, 0);
+  }
+});
+
 test("public channels receive direction only, with no operational query", async () => {
   const f = fixture({publicChannel: true}), handler = createOperationalChatHandler({getSettings: () => f.settings, sage: f.sage});
   await handler(f.message); assert.equal(f.calls.length, 0); assert.match(f.replies[0].content, /approved staff channel/);
