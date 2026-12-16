@@ -15,6 +15,11 @@ Legacy owner-only downloadall DM parsing remains separate and takes precedence o
 The gateway dispatches every message to its DM callback: operational DM adapters must explicitly reject guild events,
 leaving mention checks and co-mention ownership to the guild handlers. Otherwise a guild mention can produce three reports.
 
+Portal renders Sage's existing `operationalReport` as a single dashboard. The `ops:` buttons carry only a view and
+page. Check the originating bot, channel, age and current clicker, including a second permission check after collection.
+Guild drill-downs must be ephemeral. Retry as text only on definitive embed rejection. Never convert a transport
+timeout to an access denial or post a second message on ambiguous delivery. Keep runtime receipts to status and time.
+
 Portal owns gateway events, fresh member lookups, supported Discord CDN media retrieval, card rendering and Discord actions. Sage owns conversation context, personal reading signals, deterministic recommendation selection, access policy, moderation cases and all action receipts. Oracle generates bounded text and local moderation assessments only. Vault remains the sole durable store.
 
 The additive Portal-to-Sage `/api/internal/portal/ai/*` interfaces cover assess, pending reconciliation, cases, decide, plan, claim and receipt. Actions are keyed by case/action and claimed before sending. Accepted or unknown deliveries never start over; report reconciliation matches the original Appa case footer. Unknown outcomes must remain inspectable. A case is keyed by guild/message/direction so edits cannot create extra strikes. Owner and role checks bind to fresh Discord membership, never names or model output. Noona's generated mistakes cannot create user strikes.

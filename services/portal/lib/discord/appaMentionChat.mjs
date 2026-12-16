@@ -82,7 +82,7 @@ export const createAppaMentionHandler = ({
   buildExtraPayload,
   aiQueue = defaultAppaAiQueue
 }) => {
-  const operationalChat = createOperationalChatHandler({getSettings, sage, persona: "Appa"});
+  const operationalChat = createOperationalChatHandler({getSettings, sage, persona: "Appa", onRuntimeEvent});
   return async (message) => {
   const settings = getSettings?.() || {};
   const appa = settings.appa || {};

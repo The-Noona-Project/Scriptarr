@@ -146,6 +146,7 @@ export const createPortalApp = async ({
         splitEnabled: state.splitEnabled,
         appa: state.appa,
         lastDirectMessageReceivedAt: state.lastDirectMessageReceivedAt,
+        operationalDelivery: state.operationalDelivery,
         lastDownloadAllHandledAt: state.lastDownloadAllHandledAt,
         lastDownloadAllError: state.lastDownloadAllError,
         lastDownloadAllSource: state.lastDownloadAllSource,

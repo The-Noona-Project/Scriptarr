@@ -94,7 +94,7 @@ export const createNoonaMentionHandler = ({
   publicBaseUrl = "",
   aiQueue = defaultNoonaAiQueue
 }) => {
-  const operationalChat = createOperationalChatHandler({getSettings, sage, persona: "Noona"});
+  const operationalChat = createOperationalChatHandler({getSettings, sage, persona: "Noona", onRuntimeEvent});
   return async (message, {operationsOnly = false} = {}) => {
   if (operationsOnly && message?.author?.bot) return false;
   const settings = getSettings?.() || {};

@@ -13,6 +13,10 @@ COPY services/portal ./services/portal
 
 WORKDIR /app/services/portal
 
+# Optional display names only. Never use labels to route work or grant access.
+ARG SCRIPTARR_MACHINE_LABELS={}
+ENV SCRIPTARR_MACHINE_LABELS=$SCRIPTARR_MACHINE_LABELS
+
 EXPOSE 3003
 
 CMD ["npm", "start"]
