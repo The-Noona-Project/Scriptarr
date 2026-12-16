@@ -1,6 +1,7 @@
 /**
  * @file Durable Discord trivia helpers owned by Sage.
  */
+import {communityState} from "./community.mjs";
 import {addTriviaScore, triviaPeriods, triviaTotals} from "./portalTriviaProgress.mjs";
 
 const TRIVIA_STATE_KEY = "portal.trivia.state";
@@ -99,6 +100,7 @@ const normalizeRound = (round = {}) => ({
   correctChoice: normalizeString(round.correctChoice),
   artwork: normalizeObject(round.artwork, null),
   delivery: normalizeObject(round.delivery, {}),
+  alertRoleId: normalizeString(round.alertRoleId),
   channelId: normalizeString(round.channelId),
   score: normalizeObject(round.score, null),
   createdBy: normalizeString(round.createdBy, "scriptarr")
@@ -120,6 +122,7 @@ const normalizeGuess = (guess = {}) => ({
 
 const normalizeScoreEvent = (event = {}) => ({
   id: normalizeString(event.id),
+  mode: normalizeString(event.mode),
   roundId: normalizeString(event.roundId),
   discordUserId: normalizeString(event.discordUserId),
   username: normalizeString(event.username, "Discord user"),
@@ -136,6 +139,7 @@ const normalizeState = (value = {}) => {
   return {
     version: 2,
     revision: normalizeInteger(state.revision),
+    modeTotals: normalizeObject(state.modeTotals, {}),
     totals: triviaTotals(state),
     roundSequence: normalizeInteger(state.roundSequence, normalizeArray(state.rounds).length),
     deliveries: normalizeObject(state.deliveries, {}),
@@ -440,7 +444,8 @@ const windowStartFor = (windowName, at = new Date()) => {
   return start;
 };
 
-const buildLeaderboard = (state, windowName = "daily", limit = 10) => {
+/** Rank a persisted period without resetting scores. */
+export const buildLeaderboard = (state, windowName = "daily", limit = 10) => {
   const normalizedWindow = ["daily", "weekly", "monthly", "all"].includes(windowName) ? windowName : "daily";
   const key = triviaPeriods()[normalizedWindow];
   const bucket = triviaTotals(state)[normalizedWindow];
@@ -630,10 +635,13 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       const choices = [selected, ...unique].sort(() => Math.random() - .5).map((t, index) => ({key: String(index), label: t.title, titleId: t.titleId}));
       const startedAt = new Date();
       const expiresAt = new Date(startedAt.getTime() + normalizeInteger(settings.roundDurationMinutes, 20) * 60 * 1000);
+      const guild = await communityState(vaultClient);
+      const game = selectedMode === "choice" && choices.length !== 4 ? "summary" : selectedMode;
       const round = normalizeRound({
         ...selected,
-        mode: selectedMode === "choice" && choices.length !== 4 ? "summary" : selectedMode,
-        channelId: settings.channelId,
+        mode: game,
+        channelId: guild.enabled ? guild.policy.channels[game] : settings.channelId,
+        alertRoleId: guild.enabled ? guild.policy.roles[game] : settings.alertRoleId,
         choices: selectedMode === "choice" && choices.length === 4 ? choices : [],
         correctChoice: choices.find(c => c.titleId === selected.titleId)?.key,
         id: `trivia_${startedAt.getTime().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
@@ -749,6 +757,7 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
       const scoreEvent = normalizeScoreEvent({
         id: `score_${ended.id}_${discordUserId}`,
         roundId: ended.id,
+        mode: ended.mode,
         discordUserId,
         username,
         ...score,
@@ -759,6 +768,7 @@ export const createPortalTriviaService = ({config, vaultClient, serviceJson, rea
         activeRoundId: "",
         rounds: state.rounds.map((round) => round.id === ended.id ? ended : round),
         guesses: [...state.guesses, guess],
+        modeTotals: {...state.modeTotals,[ended.mode]:addTriviaScore(state.modeTotals[ended.mode],scoreEvent)},
         totals: addTriviaScore(state.totals, scoreEvent),
         scoreEvents: [...state.scoreEvents, scoreEvent],
         nextRoundAfter: nextRoundAfter(settings)

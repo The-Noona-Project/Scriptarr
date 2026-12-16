@@ -1,6 +1,9 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerInternalBrokerRoutes.mjs.
  */
+import {trustedMetadata} from "./communityRequests.mjs";
+import {buildLeaderboard} from "./portalTrivia.mjs";
+import {community,communityState,allowed} from "./community.mjs";
 import {randomUUID} from "node:crypto";
 import {registerDiscordWorkflowRoutes} from "./registerDiscordWorkflowRoutes.mjs";
 import {createDownloadAllBroker, downloadAllRequestIdError, registerDownloadAllNotificationRoutes} from "./downloadAllBroker.mjs";
@@ -1091,6 +1094,16 @@ export const registerInternalBrokerRoutes = (app, {
   serviceJson,
   logger
 }) => {
+  app.post("/api/internal/portal/community/:action",withService(requireService,["scriptarr-portal"],async(req,res)=>{
+    if(req.params.action==="boards"){
+      const state=(await vaultClient.getSetting("portal.trivia.state"))?.value||{};
+      return res.json(Object.fromEntries(["overall","summary","cover","choice"].map(key=>{
+        const scores=key==="overall"?state:{totals:state.modeTotals?.[key]||{}};
+        return [key,{weekly:buildLeaderboard(scores,"weekly").rows,all:buildLeaderboard(scores,"all").rows}];
+      })));
+    }
+    res.json(await community(vaultClient,req.params.action,req.body||{}));
+  }));
   registerRavenIngestBroker(app, {config, vaultClient, requireService});
   const releaseFeed = registerReleaseFeedRoutes(app, {config, vaultClient, requireService, logger});
   const readerEngagement = registerReaderEngagementRoutes(app, {config, vaultClient, requireService});
@@ -2037,7 +2050,7 @@ export const registerInternalBrokerRoutes = (app, {
   }));
 
   app.post("/api/internal/portal/requests/download-options", withService(requireService, ["scriptarr-portal"], async (req, res) => {
-    const selectedMetadata = normalizeObject(req.body?.selectedMetadata);
+    const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata));
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
       res.status(400).json({error: "selectedMetadata with provider and providerSeriesId is required."});
       return;
@@ -2050,12 +2063,13 @@ export const registerInternalBrokerRoutes = (app, {
   }));
 
   const handlePortalRequestCreate = async (req, res, requestedBy) => {
+    if(!await allowed(vaultClient,requestedBy))return res.status(403).json({error:"Claim Reader in #roles before requesting a title."});
     if (!requestedBy) {
       res.status(400).json({error: "requestedBy is required."});
       return;
     }
 
-    const selectedMetadata = normalizeObject(req.body?.selectedMetadata);
+    const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata));
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
       res.status(400).json({error: "selectedMetadata with provider and providerSeriesId is required."});
       return;
@@ -2072,7 +2086,7 @@ export const registerInternalBrokerRoutes = (app, {
 
     const effectiveMetadata = normalizeObject(downloadResolution.payload?.selectedMetadata, selectedMetadata) || selectedMetadata;
     const requestWorkflow = await readRequestWorkflowSettings();
-    const autoSelectedDownload = requestWorkflow.autoApproveAndDownload
+    const autoSelectedDownload = requestWorkflow.autoApproveAndDownload && !(await communityState(vaultClient)).enabled
       ? selectAutoApproveDownload(downloadResolution.payload?.results)
       : null;
     const hasConcreteOptions = normalizeArray(downloadResolution.payload?.results).length > 0;
@@ -2132,7 +2146,7 @@ export const registerInternalBrokerRoutes = (app, {
         details: {
           query: normalizeString(req.body?.query),
           selectedMetadata: effectiveMetadata,
-          selectedDownload: autoSelectedDownload,
+          selectedDownload: autoSelectedDownload || ((await communityState(vaultClient)).enabled ? selectAutoApproveDownload((downloadResolution.payload?.results||[]).filter(x=>x.nsfw===false)) : null),
           availability: nextAvailability,
           sourceFoundOptions: [],
           readerPreferences:{generation:randomUUID(),followWhenReady:req.body?.followWhenReady!==false}

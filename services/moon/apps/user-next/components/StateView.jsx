@@ -16,7 +16,7 @@ import {useMoonChrome} from "./MoonChromeContext.jsx";
  */
 export const LoadingView = ({label = ""}) => {
   const {branding} = useMoonChrome();
-  const siteName = branding?.siteName || "Scriptarr";
+  const siteName = branding?.siteName || "Library";
   return (
     <section className="moon-panel moon-state-panel">
       <div className="moon-kicker">Loading</div>
@@ -34,7 +34,7 @@ export const LoadingView = ({label = ""}) => {
  */
 export const ErrorView = ({title = "", detail = "Refresh the page or try again in a moment.", onRetry}) => {
   const {branding} = useMoonChrome();
-  const siteName = branding?.siteName || "Scriptarr";
+  const siteName = branding?.siteName || "Library";
   return (
     <section className="moon-panel moon-state-panel moon-state-panel-error">
       <div className="moon-kicker">Error</div>

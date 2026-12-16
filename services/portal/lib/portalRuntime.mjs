@@ -1,3 +1,4 @@
+import {createCommunity} from "./discord/community.mjs";
 import {handleNewsInteraction} from "./discord/communityNews.mjs";
 import {createModerationRuntime} from "./discord/moderationRuntime.mjs";
 import {handleNoonaCard} from "./discord/noonaCards.mjs";
@@ -334,6 +335,7 @@ export const createPortalRuntime = ({
   let followNotifier = null;
   let onboardingRuntime;
   let guildMemberIntentDenied = false;
+  const community=createCommunity({sage,getClient:()=>discord?.client,logger,publicBaseUrl:config.publicBaseUrl});
   let triviaRuntime = null;
   const noonaAiQueue = createAiResponseQueue();
   const appaAiQueue = createAiResponseQueue();
@@ -461,6 +463,7 @@ export const createPortalRuntime = ({
     await followNotifier?.stop?.();
     followNotifier = null;
     onboardingRuntime?.stop();
+    community.stop();
     triviaRuntime?.stop?.();
     triviaRuntime = null;
     for (const client of trackedDiscordClients) {
@@ -493,6 +496,8 @@ export const createPortalRuntime = ({
   const commands = createCommands("all");
   const noonaCommands = filterCommandMap(createCommands("reader"), NOONA_SPLIT_COMMANDS);
   const appaCommands = filterCommandMap(createCommands("admin"), APPA_SPLIT_COMMANDS);
+  community.register(commands);
+  community.register(appaCommands);
 
   const roleManager = createRoleManager({
     getSettings: () => settings
@@ -1241,7 +1246,7 @@ export const createPortalRuntime = ({
       token: config.discordToken,
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
-      componentHandler: async interaction => await handleOperationsButton(interaction, operations)
+      componentHandler: async interaction => await community.handle(interaction) || await handleOperationsButton(interaction, operations)
         || await handleNewsInteraction(interaction, operations)
         || await handleNoonaCard({interaction, discord: nextDiscord, settings, sage, publicBaseUrl: config.publicBaseUrl})
         || await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
@@ -1310,6 +1315,7 @@ export const createPortalRuntime = ({
     }
 
     const sync = await nextDiscord.login();
+    await community.start();
     onboardingRuntime?.stop();
     onboardingRuntime = createOnboardingRuntime({discord: nextDiscord, sage, getSettings: () => settings, publicBaseUrl: config.publicBaseUrl, getBrandName: () => brandName, logger});
     if (enableGuildMemberEvents) await onboardingRuntime.start();
@@ -1496,7 +1502,7 @@ export const createPortalRuntime = ({
         triviaRuntime = createTriviaRuntime({
           sage,
           discord,
-          getSettings: () => settings,
+          getSettings: () => community.games(settings),
           logger,
           onRuntimeEvent: recordRuntimeEvent
         });

@@ -1,6 +1,8 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {trustedMetadata,verifiedSource,reconcileDispatch} from "./communityRequests.mjs";
+import {communityState} from "./community.mjs";
 import {recordDeployment} from "./communityNews.mjs";
 import {registerBulkContinuationRoutes} from "./registerBulkContinuationRoutes.mjs";
 import {withReadingGeneration} from "./readingGeneration.mjs";
@@ -601,6 +603,8 @@ const toRequestSummary = (request = {}, userIndex = new Map()) => {
       normalizeString(selectedDownload?.coverUrl, normalizeString(selectedMetadata?.coverUrl))
     ),
     details: {
+      dispatch:details.dispatch,
+      discordEvidence:details.discordEvidence,
       query: normalizeString(details.query),
       selectedMetadata,
       selectedDownload,
@@ -1837,6 +1841,7 @@ export const registerMoonV3Routes = (app, {
         providerId: normalizeString(selectedDownload.providerId),
         requestId: String(requestId),
         requestedBy,
+        ...(requestSummary.source==="external_api"?{priority:"low"}:{}),
         selectedMetadata: requestSummary.details?.selectedMetadata || null,
         selectedDownload
       }
@@ -2869,8 +2874,20 @@ export const registerMoonV3Routes = (app, {
       return;
     }
 
-    const selectedMetadata = normalizeObject(req.body?.selectedMetadata, existing.details?.selectedMetadata) || existing.details?.selectedMetadata;
-    const selectedDownload = normalizeObject(req.body?.selectedDownload, existing.details?.selectedDownload) || existing.details?.selectedDownload;
+    const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata, existing.details?.selectedMetadata) || existing.details?.selectedMetadata);
+    let selectedDownload = normalizeObject(req.body?.selectedDownload, existing.details?.selectedDownload) || existing.details?.selectedDownload;
+    const moderated=(await communityState(vaultClient)).enabled;
+    if(moderated && existing.details?.dispatch){
+      const recovered=await reconcileDispatch(vaultClient,existing);
+      if(!recovered || !["pending","unavailable"].includes(existing.status))return res.status(409).json({error:"Already sent for processing. Check the task before taking further action."});
+      const request=await markRequestQueuedAfterRaven({requestId:existing.id,requestSummary:existing,queueResult:recovered,expectedRevision:existing.revision,actor:req.user.username,eventMessage:"Recovered approved download."});
+      return res.status(202).json({request,queue:recovered.payload});
+    }
+    if(moderated && selectedDownload){
+      if(!["pending","unavailable"].includes(existing.status))return res.status(409).json({error:"This request has already been decided."});
+      const options=await fetchDownloadOptions({query:existing.details?.query||existing.title,selectedMetadata});
+      selectedDownload=verifiedSource(selectedMetadata,selectedDownload,options.results);
+    }
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
       res.status(400).json({error: "A concrete metadata match is required."});
       return;
@@ -2911,9 +2928,10 @@ export const registerMoonV3Routes = (app, {
         notes: normalizeString(req.body?.notes, existing.notes),
         status: "pending",
         actor: req.user.username,
-        expectedRevision: normalizeExpectedRequestRevision(req.body?.expectedRevision),
+        expectedRevision: normalizeExpectedRequestRevision(req.body?.expectedRevision??existing.revision),
         appendStatusEvent: false,
         detailsMerge: {
+          ...(moderated?{dispatch:{actor:req.user.discordUserId,at:new Date().toISOString()}}:{}),
           query: normalizeString(req.body?.query, existing.details?.query),
           selectedMetadata,
           selectedDownload,
@@ -3081,8 +3099,20 @@ export const registerMoonV3Routes = (app, {
       return;
     }
 
-    const selectedMetadata = normalizeObject(req.body?.selectedMetadata) || existing.details?.selectedMetadata;
-    const selectedDownload = normalizeObject(req.body?.selectedDownload);
+    const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata) || existing.details?.selectedMetadata);
+    let selectedDownload = normalizeObject(req.body?.selectedDownload);
+    const moderated=(await communityState(vaultClient)).enabled;
+    if(moderated && existing.details?.dispatch){
+      const recovered=await reconcileDispatch(vaultClient,existing);
+      if(!recovered || !["pending","unavailable"].includes(existing.status))return res.status(409).json({error:"Already sent for processing. Check the task before taking further action."});
+      const request=await markRequestQueuedAfterRaven({requestId:existing.id,requestSummary:existing,queueResult:recovered,expectedRevision:existing.revision,actor:req.user.username,eventMessage:"Recovered approved download."});
+      return res.status(202).json({request,queue:recovered.payload});
+    }
+    if(moderated && selectedDownload){
+      if(!["pending","unavailable"].includes(existing.status))return res.status(409).json({error:"This request has already been decided."});
+      const options=await fetchDownloadOptions({query:existing.details?.query||existing.title,selectedMetadata});
+      selectedDownload=verifiedSource(selectedMetadata,selectedDownload,options.results);
+    }
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId || !selectedDownload?.titleUrl) {
       res.status(400).json({error: "A concrete metadata and download match are required to resolve this request."});
       return;
@@ -3117,8 +3147,9 @@ export const registerMoonV3Routes = (app, {
         title: normalizeString(selectedMetadata.title, existing.title),
         requestType: normalizeString(selectedDownload.requestType, existing.requestType),
         notes: normalizeString(req.body?.notes, existing.notes),
-        expectedRevision: normalizeExpectedRequestRevision(req.body?.expectedRevision),
+        expectedRevision: normalizeExpectedRequestRevision(req.body?.expectedRevision??existing.revision),
         detailsMerge: {
+          ...(moderated?{dispatch:{actor:req.user.discordUserId,at:new Date().toISOString()}}:{}),
           query: normalizeString(req.body?.query, existing.details?.query),
           selectedMetadata,
           selectedDownload,
@@ -5592,7 +5623,7 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.post("/api/moon-v3/user/requests/download-options", withUser(requireUser, async (req, res) => {
-    const selectedMetadata = normalizeObject(req.body?.selectedMetadata);
+    const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata));
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
       res.status(400).json({error: "selectedMetadata with provider and providerSeriesId is required."});
       return;
@@ -5613,7 +5644,7 @@ export const registerMoonV3Routes = (app, {
       return;
     }
 
-    const selectedMetadata = normalizeObject(req.body?.selectedMetadata);
+    const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata));
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
       res.status(400).json({error: "You must pick an exact metadata result first."});
       return;
@@ -5625,7 +5656,7 @@ export const registerMoonV3Routes = (app, {
       selectedMetadata
     });
     const effectiveMetadata = normalizeObject(downloadResolution.selectedMetadata, selectedMetadata) || selectedMetadata;
-    const autoSelectedDownload = requestWorkflow.autoApproveAndDownload
+    const autoSelectedDownload = requestWorkflow.autoApproveAndDownload && !(await communityState(vaultClient)).enabled
       ? selectAutoApproveDownload(downloadResolution.results)
       : null;
     const hasConcreteOptions = normalizeArray(downloadResolution.results).length > 0;
@@ -5633,6 +5664,7 @@ export const registerMoonV3Routes = (app, {
       ? "pending"
       : (hasConcreteOptions ? "pending" : "unavailable");
     const nextAvailability = hasConcreteOptions ? "available" : "unavailable";
+    const proposal = (await communityState(vaultClient)).enabled ? selectAutoApproveDownload(downloadResolution.results.filter(x=>x.nsfw===false)) : null;
 
     const guard = evaluateSelectionAgainstGuardState(buildIntakeSelection({
       query: normalizeString(req.body?.query),
@@ -5673,7 +5705,7 @@ export const registerMoonV3Routes = (app, {
         details: {
           query: normalizeString(req.body?.query),
           selectedMetadata: effectiveMetadata,
-          selectedDownload: autoSelectedDownload,
+          selectedDownload: autoSelectedDownload || proposal,
           availability: nextAvailability,
           sourceFoundOptions: []
           ,readerPreferences:{generation:randomBytes(16).toString("hex"),followWhenReady:req.body.followWhenReady!==false}
@@ -5786,6 +5818,7 @@ export const registerMoonV3Routes = (app, {
 
     await vaultClient.updateRequest(req.params.id, {
       status: "cancelled",
+      expectedRevision:request.revision,
       eventType: "cancelled",
       eventMessage: "Requester canceled this request.",
       actor: req.user.username

@@ -1,6 +1,7 @@
 /**
  * @file Internal Moon-to-Sage WebSocket bridge for live event invalidation.
  */
+import {allowed} from "./community.mjs";
 import {createHash} from "node:crypto";
 import {WebSocket, WebSocketServer} from "ws";
 import {eventSequence} from "./liveEventHub.mjs";
@@ -215,7 +216,7 @@ export const registerSageLiveWebSocketServer = (server, {config, vaultClient, li
 
     const revalidate = async () => {
       const nextUser = await vaultClient.getSessionUser(sessionToken);
-      if (!nextUser) {
+      if (!nextUser || !await allowed(vaultClient,nextUser.discordUserId)) {
         socket.close(4003, "Session expired.");
         return false;
       }
@@ -286,7 +287,7 @@ export const registerSageLiveWebSocketServer = (server, {config, vaultClient, li
       activeBySession.set(liveSessionHash, activeForSession + 1);
       liveClient = normalizeClient(payload.client);
       liveUser = sessionToken ? await vaultClient.getSessionUser(sessionToken) : null;
-      if (!liveUser) {
+      if (!liveUser || !await allowed(vaultClient,liveUser.discordUserId)) {
         socket.close(4003, "Session required.");
         return;
       }

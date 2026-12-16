@@ -232,7 +232,7 @@ export const canEditRequestNotes = (request = {}) =>
  * @returns {boolean}
  */
 export const canCancelRequest = (request = {}) =>
-  CANCELLABLE_REQUEST_STATUSES.has(normalizeRequestStatus(request.status));
+  !request.details?.dispatch && CANCELLABLE_REQUEST_STATUSES.has(normalizeRequestStatus(request.status));
 
 /**
  * Normalize stored duplicate-waitlist entries.

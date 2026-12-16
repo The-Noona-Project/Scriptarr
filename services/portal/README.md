@@ -276,3 +276,7 @@ For a general question like “Give me an update”, choose **Open dashboard** t
 and page progress, worker limits and policy skips. **Failures** appears when a task or run needs attention.
 In a staff channel, only you see the extra views. Buttons expire after 15 minutes. Ask again to start a new report.
 If Discord rejects a DM before delivery, ask in your staff channel and check your server's privacy settings.
+
+### Community controls
+
+Members accept rules and choose alerts in **#roles**. Each Chat Games mode has its own channel and optional pings. The standings update in place. Helpers can flag cases. Moderators can issue strikes, and a different moderator must approve a third strike. Staff approval remains mandatory.

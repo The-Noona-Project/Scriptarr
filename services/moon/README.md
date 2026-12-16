@@ -354,3 +354,7 @@ four per type), and existing archives, reader pages, title assignments and quali
 Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.
 
 Discord settings include a private review channel for site news. Check Community announcements under System → Tasks for delivery failures and retry times.
+
+### Membership
+
+Use **My Requests** to submit an edition for staff review or track an existing request. Discord sign-in remains available at **/appeal** even if the account has lost library access.

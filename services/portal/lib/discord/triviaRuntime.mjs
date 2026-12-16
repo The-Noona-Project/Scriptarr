@@ -524,7 +524,7 @@ export const createTriviaRuntime = ({
       return;
     }
     if (getSettings()?.guildId && message.guildId !== getSettings().guildId) return;
-    if (normalizeString(message?.channelId) !== normalizeString(settings.channelId)) {
+    if (![settings.channelId,...(settings.gameChannels||[])].includes(normalizeString(message?.channelId))) {
       return;
     }
     if (message?.author?.bot) {
@@ -536,7 +536,7 @@ export const createTriviaRuntime = ({
     }
     try {
       const round = await resolveActiveRound();
-      if (!round?.id) {
+      if (!round?.id || (round.channelId && round.channelId!==message.channelId)) {
         releaseMessage(message?.id);
         return;
       }
@@ -598,8 +598,9 @@ export const createTriviaRuntime = ({
     await interaction.deferReply?.({flags: 64});
     const [, roundId, choice] = interaction.customId.split(":");
     const settings = currentSettings();
-    if (interaction.user?.bot || interaction.guildId !== getSettings().guildId || interaction.channelId !== settings.channelId || interaction.message?.author?.id !== discord.client?.user?.id) throw new Error("This trivia control is unavailable.");
+    if (interaction.user?.bot || interaction.guildId !== getSettings().guildId || ![settings.channelId,...(settings.gameChannels||[])].includes(interaction.channelId) || interaction.message?.author?.id !== discord.client?.user?.id) throw new Error("This trivia control is unavailable.");
     const state = await loadTriviaState(), round = state.activeRound;
+    if(round?.channelId && round.channelId!==interaction.channelId) throw new Error("Open the current game channel.");
     if (round?.id !== roundId || round.delivery?.messageId !== interaction.message.id) {await interaction.editReply({content: "This round has ended."}); return true;}
     const result = await sage.submitTriviaGuess(roundId, {discordUserId: interaction.user.id, username: interaction.user.globalName || interaction.user.username, content: "", choice, messageId: interaction.id});
     if (!result.ok) throw new Error("Unable to record your choice.");

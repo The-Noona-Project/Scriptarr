@@ -376,3 +376,7 @@ receiver's existing access restrictions. See the server administration guide for
 - [ServerAdmin.md](ServerAdmin.md)
 - [AGENTS.md](AGENTS.md)
 - [AI docs index](docs/agents/README.md)
+
+### Reader access and requests
+
+On communities using the Reader gate, read **#rules** and accept in **#roles** to use the site. Optional alert roles only control pings. Open **My Requests** to find an edition, submit it for staff review, or track a shared request. Use **/appeal** on the website to ask an administrator to review a decision.

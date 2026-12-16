@@ -258,7 +258,9 @@ test("portal runtime syncs enabled commands and exposes Discord runtime state", 
       "request",
       "discord",
       "ingest",
-      "trivia"
+      "trivia",
+      "strike",
+      "appeal"
     ]);
   } finally {
     await runtime.stop();
@@ -315,6 +317,7 @@ test("portal runtime splits reader and admin commands when Appa is enabled", asy
     const triviaRow = state.commands.find((command) => command.name === "trivia");
     assert.equal(triviaRow.status, "Registered to Noona + Appa");
     assert.deepEqual(state.commands.filter((command) => command.registered).map((command) => command.name).sort(), [
+      "appeal",
       "ding",
       "discord",
       "downloadall",
@@ -323,6 +326,7 @@ test("portal runtime splits reader and admin commands when Appa is enabled", asy
       "request",
       "search",
       "status",
+      "strike",
       "subscribe",
       "trivia"
     ]);

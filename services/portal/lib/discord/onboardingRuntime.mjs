@@ -49,7 +49,7 @@ export const createOnboardingRuntime = ({discord, sage, getSettings, publicBaseU
       const base = publicBaseUrl.replace(/\/+$/, "");
       message = await channel.send({content, nonce, enforceNonce: true, allowedMentions: {users: [member.user.id], parse: []}, components: [{type: 1, components: [
         {type: 2, style: 5, label: "Start reading", url: `${base}/library`},
-        ...(settings.notifications.notificationRoleChannelId ? [{type: 2, style: 5, label: "Get notification roles", url: `https://discord.com/channels/${settings.guildId}/${settings.notifications.notificationRoleChannelId}`}] : []),
+        ...(settings.notifications.notificationRoleChannelId ? [{type: 2, style: 5, label: "Choose roles", url: `https://discord.com/channels/${settings.guildId}/${settings.notifications.notificationRoleChannelId}`}] : []),
         {type: 2, style: 2, label: "Help", custom_id: `reader-help:welcome:${nonce}`}]}]});
     }
     await save({messageId: message.id, channelId: channel.id});

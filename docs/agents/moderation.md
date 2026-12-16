@@ -13,3 +13,7 @@ Before returning a text concern, Oracle independently verifies the proposed rule
 `false-positive` uses existing versioned, idempotent case decisions. It dismisses/removes the active strike, retains action receipts, and records the reviewer, revision and time. Current-policy feedback invalidates automation; legacy feedback remains useful audit data without contaminating a new classifier's observation. It never automatically reverses a timeout or trains the model. Full case evidence retains the existing 30-day retention boundary.
 
 Run `python scripts/evaluate_moderation.py --output /private/benchmark.json` inside a configured Oracle runtime to evaluate the local model without Discord delivery. The fixed corpus has 100 benign, 50 clear violations and 50 contextual cases. Passing requires no benign/contextual false reports, no degraded checks and at least 48 detected clear violations. Inference is serial and preserves configured model/worker limits. Preserve the report, dataset hash, model and source SHA when writing benchmark evidence.
+
+### Gated community
+
+Sage community.mjs owns portal.community, revision-fenced by Vault commitPortalState. Versioned acceptance and a fresh guild membership snapshot are separate requirements. Preserve jobs, strikes and active bans when changing policy. Decisions use a distinct 90-day ledger. Legacy case confirmations never issue strikes. Discord moderation previews and the command router enforce separate Helper and Mod roles. Test penalties only on isolated fixtures.

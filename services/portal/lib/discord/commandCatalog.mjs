@@ -3,6 +3,7 @@
  */
 
 export const portalCommandCatalog = Object.freeze([
+  ...["strike","appeal"].map(name=>({name,label:"/"+name,description:"Staff decisions and case review.",scope:"Guild slash command",mode:"slash",roleManaged:false,registrationScope:"guild",splitOwner:"appa"})),
   {name: "help", label: "/help", description: "Reading, follows, notification roles and DM help.", scope: "Guild slash command", mode: "slash", roleManaged: false, registrationScope: "guild", splitOwner: "noona"},
   {name: "ding", label: "/ding", description: "Quick bot health reply.", scope: "Guild slash command", mode: "slash", roleManaged: true, registrationScope: "guild", splitOwner: "appa"},
   {name: "status", label: "/status", description: "Read-only Scriptarr runtime summary.", scope: "Guild slash command", mode: "slash", roleManaged: true, registrationScope: "guild", splitOwner: "appa"},

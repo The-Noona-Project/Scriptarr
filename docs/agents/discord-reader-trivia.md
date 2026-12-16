@@ -21,3 +21,7 @@ Sage freezes leaderboard rows in the delivery journal. Portal reconciles pending
 Settings recovery must upgrade a connected gateway that never requested GuildMembers. Preserve explicit privileged-intent denial fallback without a reconnect loop.
 
 Track privileged-intent denial separately from generic gateway warnings. Welcome-only member updates require a verified pending → accepted transition, so ordinary existing-member updates cannot backfill welcomes.
+
+### Per-mode routing
+
+Persist channel and role with each round and mode totals with each score. Scores lacking a reliable mode stay overall only. Portal edits the four configured message IDs instead of reposting. Preserve roles panel and board IDs across settings changes. Request creation verifies provider snapshots in Sage. Persist dispatch before queueing and reconcile uncertain results by request ID and URL.

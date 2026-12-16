@@ -357,3 +357,7 @@ Noona and Appa answer live download, conversion, worker, bulk-progress and failu
 Admins, Mods and Helpers in approved staff channels or verified DMs. Reports work without AI generation. Failed reads
 are marked unavailable or explicitly stale; an outage never means an empty queue. Status access grants no additional
 administration rights. Existing commands remain the controls for changing work.
+
+### Community decisions
+
+Reader access applies to sessions and personal keys. Members can use the appeal page after losing library access. Staff review new requests and confirm strikes separately from message actions.

@@ -41,6 +41,7 @@ export const createTriviaCards = ({sage, discord, logger}) => {
       round = current.rounds?.find(r => r.id === initial.id) || current.activeRound?.id === initial.id && current.activeRound || initial;
     }
     if (!round?.id || !round.channelId) return; // Legacy rounds never produce old timeout spam.
+    settings = {...settings,alertRoleId:round.alertRoleId || settings.alertRoleId};
     const plannedKey = `${round.status}:${round.hintsPosted?.join(",") || ""}:${round.mode}`;
     if (round.status !== "open" && round.delivery?.renderedKey === plannedKey) return;
     if (round.mode === "cover" || round.status !== "open") {
@@ -48,7 +49,7 @@ export const createTriviaCards = ({sage, discord, logger}) => {
         art = await artwork(round);
         if (!round.artwork) round = checked(await sage.updateTriviaRound(round.id, {artwork: {hash: art.hash, recipe: art.recipe}})).round;
       } catch (error) {
-        if (round.status === "open" && (round.delivery?.messageId || round.delivery?.attemptedAt)) {
+        if (round.status === "open" && (round.alertRoleId || round.delivery?.messageId || round.delivery?.attemptedAt)) {
           checked(await sage.updateTriviaRound(round.id, {cancel: true, delivery: {problem: "Published artwork could not be restored; no XP awarded."}}));
           logger?.warn?.("Trivia artwork restoration requires attention.", {roundId: round.id}); return;
         }
