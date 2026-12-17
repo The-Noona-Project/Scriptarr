@@ -121,3 +121,102 @@ test("a channel correction moves unsent work but cannot redirect an uncertain se
   assert.equal(ack.phase, "ack");
   assert.equal(ack.channelId, corrected);
 });
+
+// Model an existing, versioned review card produced by multiple verified releases.
+async function pendingReview(notes) {
+  const t = setup();
+  await recordDeployment(t.vault, {...release, audience: "review"}, "owner");
+  await t.check();
+  t.state().news.draft.notes = notes;
+  const [staff] = await t.list();
+  const card = {...staff, ...await t.act("claim", staff), messageId};
+  await t.act("record", card);
+  const actor = {guildId: settings.guildId, discordUserId: "123", roleIds: settings.appa.adminRoleIds};
+  const review = (action, extra) => t.act("review", {...card, action, actor, ...extra});
+  return {...t, review, card};
+}
+
+const highlights = [
+  "Search the library from the top of any page outside the reader.",
+  "See your recent covers and reading history on your profile.",
+  "Choose your reader defaults and chapter alerts in one place.",
+  "Find the Discord invite, rules and Reader role directly on the sign-in screen.",
+  "Return to your chapter after claiming Reader in Discord.",
+  "Choose Guess the Title, Guess the Cover or Multiple Choice in #roles to get an alert when that game starts. Choose All games for all three."
+];
+
+test("six original highlights match the combined preview and need exactly one staff decision", async () => {
+  const t = await pendingReview(highlights);
+  const preview = await t.review("preview");
+  assert.deepEqual(preview.notes, highlights);
+  assert.equal(preview.combined.length, 3);
+  assert.equal(preview.combined.join(" "), highlights.join(" "));
+  assert.deepEqual(preview.combined, t.card.combined);
+  assert.deepEqual(await t.list(), []);
+  const approvals = await Promise.allSettled([t.review("approve"), t.review("split")]);
+  assert.equal(approvals.filter(a => a.status === "fulfilled").length, 1);
+  const news = t.state().news;
+  assert.equal(news.draft.phase, "approved");
+  assert.deepEqual(news.decisions.at(-1).notes, highlights);
+  assert.deepEqual(news.draft.notes, preview.combined);
+  assert.equal(news.draft.series, undefined);
+  assert.equal((await t.list()).some(i => i.kind === "post"), false);
+});
+
+test("editing a page retains unseen notes and rejects stale or invalid changes", async () => {
+  const t = await pendingReview(highlights);
+  await assert.rejects(t.review("edit", {page: 2, notes: release.notes}), /changed/);
+  await assert.rejects(t.review("edit", {page: 1, notes: ["Go to https://example.org"]}), /plain/);
+  await t.review("edit", {page: 1, notes: release.notes});
+  assert.deepEqual(t.state().news.draft.notes, [...highlights.slice(0, 3), ...release.notes]);
+  await assert.rejects(t.review("approve"), /changed/);
+  await assert.rejects(t.review("edit", {notes: release.notes}), /changed/);
+  const unsafe = await pendingReview([...highlights, "Surprise @everyone"]);
+  await assert.rejects(unsafe.review("split"), /plain/);
+  await assert.rejects(unsafe.review("approve"), /plain/);
+  assert.equal(unsafe.state().news.draft.phase, "review");
+});
+
+test("split approval uses distinct receipts and later windows, advancing the range only once", async () => {
+  const t = await pendingReview(highlights);
+  assert.equal((await t.review("split")).postCount, 2);
+  const [resolved] = await t.list();
+  await t.act("record", {...resolved, ...await t.act("claim", resolved)});
+  const next = () => t.check({scheduledAt: new Date(t.advance(21600000)).toISOString()});
+  await next();
+  const [first] = await t.list();
+  const send = await t.act("claim", first);
+  assert.deepEqual(send.notes, highlights.slice(0, 3));
+  t.advance(181000);
+  const found = {...first, ...await t.act("claim", first), messageId: "1500000000000000001"};
+  assert.equal(found.phase, "reconcile");
+  assert.equal(found.nonce, send.nonce);
+  await t.act("record", found);
+  await t.act("ack", found);
+  await t.act("ack", found);
+  assert.equal(t.state().lastBaselineSha, base);
+  assert.equal(t.state().news.releases.length, 1);
+  await t.check();
+  assert.deepEqual(await t.list(), []);
+  await next();
+  const [second] = await t.list();
+  const last = {...second, ...await t.act("claim", second)};
+  assert.equal(last.phase, "send");
+  assert.notEqual(last.nonce, send.nonce);
+  assert.deepEqual(last.notes, highlights.slice(3));
+  await assert.rejects(t.act("record", found));
+  last.messageId = "1500000000000000002";
+  await t.act("record", last);
+  await t.act("ack", last);
+  assert.equal(t.state().lastBaselineSha, sha);
+  assert.deepEqual(t.state().news.receipts.flatMap(r => r.notes), highlights);
+  assert.deepEqual(t.state().news.releases, []);
+});
+
+test("oversized highlights stay intact across as many windows as needed", async () => {
+  const long = Array.from({length: 8}, (_, i) => ("Reading update " + i).padEnd(320, "!"));
+  const t = await pendingReview(long);
+  assert.equal(t.card.combined, null);
+  assert.equal((await t.review("approve")).postCount, 3);
+  assert.deepEqual(t.state().news.decisions.at(-1).posts.flat(), long);
+});

@@ -1422,6 +1422,11 @@ evidence changes stay private and after a day Noona alerts staff. Noona can orde
 without making the post depend on AI availability. Missing or excessive highlights require review.
 
 Staff can preview, edit and approve a draft for the next scheduled window or mark it maintenance only.
+For more than three highlights, **Review highlights** shows each group in order. **Edit this group**
+replaces just the displayed group. Check the refreshed card before approving. **Approve 1 post** uses
+the combined preview, keeping every sentence in order. If it cannot fit, only separate posts are offered.
+Approving multiple posts schedules one group per window, starting with the next window.
+Each post has its own delivery receipt. The verified range advances after the last post is acknowledged.
 A failed check or delivery retries after 5, 10, 20 and then 30 minutes, respecting longer rate limits.
 Check the private card after three failures or a channel access problem. Restore access before retrying.
 Unknown sends require reconciliation against Discord history. Never clear a receipt to force a resend.
