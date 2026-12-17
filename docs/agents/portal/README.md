@@ -180,3 +180,7 @@ See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, 
 ## Discord editing
 
 serverEditor binds a single reviewed operation to a guild snapshot, request identity and proposed fields. Check hierarchy and allowed permission names again before applying. Reject stale previews and keep deletion outside this service. Publish usernames with the existing membership sync and match only on Discord ID.
+
+## Request review
+
+requestReviews.mjs edits the pinned request panel and reconciles staff and public cards. Reserve a receipt before sending. Recover uncertain sends by stable footer and nonce. The public card never includes requester identity or review notes.

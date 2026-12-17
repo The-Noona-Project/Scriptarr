@@ -429,3 +429,7 @@ My Requests and Following share small tracking components, URL-owned filters, an
 ## Request progress
 
 RequestCard expands participant history on demand. Refresh visible active cards every 30 seconds and retain expansion, filters and drafts. Use measured chapter counts only.
+
+## Request review
+
+Use string row keys for numeric request IDs. The inbox isolates resolver state by ID and revision. The request wizard uses work notices for both search and submit.

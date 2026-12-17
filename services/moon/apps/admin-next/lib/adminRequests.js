@@ -3,9 +3,10 @@
  */
 
 export const requestTabs = Object.freeze([
-  {id: "needsReview", label: "Needs review"},
-  {id: "active", label: "Active"},
-  {id: "failed", label: "Failed"},
+  {id: "pending", label: "Pending"},
+  {id: "needsReview", label: "Needs a match"},
+  {id: "approved", label: "Approved"},
+  {id: "attention", label: "Needs attention"},
   {id: "completed", label: "Completed"},
   {id: "closed", label: "Closed"},
   {id: "all", label: "All"}
@@ -41,7 +42,7 @@ export const requestDownloadKey = (entry = {}) =>
  * @param {Record<string, unknown>} request
  * @returns {string}
  */
-export const requestRowKey = (request = {}) => normalizeString(request.id);
+export const requestRowKey = (request = {}) => String(request.id ?? "").trim();
 
 /**
  * Keep a request drawer selection only while the request still exists.
@@ -51,7 +52,7 @@ export const requestRowKey = (request = {}) => normalizeString(request.id);
  * @returns {string}
  */
 export const resolveExistingRequestSelection = (requests = [], selectedId = "") => {
-  const normalizedSelectedId = normalizeString(selectedId);
+  const normalizedSelectedId = String(selectedId ?? "").trim();
   if (!normalizedSelectedId) {
     return "";
   }
@@ -124,8 +125,12 @@ export const requestMatchesTab = (request = {}, tab = "needsReview") => {
   if (tab === "all") {
     return true;
   }
+  const pending = ["pending","unavailable"].includes(status);
+  if (tab === "pending") return pending && !request.details?.dispatch;
+  if (tab === "attention") return status==="failed" || Boolean(pending && request.details?.dispatch);
+  if (tab === "approved") return ["queued","downloading","converting","verifying"].includes(status);
   if (tab === "needsReview") {
-    return requestNeedsReview(request);
+    return !request.details?.dispatch && requestNeedsReview(request);
   }
   if (tab === "active") {
     return !["completed", "failed"].includes(status) && !closedStatuses.has(status);
@@ -154,6 +159,7 @@ export const requestSearchText = (request = {}) => {
   const download = isObject(details.selectedDownload) ? details.selectedDownload : {};
   const requester = isObject(request.requestedBy) ? request.requestedBy : {};
   return [
+    requestRowKey(request),
     request.title,
     request.status,
     request.requestType,

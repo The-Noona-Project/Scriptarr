@@ -1190,6 +1190,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   });
 
   app.post("/api/admin/requests/:id/review", requirePermission(vaultClient, "moderate_requests"), async (req, res) => {
+    if((await communityState(vaultClient)).enabled)return res.status(409).json({error:"Use the current staff review queue."});
     const request = await vaultClient.getRequest(req.params.id);
     if (!request) {
       logger.warn("Moderation target was not found.", {
@@ -1908,7 +1909,9 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   });
 
   const downloadAllBroker = createDownloadAllBroker({config, vaultClient, serviceJson});
+  const requestReview = {};
   registerInternalBrokerRoutes(app, {
+    requestReview,
     downloadAllBroker,
     config,
     vaultClient,
@@ -1927,6 +1930,7 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   });
 
   registerMoonV3Routes(app, {
+    requestReview,
     downloadAllBroker,
     config,
     logger,

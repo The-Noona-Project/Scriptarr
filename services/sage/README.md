@@ -79,8 +79,7 @@ Public mention proposals are intentionally narrower than the admin AI page. The 
 status checks and trivia start/stop proposals, and read context is limited to stack/service status, Discord runtime,
 trivia status, and library search. LocalAI lifecycle, root/system, destructive, and arbitrary broadcast actions are
 blocked even when enabled for admins.
-Duplicate submissions no longer create visible second request rows. Sage attaches duplicate users to a hidden waitlist
-on the canonical request work identity so Portal can DM them when the title becomes ready. When metadata exists but no
+Request search and submission check library editions, existing requests and active downloads. Users can opt into tracking an existing request. Discord and website moderators share the same approval and denial checks. When metadata exists but no
 download target exists yet, Sage stores an `unavailable` request, re-checks it every 4 hours, and expires it after 90
 days if no stable source appears.
 Sage also owns the brokered `sage.requests.autoApproveAndDownload` setting. When that toggle is enabled, Sage may

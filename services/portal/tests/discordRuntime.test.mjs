@@ -2063,14 +2063,18 @@ test("request and subscribe commands drive interactive Sage-backed selections", 
   });
   await handler(requestInteraction);
   const requestReply = requestInteraction.__calls.editReply[0];
-  assert.match(requestReply.content, /Pick the exact metadata result/i);
+  assert.match(requestReply.content, /Pick the exact edition/i);
   assert.match(requestReply.content, /Official Colored/);
-  assert.match(requestReply.content, /https:\/\/mangadex\.org\/title\/md-1/);
+  assert.doesNotMatch(requestReply.content, /https:\/\/mangadex\.org\/title\/md-1/);
   const metadataButtonId = requestReply.components[0].components[0].custom_id;
 
   const metadataButton = createButtonInteraction({customId: metadataButtonId});
   await handler(metadataButton);
-  assert.match(metadataButton.__calls.reply[0].content, /Request saved as \*\*pending\*\*/);
+  assert.equal(createdRequests.length,0);
+  const preview=metadataButton.__calls.update?.[0]||metadataButton.__calls.reply[0];
+  const confirm=createButtonInteraction({customId:preview.components[0].components[0].custom_id});
+  await handler(confirm);
+  assert.match((confirm.__calls.editReply?.[0]||confirm.__calls.reply[0]).content, /Request saved as \*\*pending\*\*/);
   assert.equal(createdRequests[0].title, "One Piece (Official Colored)");
   assert.equal(createdRequests[0].selectedMetadata.providerSeriesId, "md-1");
   assert.equal(Object.hasOwn(createdRequests[0], "selectedDownload"), false);

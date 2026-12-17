@@ -341,13 +341,14 @@ export const createIntakeBackedRequestPayload = (body = {}, requestedBy) => {
  * @returns {Record<string, unknown>}
  */
 export const buildLibraryDuplicatePayload = ({matchingTitle, publicBaseUrl}) => ({
-  error: "That title is already in the Scriptarr library.",
+  error: "This edition is already in the library.",
   code: "REQUEST_ALREADY_IN_LIBRARY",
   libraryTitle: matchingTitle ? {
     id: normalizeScalarString(matchingTitle.id),
     title: normalizeString(matchingTitle.title, "Untitled"),
     mediaType: normalizeString(matchingTitle.mediaType, "manga"),
     libraryTypeSlug: normalizeTypeSlug(matchingTitle.libraryTypeSlug || matchingTitle.mediaType),
+    partial: Number(matchingTitle.missingContentCount)>0 || Number(matchingTitle.partialChapterCount)>0,
     linkUrl: buildMoonTitleUrl(publicBaseUrl, matchingTitle)
   } : null
 });

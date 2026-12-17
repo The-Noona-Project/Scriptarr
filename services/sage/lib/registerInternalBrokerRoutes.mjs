@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerInternalBrokerRoutes.mjs.
  */
+import {requestCatalogue, localEditions, annotateWork, workNotice} from "./requestCatalogue.mjs";
 import {buildRequestNotifications, updateRequestDelivery} from "./requestNotifications.mjs";
 import {trustedMetadata} from "./communityRequests.mjs";
 import {buildLeaderboard} from "./portalTrivia.mjs";
@@ -54,7 +55,6 @@ import {
   normalizePortalIngestTypeSlug
 } from "./portalIngestBroker.mjs";
 import {
-  attachRequestWaitlistEntry,
   buildActiveRequestDuplicatePayload,
   buildLibraryDuplicatePayload,
   normalizeDownloadOption,
@@ -225,35 +225,17 @@ const toPortalLibraryResult = (config, title = {}) => {
 
 const loadPortalRequestGuardState = async ({config, vaultClient, serviceJson}) => {
   const [libraryResult, requests, taskResult] = await Promise.all([
-    safeServiceJson(serviceJson(config.ravenBaseUrl, "/v1/library?view=card&pageSize=100")),
+    requestCatalogue(vaultClient, async () => (await serviceJson(config.ravenBaseUrl, "/v1/library?view=card&pageSize=100")).payload.titles),
     vaultClient.listRequests(),
-    safeServiceJson(serviceJson(config.ravenBaseUrl, "/v1/downloads/tasks"))
+    serviceJson(config.ravenBaseUrl, "/v1/downloads/tasks")
   ]);
 
+  if(taskResult.ok===false || !Array.isArray(taskResult.payload)) throw Object.assign(new Error("Queue check unavailable."),{status:503});
   return {
-    libraryTitles: normalizeArray(libraryResult.payload?.titles),
+    libraryTitles: libraryResult,
     requests: normalizeArray(requests),
     tasks: normalizeArray(taskResult.payload)
   };
-};
-
-const attachPortalDuplicateWaitlist = async ({vaultClient, request, user}) => {
-  const nextWaitlist = attachRequestWaitlistEntry(request, {
-    discordUserId: normalizeString(user.discordUserId || user.requestedBy),
-    username: normalizeString(user.username, "Reader"),
-    avatarUrl: normalizeString(user.avatarUrl),
-    source: normalizeString(user.source, "discord")
-  });
-  if (!nextWaitlist.added) {
-    return request;
-  }
-  return vaultClient.updateRequest(request.id, {
-    detailsMerge: {
-      waitlist: nextWaitlist.waitlist
-    },
-    actor: "scriptarr-sage",
-    appendStatusEvent: false
-  });
 };
 
 const buildFollowEntry = (payload = {}) => ({
@@ -694,6 +676,7 @@ const buildSystemNotifications = async ({config, vaultClient}) => {
  * }} options
  */
 export const registerInternalBrokerRoutes = (app, {
+  requestReview = {},
   downloadAllBroker: suppliedDownloadAllBroker,
   config,
   vaultClient,
@@ -702,6 +685,8 @@ export const registerInternalBrokerRoutes = (app, {
   serviceJson,
   logger
 }) => {
+  app.post("/api/internal/portal/request-review/:action",withService(requireService,["scriptarr-portal"],
+    (req,res)=>requestReview.handle(req,res)));
   app.post("/api/internal/portal/community/:action",withService(requireService,["scriptarr-portal"],async(req,res)=>{
     if(req.params.action==="boards"){
       const state=(await vaultClient.getSetting("portal.trivia.state"))?.value||{};
@@ -1649,7 +1634,16 @@ export const registerInternalBrokerRoutes = (app, {
   }));
 
   app.get("/api/internal/portal/requests/metadata-search", withService(requireService, ["scriptarr-portal"], async (req, res) => {
-    const response = await fetchPortalMetadataSearchResults(req.query.query);
+    const [library,response]=await Promise.all([localEditions(vaultClient,req.query.query,config.publicBaseUrl).catch(()=>[]),
+      fetchPortalMetadataSearchResults(req.query.query).catch(()=>({ok:false,status:503,payload:{error:"Search unavailable."}}))]);
+    if(response.ok){
+      const payload=await annotateWork(response.payload,vaultClient,async()=>{
+        const snapshot=await serviceJson(config.ravenBaseUrl,"/v1/downloads/tasks");
+        return snapshot.ok?snapshot.payload:null;
+      },config.publicBaseUrl);
+      return res.json({...payload,library});
+    }
+    if(library.length)return res.json({library,results:[]});
     if (!response.ok) {
       res.status(response.status).json(response.payload);
       return;
@@ -1692,11 +1686,12 @@ export const registerInternalBrokerRoutes = (app, {
       return;
     }
 
-    const effectiveMetadata = normalizeObject(downloadResolution.payload?.selectedMetadata, selectedMetadata) || selectedMetadata;
+    const effectiveMetadata = (await communityState(vaultClient)).enabled ? selectedMetadata : normalizeObject(downloadResolution.payload?.selectedMetadata, selectedMetadata) || selectedMetadata;
     const requestWorkflow = await readRequestWorkflowSettings();
     const autoSelectedDownload = requestWorkflow.autoApproveAndDownload && !(await communityState(vaultClient)).enabled
       ? selectAutoApproveDownload(downloadResolution.payload?.results)
       : null;
+    const proposal = (await communityState(vaultClient)).enabled ? selectAutoApproveDownload((downloadResolution.payload?.results||[]).filter(x=>x.nsfw===false)) : null;
     const hasConcreteOptions = normalizeArray(downloadResolution.payload?.results).length > 0;
     const nextStatus = autoSelectedDownload?.titleUrl
       ? "pending"
@@ -1706,57 +1701,30 @@ export const registerInternalBrokerRoutes = (app, {
     const guard = evaluateSelectionAgainstGuardState(buildIntakeSelection({
       query: normalizeString(req.body?.query),
       title: normalizeString(req.body?.title, effectiveMetadata.title),
-      requestType: normalizeString(req.body?.requestType || autoSelectedDownload?.requestType || effectiveMetadata?.type),
+      requestType: normalizeString(autoSelectedDownload?.requestType || effectiveMetadata?.type || req.body?.requestType),
       selectedMetadata: effectiveMetadata,
-      selectedDownload: autoSelectedDownload
+      selectedDownload: autoSelectedDownload || proposal
     }), await loadPortalRequestGuardState({config, vaultClient, serviceJson}));
-    if (guard.alreadyInLibrary) {
-      res.status(409).json(buildLibraryDuplicatePayload({
-        matchingTitle: guard.matchingTitle,
-        publicBaseUrl: config.publicBaseUrl
-      }));
-      return;
-    }
-    if (guard.alreadyQueuedOrRequested) {
-      const duplicateRequest = guard.matchingRequest
-        || (normalizeString(guard.matchingTask?.requestId)
-          ? await vaultClient.getRequest(guard.matchingTask.requestId)
-          : null);
-      if (duplicateRequest) {
-        await attachPortalDuplicateWaitlist({
-          vaultClient,
-          request: duplicateRequest,
-          user: {
-            discordUserId: requestedBy,
-            username: normalizeString(req.body?.username, "Reader"),
-            avatarUrl: normalizeString(req.body?.avatarUrl),
-            source: normalizeString(req.body?.source, "discord")
-          }
-        });
-        res.status(409).json(buildActiveRequestDuplicatePayload({
-          matchingRequest: duplicateRequest,
-          publicBaseUrl: config.publicBaseUrl
-        }));
-        return;
-      }
-      res.status(409).json({error: "That title is already queued or has an active request."});
-      return;
-    }
+    const notice=workNotice(guard,config.publicBaseUrl);
+    if(notice)return res.status(409).json(notice);
+    if(guard.alreadyInLibrary)return res.status(409).json(buildLibraryDuplicatePayload({
+      matchingTitle:guard.matchingTitle,publicBaseUrl:config.publicBaseUrl
+    }));
 
     try {
       const request = await vaultClient.createRequest({
         source: normalizeString(req.body?.source, "discord"),
         title: normalizeString(effectiveMetadata?.title, req.body?.title || "Untitled request"),
-        requestType: normalizeString(req.body?.requestType || autoSelectedDownload?.requestType || effectiveMetadata?.type || "manga", "manga"),
+        requestType: normalizeString(autoSelectedDownload?.requestType || effectiveMetadata?.type || req.body?.requestType || "manga", "manga"),
         notes: normalizeString(req.body?.notes),
         requestedBy,
         status: nextStatus,
         details: {
           query: normalizeString(req.body?.query),
           selectedMetadata: effectiveMetadata,
-          selectedDownload: autoSelectedDownload || ((await communityState(vaultClient)).enabled ? selectAutoApproveDownload((downloadResolution.payload?.results||[]).filter(x=>x.nsfw===false)) : null),
+          selectedDownload: autoSelectedDownload || proposal,
           availability: nextAvailability,
-          sourceFoundOptions: [],
+          sourceFoundOptions: normalizeArray(downloadResolution.payload?.results).filter(x=>x.nsfw===false).slice(0,12),
           readerPreferences:{generation:randomUUID(),followWhenReady:req.body?.followWhenReady!==false}
         }
       });
@@ -1781,16 +1749,6 @@ export const registerInternalBrokerRoutes = (app, {
           ? await vaultClient.getRequest(error.requestId)
           : null;
         if (duplicateRequest) {
-          await attachPortalDuplicateWaitlist({
-            vaultClient,
-            request: duplicateRequest,
-            user: {
-              discordUserId: requestedBy,
-              username: normalizeString(req.body?.username, "Reader"),
-              avatarUrl: normalizeString(req.body?.avatarUrl),
-              source: normalizeString(req.body?.source, "discord")
-            }
-          });
           res.status(409).json(buildActiveRequestDuplicatePayload({
             matchingRequest: duplicateRequest,
             publicBaseUrl: config.publicBaseUrl

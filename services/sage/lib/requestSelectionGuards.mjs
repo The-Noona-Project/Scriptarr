@@ -3,7 +3,7 @@
  * orchestration paths.
  */
 
-const activeRequestStatuses = new Set(["pending", "unavailable", "queued", "downloading"]);
+const activeRequestStatuses = new Set(["pending", "unavailable", "queued", "downloading", "failed"]);
 const activeTaskStatuses = new Set(["queued", "running"]);
 
 const normalizeString = (value, fallback = "") => {
@@ -60,7 +60,9 @@ const buildWorkIdentity = ({selectedMetadata, selectedDownload}) => {
 
 const normalizeTitleMatchKey = (value) => normalizeString(value)
   .toLowerCase()
-  .replace(/[^a-z0-9]+/g, " ")
+  .normalize("NFKC")
+  .replace(/['’]/g,"")
+  .replace(/[^\p{L}\p{N}]+/gu, " ")
   .trim();
 
 const metadataIdentity = (value = {}) => {
@@ -149,8 +151,13 @@ export const matchesSelectionAgainstTitle = (selection, title = {}) => {
     return true;
   }
 
-  return normalizeTitleMatchKey(selection.canonicalTitle) === normalizeTitleMatchKey(title.title)
-    && normalizeTypeSlug(selection.libraryTypeSlug || selection.requestType) === normalizeTypeSlug(title.libraryTypeSlug || title.mediaType);
+  if (normalizeTypeSlug(selection.libraryTypeSlug || selection.requestType) !== normalizeTypeSlug(title.libraryTypeSlug || title.mediaType)) return false;
+  const metadata = selection.selectedMetadata || {};
+  if (metadata.provider && metadata.provider === title.metadataProvider && title.providerSeriesId && metadata.providerSeriesId)
+    return String(title.providerSeriesId) === String(metadata.providerSeriesId);
+  const names = [title.title,...(Array.isArray(title.aliases) ? title.aliases : [])].map(normalizeTitleMatchKey).filter(Boolean);
+  return [selection.canonicalTitle,metadata.title,...(Array.isArray(metadata.aliases) ? metadata.aliases : [])]
+    .some(name => typeof name === "string" && names.includes(normalizeTitleMatchKey(name)));
 };
 
 /**
@@ -186,7 +193,7 @@ export const matchesSelectionAgainstRequest = (selection, request = {}, options 
     return true;
   }
 
-  return normalizeTitleMatchKey(selection.canonicalTitle) === normalizeTitleMatchKey(request.title)
+  return Boolean(normalizeTitleMatchKey(selection.canonicalTitle)) && normalizeTitleMatchKey(selection.canonicalTitle) === normalizeTitleMatchKey(request.title)
     && normalizeTypeSlug(selection.libraryTypeSlug || selection.requestType) === normalizeTypeSlug(request.requestType);
 };
 
@@ -216,7 +223,9 @@ export const matchesSelectionAgainstTask = (selection, task = {}) => {
     return true;
   }
 
-  return normalizeTitleMatchKey(selection.canonicalTitle) === normalizeTitleMatchKey(task.titleName)
+  if (hasMatchingMetadataIdentity(selection, task) || hasMatchingMetadataIdentity(selection,task.details||{})) return true;
+  const names=[selection.canonicalTitle,selection.selectedMetadata?.title,...normalizeArray(selection.selectedMetadata?.aliases)].map(normalizeTitleMatchKey).filter(Boolean);
+  return names.includes(normalizeTitleMatchKey(task.titleName))
     && normalizeTypeSlug(selection.libraryTypeSlug || selection.requestType) === normalizeTypeSlug(task.libraryTypeSlug || task.requestType);
 };
 
@@ -244,7 +253,7 @@ export const evaluateSelectionAgainstGuardState = (selection, guardState = {}, o
   const requests = normalizeArray(guardState.requests);
   const tasks = normalizeArray(guardState.tasks);
 
-  const matchingTitle = libraryTitles.find((title) => matchesSelectionAgainstTitle(selection, title)) || null;
+  const matchingTitle = (selection.selectedDownload?.titleUrl && libraryTitles.find(row=>row.sourceUrl===selection.selectedDownload.titleUrl)) || libraryTitles.find((title) => matchesSelectionAgainstTitle(selection, title)) || null;
   const matchingRequest = requests.find((request) => matchesSelectionAgainstRequest(selection, request, options)) || null;
   const matchingTask = tasks.find((task) => matchesSelectionAgainstTask(selection, task)) || null;
 

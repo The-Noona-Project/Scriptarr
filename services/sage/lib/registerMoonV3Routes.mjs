@@ -1,6 +1,9 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {isHighConfidenceDownloadOption} from "./requestFlow.mjs";
+import {createReviewBridge} from "./requestReviewBridge.mjs";
+import {requestCatalogue, existingEdition, localEditions, annotateWork, workNotice} from "./requestCatalogue.mjs";
 import {invitePatch} from "./readerAccessHelp.mjs";
 import {activityJobSummaries} from "./activityJobSummaries.mjs";
 import {trustedMetadata,verifiedSource,reconcileDispatch} from "./communityRequests.mjs";
@@ -599,8 +602,8 @@ const toRequestSummary = (request = {}, userIndex = new Map()) => {
     updatedAt: parseIso(request.updatedAt),
     commentCount: timeline.filter((entry) => normalizeString(entry.type) === "comment").length,
     tab: resolveRequestTab(request.status),
-    canEditNotes: canEditRequestNotes(request),
-    canCancel: canCancelRequest(request),
+    canEditNotes: !details.dispatch && canEditRequestNotes(request),
+    canCancel: !details.dispatch && canCancelRequest(request),
     timeline,
     availability: normalizeString(details.availability, selectedDownload ? "available" : "unavailable"),
     coverUrl: normalizeString(
@@ -770,6 +773,7 @@ const mergeDisplayStrings = (...values) => {
  * }} options
  */
 export const registerMoonV3Routes = (app, {
+  requestReview = {},
   downloadAllBroker,
   config,
   logger,
@@ -1282,7 +1286,8 @@ export const registerMoonV3Routes = (app, {
       taskId: normalizeString(task.taskId),
       jobId: normalizeString(task.jobId, normalizeString(task.taskId)),
       bulkRunId: normalizeString(task.bulkRunId, normalizeString(details.bulkRunId)),
-      requestId: normalizeString(task.requestId),
+      requestId: String(task.requestId??"").trim(),
+      pipeline:{phase:normalizeString(task.pipeline?.phase||details.pipeline?.phase)},
       titleId: normalizeString(task.titleId),
       titleName: normalizeString(task.titleName),
       titleUrl: normalizeString(task.titleUrl),
@@ -1571,7 +1576,7 @@ export const registerMoonV3Routes = (app, {
 
   const loadRequestGuardState = async () => {
     const [libraryTitles, requests, tasks] = await Promise.all([
-      loadLibrary(),
+      requestCatalogue(vaultClient,loadLibrary),
       loadRequests(),
       loadTasks()
     ]);
@@ -1777,7 +1782,7 @@ export const registerMoonV3Routes = (app, {
     if (guard?.matchingRequest?.id) {
       return loadRequestById(guard.matchingRequest.id);
     }
-    const requestId = normalizeString(guard?.matchingTask?.requestId);
+    const requestId = String(guard?.matchingTask?.requestId??"").trim();
     if (requestId) {
       return loadRequestById(requestId);
     }
@@ -2856,6 +2861,14 @@ export const registerMoonV3Routes = (app, {
 
   app.get("/api/moon-v3/admin/requests", requireRequestRead(async (_req, res) => {
     const requests = await loadRequests();
+    const pending=requests.filter(row=>["pending","unavailable"].includes(row.status));
+    if(pending.length){
+      const rows=await requestCatalogue(vaultClient,loadLibrary).catch(()=>null);
+      for(const row of pending){
+        row.libraryChecked=Boolean(rows);
+        row.libraryTitle=rows && existingEdition(row,rows,config.publicBaseUrl);
+      }
+    }
     res.json({
       requests,
       counts: buildRequestSummaryCounts(requests)
@@ -2900,12 +2913,31 @@ export const registerMoonV3Routes = (app, {
     }));
   }));
 
-  app.post("/api/moon-v3/admin/requests/:id/approve", requireRequestWrite(async (req, res) => {
+  app.post("/api/moon-v3/admin/requests/:id/link-library",requireRequestWrite(async(req,res)=>{
+    const request=await loadRequestById(req.params.id);
+    if(!request || !["pending","unavailable"].includes(request.status) || request.details.dispatch || request.revision!==req.body?.expectedRevision)
+      return res.status(409).json({error:"Request changed. Review it again."});
+    const card=(await vaultClient.listRavenTitleCards({ids:String(req.body?.titleId||""),pageSize:1})).titles?.[0];
+    if(!card?.sourceUrl || card.sourceUrl!==request.details.selectedDownload?.titleUrl || card.id!==req.body.titleId ||
+      card.ingestStatus!=="ready" || !(card.chapterCount>0 && card.ingestedChapterCount>=card.chapterCount && card.chaptersDownloaded>=card.chapterCount) ||
+      card.partialChapterCount || card.missingContentCount)
+      return res.status(409).json({error:"Only a verified copy of the exact edition can fulfil a request."});
+    await vaultClient.updateRequest(request.id,{expectedRevision:request.revision,actor:req.user.username,status:"completed",
+      moderatorComment:"This edition is already in the library.",detailsMerge:{titleId:card.id,existingTitle:true}});
+    res.json(await loadRequestById(request.id));
+  }));
+
+  const approveReview = async (req, res) => {
     const existing = await loadRequestById(req.params.id);
     if (!existing) {
       res.status(404).json({error: "Request not found."});
       return;
     }
+    if (!["pending","unavailable"].includes(existing.status))
+      return res.status(409).json({error:"This request was already decided or sent for processing."});
+    if (req.body?.expectedRevision !== existing.revision)
+      return res.status(409).json({code:"REQUEST_REVISION_CONFLICT",error:"This request changed while you were reviewing it. Refresh and try again."});
+
 
     const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata, existing.details?.selectedMetadata) || existing.details?.selectedMetadata);
     let selectedDownload = normalizeObject(req.body?.selectedDownload, existing.details?.selectedDownload) || existing.details?.selectedDownload;
@@ -2920,6 +2952,9 @@ export const registerMoonV3Routes = (app, {
       if(!["pending","unavailable"].includes(existing.status))return res.status(409).json({error:"This request has already been decided."});
       const options=await fetchDownloadOptions({query:existing.details?.query||existing.title,selectedMetadata});
       selectedDownload=verifiedSource(selectedMetadata,selectedDownload,options.results);
+      if(req.body?.discordReview && (!isHighConfidenceDownloadOption(selectedDownload) ||
+        selectAutoApproveDownload(options.results.filter(x=>x.nsfw===false))?.titleUrl!==selectedDownload.titleUrl))
+        return res.status(409).json({error:"The exact edition needs review on the website."});
     }
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
       res.status(400).json({error: "A concrete metadata match is required."});
@@ -2938,7 +2973,7 @@ export const registerMoonV3Routes = (app, {
       selectedDownload
     }), await loadRequestGuardState(), {ignoreRequestId: req.params.id});
     if (guard.alreadyInLibrary) {
-      res.status(409).json({error: "That title is already in the Scriptarr library."});
+      res.status(409).json(buildLibraryDuplicatePayload({matchingTitle:guard.matchingTitle,publicBaseUrl:config.publicBaseUrl}));
       return;
     }
     if (guard.alreadyQueuedOrRequested) {
@@ -2946,7 +2981,7 @@ export const registerMoonV3Routes = (app, {
       res.status(409).json(buildRequestWorkConflictPayload({
         payload: {
           code: "REQUEST_WORK_KEY_CONFLICT",
-          requestId: normalizeString(duplicateRequest?.id),
+          requestId: String(duplicateRequest?.id??""),
           workKey: normalizeString(duplicateRequest?.workKey),
           workKeyKind: normalizeString(duplicateRequest?.workKeyKind)
         }
@@ -3000,17 +3035,23 @@ export const registerMoonV3Routes = (app, {
       throw error;
     }
     res.status(approved.status).json(approved.payload);
-  }));
+  };
+  app.post("/api/moon-v3/admin/requests/:id/approve", requireRequestWrite(approveReview));
 
-  app.post("/api/moon-v3/admin/requests/:id/deny", requireRequestWrite(async (req, res) => {
+  const denyReview = async (req, res) => {
     const existing = await loadRequestById(req.params.id);
     if (!existing) {
       res.status(404).json({error: "Request not found."});
       return;
     }
+    if (!["pending","unavailable"].includes(existing.status) || existing.details?.dispatch)
+      return res.status(409).json({error:"This request was already decided or sent for processing."});
+    if (req.body?.expectedRevision !== existing.revision)
+      return res.status(409).json({code:"REQUEST_REVISION_CONFLICT",error:"This request changed while you were reviewing it. Refresh and try again."});
+
     const comment = normalizeString(req.body?.comment);
-    if (!comment) {
-      res.status(400).json({error: "A denial comment is required."});
+    if (!comment || comment.length>600) {
+      res.status(400).json({error: "A denial reason of up to 600 characters is required."});
       return;
     }
 
@@ -3043,7 +3084,10 @@ export const registerMoonV3Routes = (app, {
       }
     });
     res.json(toRequestSummary(denied, await loadUserIndex()));
-  }));
+  };
+  app.post("/api/moon-v3/admin/requests/:id/deny", requireRequestWrite(denyReview));
+
+  requestReview.handle=createReviewBridge({vault:vaultClient,settings:readPortalDiscordSettings,reader:readerEngagement,approve:approveReview,deny:denyReview});
 
   app.post("/api/moon-v3/admin/requests/:id/override", requireRequestRoot(async (req, res) => {
     const existing = await loadRequestById(req.params.id);
@@ -3051,6 +3095,11 @@ export const registerMoonV3Routes = (app, {
       res.status(404).json({error: "Request not found."});
       return;
     }
+    if (!["pending","unavailable"].includes(existing.status) || existing.details?.dispatch)
+      return res.status(409).json({error:"This request was already decided or sent for processing."});
+    if (req.body?.expectedRevision !== existing.revision)
+      return res.status(409).json({code:"REQUEST_REVISION_CONFLICT",error:"This request changed while you were reviewing it. Refresh and try again."});
+
 
     const selectedMetadata = normalizeObject(req.body?.selectedMetadata) || existing.details?.selectedMetadata;
     const selectedDownload = normalizeObject(req.body?.selectedDownload);
@@ -3068,7 +3117,7 @@ export const registerMoonV3Routes = (app, {
       selectedDownload
     }), await loadRequestGuardState(), {ignoreRequestId: req.params.id});
     if (guard.alreadyInLibrary) {
-      res.status(409).json({error: "That title is already in the Scriptarr library."});
+      res.status(409).json(buildLibraryDuplicatePayload({matchingTitle:guard.matchingTitle,publicBaseUrl:config.publicBaseUrl}));
       return;
     }
     if (guard.alreadyQueuedOrRequested) {
@@ -3076,7 +3125,7 @@ export const registerMoonV3Routes = (app, {
       res.status(409).json(buildRequestWorkConflictPayload({
         payload: {
           code: "REQUEST_WORK_KEY_CONFLICT",
-          requestId: normalizeString(duplicateRequest?.id),
+          requestId: String(duplicateRequest?.id??""),
           workKey: normalizeString(duplicateRequest?.workKey),
           workKeyKind: normalizeString(duplicateRequest?.workKeyKind)
         }
@@ -3131,6 +3180,11 @@ export const registerMoonV3Routes = (app, {
       res.status(404).json({error: "Request not found."});
       return;
     }
+    if (!["pending","unavailable"].includes(existing.status))
+      return res.status(409).json({error:"This request was already decided or sent for processing."});
+    if (req.body?.expectedRevision !== existing.revision)
+      return res.status(409).json({code:"REQUEST_REVISION_CONFLICT",error:"This request changed while you were reviewing it. Refresh and try again."});
+
 
     const selectedMetadata = await trustedMetadata(vaultClient,serviceJson,config,normalizeObject(req.body?.selectedMetadata) || existing.details?.selectedMetadata);
     let selectedDownload = normalizeObject(req.body?.selectedDownload);
@@ -3159,7 +3213,7 @@ export const registerMoonV3Routes = (app, {
       selectedDownload
     }), await loadRequestGuardState(), {ignoreRequestId: req.params.id});
     if (guard.alreadyInLibrary) {
-      res.status(409).json({error: "That title is already in the Scriptarr library."});
+      res.status(409).json(buildLibraryDuplicatePayload({matchingTitle:guard.matchingTitle,publicBaseUrl:config.publicBaseUrl}));
       return;
     }
     if (guard.alreadyQueuedOrRequested) {
@@ -3167,7 +3221,7 @@ export const registerMoonV3Routes = (app, {
       res.status(409).json(buildRequestWorkConflictPayload({
         payload: {
           code: "REQUEST_WORK_KEY_CONFLICT",
-          requestId: normalizeString(duplicateRequest?.id),
+          requestId: String(duplicateRequest?.id??""),
           workKey: normalizeString(duplicateRequest?.workKey),
           workKeyKind: normalizeString(duplicateRequest?.workKeyKind)
         }
@@ -3250,6 +3304,11 @@ export const registerMoonV3Routes = (app, {
       res.status(404).json({error: "Request not found."});
       return;
     }
+    if (!["pending","unavailable"].includes(existing.status) || existing.details?.dispatch)
+      return res.status(409).json({error:"This request was already decided or sent for processing."});
+    if (req.body?.expectedRevision !== existing.revision)
+      return res.status(409).json({code:"REQUEST_REVISION_CONFLICT",error:"This request changed while you were reviewing it. Refresh and try again."});
+
 
     const selectedMetadata = normalizeObject(existing.details?.selectedMetadata);
     if (!selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
@@ -5682,11 +5741,19 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.get("/api/moon-v3/user/requests/search", withUser(requireUser, async (req, res) => {
-    res.json(await fetchMetadataSearchResults(req.query.query));
+    const [library,payload]=await Promise.all([localEditions(vaultClient,req.query.query,config.publicBaseUrl).catch(()=>[]),
+      fetchMetadataSearchResults(req.query.query).catch(()=>null)]);
+    if(!payload && !library.length)return res.status(503).json({error:"Search unavailable. Try again shortly."});
+    const options=await annotateWork(payload,vaultClient,()=>fetchRavenJson("/v1/downloads/tasks"),config.publicBaseUrl);
+    res.json({...options,library});
   }));
 
   app.get("/api/moon-v3/user/requests/metadata-search", withUser(requireUser, async (req, res) => {
-    res.json(await fetchMetadataSearchResults(req.query.query));
+    const [library,payload]=await Promise.all([localEditions(vaultClient,req.query.query,config.publicBaseUrl).catch(()=>[]),
+      fetchMetadataSearchResults(req.query.query).catch(()=>null)]);
+    if(!payload && !library.length)return res.status(503).json({error:"Search unavailable. Try again shortly."});
+    const options=await annotateWork(payload,vaultClient,()=>fetchRavenJson("/v1/downloads/tasks"),config.publicBaseUrl);
+    res.json({...options,library});
   }));
 
   app.post("/api/moon-v3/user/requests/download-options", withUser(requireUser, async (req, res) => {
@@ -5722,7 +5789,7 @@ export const registerMoonV3Routes = (app, {
       query: normalizeString(req.body?.query),
       selectedMetadata
     });
-    const effectiveMetadata = normalizeObject(downloadResolution.selectedMetadata, selectedMetadata) || selectedMetadata;
+    const effectiveMetadata = (await communityState(vaultClient)).enabled ? selectedMetadata : normalizeObject(downloadResolution.selectedMetadata, selectedMetadata) || selectedMetadata;
     const autoSelectedDownload = requestWorkflow.autoApproveAndDownload && !(await communityState(vaultClient)).enabled
       ? selectAutoApproveDownload(downloadResolution.results)
       : null;
@@ -5736,36 +5803,22 @@ export const registerMoonV3Routes = (app, {
     const guard = evaluateSelectionAgainstGuardState(buildIntakeSelection({
       query: normalizeString(req.body?.query),
       title: normalizeString(req.body?.title, effectiveMetadata.title),
-      requestType: normalizeString(req.body?.requestType || autoSelectedDownload?.requestType || effectiveMetadata?.type),
+      requestType: normalizeString(autoSelectedDownload?.requestType || effectiveMetadata?.type || req.body?.requestType),
       selectedMetadata: effectiveMetadata,
-      selectedDownload: autoSelectedDownload
+      selectedDownload: autoSelectedDownload || proposal
     }), await loadRequestGuardState());
-    if (guard.alreadyInLibrary) {
-      res.status(409).json(buildLibraryDuplicatePayload({
-        matchingTitle: guard.matchingTitle,
-        publicBaseUrl: config.publicBaseUrl
-      }));
-      return;
-    }
-    if (guard.alreadyQueuedOrRequested) {
-      const duplicateRequest = await resolveDuplicateRequestSummary(guard);
-      if (duplicateRequest) {
-        res.status(409).json(buildActiveRequestDuplicatePayload({
-          matchingRequest: duplicateRequest,
-          publicBaseUrl: config.publicBaseUrl
-        }));
-        return;
-      }
-      res.status(409).json({error: "That title is already queued or has an active request."});
-      return;
-    }
+    const notice=workNotice(guard,config.publicBaseUrl);
+    if(notice)return res.status(409).json(notice);
+    if(guard.alreadyInLibrary)return res.status(409).json(buildLibraryDuplicatePayload({
+      matchingTitle:guard.matchingTitle,publicBaseUrl:config.publicBaseUrl
+    }));
 
     let request;
     try {
       request = await vaultClient.createRequest({
         source: "moon",
         title: normalizeString(effectiveMetadata?.title, req.body?.title || "Untitled request"),
-        requestType: normalizeString(req.body?.requestType || autoSelectedDownload?.requestType || effectiveMetadata?.type || "manga", "manga"),
+        requestType: normalizeString(autoSelectedDownload?.requestType || effectiveMetadata?.type || req.body?.requestType || "manga", "manga"),
         notes: normalizeString(req.body?.notes),
         requestedBy: req.user.discordUserId,
         status: nextStatus,
@@ -5774,7 +5827,7 @@ export const registerMoonV3Routes = (app, {
           selectedMetadata: effectiveMetadata,
           selectedDownload: autoSelectedDownload || proposal,
           availability: nextAvailability,
-          sourceFoundOptions: []
+          sourceFoundOptions: normalizeArray(downloadResolution.results).filter(x=>x.nsfw===false).slice(0,12)
           ,readerPreferences:{generation:randomBytes(16).toString("hex"),followWhenReady:req.body.followWhenReady!==false}
         }
       });

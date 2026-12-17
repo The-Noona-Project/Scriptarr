@@ -45,6 +45,7 @@ const normalizeMetadataResult = (entry = {}) => {
     releaseLabel: normalizeString(normalized.releaseLabel),
     status: normalizeString(normalized.status),
     type: normalizeString(normalized.type, "manga"),
+    work: normalized.work,
     url: normalizeString(normalized.url),
     tags: normalizeArray(normalized.tags)
   };
@@ -55,10 +56,7 @@ const buildMetadataPickerMessage = ({query, results, sessionId}) => {
   const lines = visible.map((result, index) => {
     const aliases = result.aliases.length ? ` | ${truncate(result.aliases.join(", "), 42)}` : "";
     const release = result.releaseLabel ? ` | ${result.releaseLabel}` : "";
-    const provider = result.providerName || result.provider || "metadata";
-    const tags = result.tags.length ? ` | ${truncate(result.tags.join(", "), 32)}` : "";
-    const link = result.url ? `\n   ${result.url}` : "";
-    return `${index + 1}. ${truncate(result.title, 72)} | ${provider}${release}${aliases}${tags}${link}`;
+    return [String(index+1)+". "+truncate(result.title,90),result.type+release+aliases+(result.work?" · "+result.work.stage:"")].join(" · ");
   });
   const buttons = visible.map((result, index) => buildButton({
     customId: `portal:request-meta:${sessionId}:${index}`,
@@ -67,7 +65,7 @@ const buildMetadataPickerMessage = ({query, results, sessionId}) => {
   }));
   return buildEphemeralContent(
     [
-      `Pick the exact metadata result for "${query}":`,
+      `Pick the exact edition for "${query}":`,
       ...lines
     ].join("\n"),
     buttons.length ? [buildButtonRow(buttons)] : []
@@ -91,10 +89,8 @@ const formatRequestResultMessage = (response, fallbackTitle, brandName = "Script
   }
 
   if (payload?.code === "REQUEST_ALREADY_QUEUED") {
-    const link = normalizeString(payload.linkUrl);
-    return link
-      ? `${brandName} is already tracking **${normalizeString(payload.title, title)}**. You were attached to the notification waitlist and will get a Discord DM when it is ready.\nTrack it here: ${link}`
-      : `${brandName} is already tracking **${normalizeString(payload.title, title)}**. You were attached to the notification waitlist and will get a Discord DM when it is ready.`;
+    return "**"+title+"** "+(payload.requestId?"was already requested.":"is already in the download queue.")+
+      " · "+(payload.stage||"In progress")+(payload.libraryTitle?.linkUrl?"\n[Open title]("+payload.libraryTitle.linkUrl+")":"");
   }
 
   return payload?.error || "Unable to save that request right now.";
@@ -138,8 +134,9 @@ const finalizeDiscordRequest = async ({
 
   await sendInteractionReply(interaction, {
     content: formatRequestResultMessage(response, selectedMetadata?.title || selectedDownload?.titleName, brandName),
-    ephemeral: true,
-    components: []
+    ephemeral: true, allowedMentions:{parse:[]}, embeds:[],
+    components: response.payload?.code==="REQUEST_ALREADY_QUEUED" && response.payload.requestId
+      ? [buildButtonRow([buildButton({label:"Track request",style:1,customId:"review:track:"+response.payload.requestId})])] : []
   });
 };
 
@@ -156,10 +153,10 @@ export const createRequestCommand = ({sage, getBrandName}) => {
         option("notes", "Optional request notes.", false)
       ]
     },
-    async execute(interaction) {
+    async execute(interaction, fields) {
       await interaction.deferReply?.({flags: 64});
-      const query = normalizeString(interaction.options?.getString?.("query"));
-      const notes = normalizeString(interaction.options?.getString?.("notes"));
+      const query = normalizeString(fields?.query ?? interaction.options?.getString?.("query"));
+      const notes = normalizeString(fields?.notes ?? interaction.options?.getString?.("notes"));
       if (!query) {
         await sendInteractionReply(interaction, {
           content: "Provide a title to request.",
@@ -177,11 +174,13 @@ export const createRequestCommand = ({sage, getBrandName}) => {
         return;
       }
 
+      const library=normalizeArray(response.payload?.library).slice(0,3).map(t=>"• ["+truncate(t.title,65)+"]("+t.linkUrl+") · "+t.mediaType).join("\n");
+      const existing=library?"**Already in the library**\n"+library+"\n\n":"";
       const results = normalizeArray(response.payload?.results || response.payload).map(normalizeMetadataResult)
         .filter((entry) => entry.provider && entry.providerSeriesId && entry.title);
       if (!results.length) {
         await sendInteractionReply(interaction, {
-          content: `No metadata matches were found for "${query}".`,
+          content: existing || `No metadata matches were found for "${query}".`,
           ephemeral: true
         });
         return;
@@ -193,27 +192,40 @@ export const createRequestCommand = ({sage, getBrandName}) => {
         notes,
         results
       });
-      await sendInteractionReply(interaction, buildMetadataPickerMessage({
-        query,
-        results,
-        sessionId
-      }));
+      const picker=buildMetadataPickerMessage({query:truncate(query,140),results,sessionId});
+      await sendInteractionReply(interaction,{...picker,content:(existing+picker.content).slice(0,1990),allowedMentions:{parse:[]}});
     },
     async handleComponent(interaction) {
+      if(await handleSessionButton({interaction,prefix:"portal:request-confirm:",store:metadataStore,
+        onSelect:async({session,choice})=>{
+          if(session.consumed)return;
+          session.consumed=true;
+          await interaction.deferUpdate?.();
+          if(choice.cancel)return sendInteractionReply(interaction,{ephemeral:true,content:"Cancelled. Nothing was submitted.",embeds:[],components:[]});
+          await finalizeDiscordRequest({interaction,sage,query:session.query,notes:session.notes,selectedMetadata:choice,brandName:brandName()});
+        }}))return true;
       const metadataHandled = await handleSessionButton({
         interaction,
         prefix: "portal:request-meta:",
         store: metadataStore,
         onSelect: async ({interaction: component, session, choice}) => {
           const selectedMetadata = normalizeMetadataResult(choice);
-          await finalizeDiscordRequest({
-            interaction: component,
-            sage,
-            query: session.query,
-            notes: session.notes,
-            selectedMetadata,
-            brandName: brandName()
-          });
+          if(choice.work){
+            const payload={content:formatRequestResultMessage({ok:false,payload:choice.work},choice.title,brandName()),allowedMentions:{parse:[]},
+              components:choice.work.requestId?[buildButtonRow([buildButton({customId:"review:track:"+choice.work.requestId,label:"Track request",style:1})])]:[]};
+            if(component.update)await component.update(payload);
+            else await sendInteractionReply(component,{...payload,ephemeral:true});
+            return;
+          }
+          const id=metadataStore.create({...session,results:[selectedMetadata,{cancel:true}]});
+          const embed={title:truncate(selectedMetadata.title,200),color:0xf7b34d,
+            description:[selectedMetadata.type,selectedMetadata.releaseLabel].filter(Boolean).join(" · ")+"\nStaff will review this edition before it downloads."};
+          if(/^https:\/\//.test(selectedMetadata.coverUrl))embed.thumbnail={url:selectedMetadata.coverUrl};
+          const payload={content:"Request this edition?",embeds:[embed],allowedMentions:{parse:[]},components:[buildButtonRow([
+            buildButton({label:"Confirm request",style:3,customId:"portal:request-confirm:"+id+":0"}),
+            buildButton({label:"Cancel",customId:"portal:request-confirm:"+id+":1"})])]};
+          if(component.update)await component.update(payload);
+          else await sendInteractionReply(component,{...payload,ephemeral:true});
         }
       });
       if (metadataHandled) {
