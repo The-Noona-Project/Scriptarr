@@ -123,6 +123,11 @@ a debounce and cancels stale reads. Keep reader controls separate and enforce gr
   start route, run only the bounded allowlisted post-login prep when `prepare=1` for the exact home, catalogue, or
   profile target, skip prep for admin and reader return targets, and retry delayed chrome auth before showing another
   Discord login action.
+- Pass the sanitized destination directly into OAuth. Unwrap legacy login prep links before validating the destination.
+  The public community endpoint exposes only enabled state and safe Discord links. Load personal reasons and appeals
+  via the restricted user community endpoint. On READER_REQUIRED, the reader and admin return through login help.
+  A fresh authenticated status is required before navigating away from the access panel. Preserve ordinary content denials.
+  A token timeout precedes membership checks and must never be diagnosed as a missing role.
 - User, admin, and reader apps share the non-blocking loading-overlay rule: initial auth/page JSON loads may show a
   small accessible spinner, but the overlay must use `pointer-events: none` and must not appear for lazy images,
   background live refresh, or WebSocket/SSE fallback churn.

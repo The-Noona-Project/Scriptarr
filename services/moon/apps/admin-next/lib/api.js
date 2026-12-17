@@ -106,6 +106,7 @@ export const loadAdminChromeContext = async (returnTo = "/admin") => {
   return {
     branding: payload.branding || {siteName: "Scriptarr"},
     user,
+    authFailure: payload.authFailure,
     bootstrap: payload.bootstrap || null,
     authError: payload.errors?.auth || "",
     bootstrapError: payload.errors?.bootstrap || "",

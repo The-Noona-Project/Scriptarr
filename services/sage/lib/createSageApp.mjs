@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/createSageApp.mjs.
  */
+import {readerDecision,publicHelp,invitePatch} from "./readerAccessHelp.mjs";
 import {allowed,community,communityState} from "./community.mjs";
 import {readerRequestCard} from "./readerTrackingRoutes.mjs";
 import {sageFetch as fetch} from "./httpTransport.mjs";
@@ -1056,14 +1057,29 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   });
 
   app.get("/api/auth/status", requireUser, async (req, res) => {
+    const {graceUntil,rolesUrl}=readerDecision(await communityState(vaultClient),req.user.discordUserId);
     res.json({
       authenticated: true,
-      user: req.user
+      user: graceUntil ? {...req.user,readerGrace:{until:graceUntil,rolesUrl}} : req.user
     });
   });
 
+  app.get("/api/moon-v3/public/community", async (_req,res) => {
+    const state = await communityState(vaultClient);
+    const settings = state.enabled ? await readPortalDiscordSettings(vaultClient) : {};
+    res.set("Cache-Control","no-store").json(publicHelp(state,settings));
+  });
+
   const restricted = requireSession(vaultClient,true);
-  app.get("/api/moon-v3/user/community",restricted,async(req,res)=>res.json(await community(vaultClient,"status",{actor:req.user.discordUserId})));
+  app.get("/api/moon-v3/user/community",restricted,async(req,res)=>{
+    const status=await community(vaultClient,"status",{actor:req.user.discordUserId});
+    if(status.access==="reader"){
+      const state=await communityState(vaultClient);
+      const settings=await readPortalDiscordSettings(vaultClient).catch(()=>({}));
+      Object.assign(status,publicHelp(state,settings));
+    }
+    res.set("Cache-Control","no-store").json(status);
+  });
   app.post("/api/moon-v3/user/community",restricted,async(req,res)=>res.json(await community(vaultClient,"appeal",{actor:req.user.discordUserId,reason:req.body?.reason})));
   app.post("/api/auth/logout", restricted, async (req, res) => {
     await vaultClient.clearSession(req.sessionToken);
@@ -1513,7 +1529,9 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
   });
 
   app.put("/api/admin/settings/portal/discord", requireAdminGrant(vaultClient, "discord", "write"), async (req, res) => {
-    const nextSettings = normalizePortalDiscordSettings(req.body);
+    const invite = invitePatch(req.body || {}, await readPortalDiscordSettings(vaultClient));
+    if (invite === null) return res.status(400).json({error:"Use an HTTPS invite from discord.gg or discord.com/invite."});
+    const nextSettings = normalizePortalDiscordSettings({...req.body, inviteUrl:invite});
     await vaultClient.setSetting(PORTAL_DISCORD_KEY, nextSettings);
     const reload = await reloadPortalDiscordRuntime(config);
     const settings = await readPortalDiscordSettings(vaultClient);

@@ -34,7 +34,7 @@ const CHROME_RETRY_DELAYS_MS = [1000, 2500, 5000, 10000];
 
 const mergeAdminChromeResult = (current, nextChrome, localLoginUrl) => {
   const brokerDelayed = Boolean(nextChrome.authError || nextChrome.bootstrapError);
-  const user = nextChrome.user || (brokerDelayed ? current.user : null);
+  const user = [401,403].includes(nextChrome.authFailure?.status) ? null : nextChrome.user || (brokerDelayed ? current.user : null);
   return {
     ...current,
     ...nextChrome,
@@ -149,11 +149,11 @@ const AdminChromeProvider = ({children}) => {
   }, [chrome.authError, chrome.bootstrapError, chrome.loading, refreshChrome]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || chrome.loading || chrome.user || chrome.authError || chrome.bootstrapError || !chrome.loginUrl) {
+    if (typeof window === "undefined" || chrome.loading || chrome.user || ((chrome.authError || chrome.bootstrapError) && chrome.authFailure?.code !== "READER_REQUIRED") || !chrome.loginUrl) {
       return;
     }
     window.location.replace(chrome.loginUrl);
-  }, [chrome.authError, chrome.bootstrapError, chrome.loading, chrome.loginUrl, chrome.user]);
+  }, [chrome.authError, chrome.authFailure?.code, chrome.bootstrapError, chrome.loading, chrome.loginUrl, chrome.user]);
 
   const value = useMemo(() => ({
     ...chrome,

@@ -93,7 +93,7 @@ export const resolveSageConfig = () => {
     appaDiscordToken: process.env.SCRIPTARR_APPA_DISCORD_TOKEN || "",
     discordAuthTimeoutMs: parsePositiveInteger(
       process.env.SCRIPTARR_DISCORD_AUTH_TIMEOUT_MS,
-      8000,
+      12000,
       process.env.SCRIPTARR_AUTH_DISCORD_TIMEOUT_MS
     ),
     vaultAuthTimeoutMs: parsePositiveInteger(

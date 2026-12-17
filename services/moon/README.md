@@ -99,8 +99,10 @@ Moon also binds the Discord callback to a short-lived HTTP-only OAuth-state cook
 session cannot swap the signed-in account.
 Signed-out HTML navigations to user, reader, and admin surfaces now redirect to `/login?returnTo=...`. `/login` is a
 standalone user app route that paints before chrome/bootstrap finishes, starts Discord OAuth through
-`/api/moon/auth/discord/start`, and then runs a two-second-capped prep pass after Discord returns to
-`/login?prepare=1`.
+`/api/moon/auth/discord/start`, and returns to the requested page after sign-in.
+If the community requires Reader access, join the linked Discord server with the same account, read **#rules** and
+choose **Accept Rules & Get Reader** in **#roles**. Return to the page or select **Check my access**.
+If sign-in timed out, start a new sign-in. A timeout alone tells you nothing about your Reader role.
 Chrome startup uses `/api/moon/chrome/bootstrap?returnTo=...` to collapse branding, auth state, user identity, and
 first-owner bootstrap into one same-origin call. The user, reader, and admin shells treat protected routes as
 auth-gated after chrome resolves; signed-out shells replace the current location with `/login?returnTo=...` instead of
@@ -110,7 +112,7 @@ preserve already-known signed-in chrome so navigation stays usable during transi
 `/api/moon/auth/discord/url?returnTo=...` route remains available for compatibility. Chrome bootstrap broker calls use
 short per-call timeouts so branding, auth, and first-owner status can degrade independently instead of one slow broker
 blocking the whole shell; direct auth-status broker reads are timeout-bounded too.
-The post-login prep pass writes only the existing allowlisted browser-local JSON cache entries: home, compact library
+The optional legacy post-login prep pass writes only the existing allowlisted browser-local JSON cache entries: home, compact library
 count/cards, exact library or browse card queries, and profile data for profile returns. It skips admin return targets
 entirely and never preloads admin data, API-key payloads, reader page/image data, request mutations, title detail, or
 internal service URLs.

@@ -139,6 +139,7 @@ export const normalizeDiscordSettings = (value = {}) => {
   return {
     key: "portal.discord",
     guildId: normalizeString(source.guildId),
+    inviteUrl: normalizeString(source.inviteUrl),
     superuserId: normalizeString(source.superuserId),
     onboarding: {
       autoReaderRoleEnabled: normalizeBoolean(onboarding.autoReaderRoleEnabled, false),

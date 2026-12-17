@@ -508,6 +508,11 @@ const createSageStub = ({requests = [], streamProbe = null, delays = {}} = {}) =
 
   if (requestUrl.pathname === "/api/auth/discord/callback") {
     const scenario = requestUrl.searchParams.get("scenario") || "member";
+    if (scenario === "timeout") {
+      response.writeHead(504, {"Content-Type":"application/json"});
+      response.end(JSON.stringify({phase:"discord-token",error:"Discord token exchange failed."}));
+      return;
+    }
     const memberUser = {
       id: "member-1",
       discordId: "discord-member-1",
@@ -1614,6 +1619,12 @@ test("moon binds Discord OAuth callbacks to the browser state cookie", async () 
     const loaderHtml = await loader.text();
     assert.equal(loader.status, 200);
     assert.match(loaderHtml, /Authenticating/);
+    assert.match(loaderHtml, /Sign-in timed out/);
+    assert.match(loaderHtml, /Accept Rules &amp; Get Reader/);
+    assert.match(loaderHtml, /public\/community/);
+    const legacy = await fetch(baseUrl+"/api/moon/auth/discord/start?returnTo="+encodeURIComponent("/login?returnTo=%2Freader%2Fmanga%2Fone%2Ftwo&prepare=1"),{redirect:"manual"});
+    assert.equal(legacy.status,302);
+    assert.ok(requests.some(x=>x.url?.includes("returnTo=%2Freader%2Fmanga%2Fone%2Ftwo")));
     assert.equal(loaderHtml.includes("test-code"), false);
     assert.equal(loaderHtml.includes(state), false);
 
@@ -1651,6 +1662,14 @@ test("moon binds Discord OAuth callbacks to the browser state cookie", async () 
       requests.filter((entry) => entry.url?.startsWith("/api/auth/discord/callback")).length,
       1
     );
+    const timedOut = await fetch(`${baseUrl}/api/moon/auth/discord/complete`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json",cookie:"scriptarr_session.oauth_state=sage-nonce","x-forwarded-proto":"https"},
+      body: JSON.stringify({callbackQuery:"?code=stub&scenario=timeout&state="+encodeURIComponent(startState)})
+    });
+    assert.equal(timedOut.status,504);
+    assert.deepEqual(await timedOut.json(),{ok:false,retryTo:"/admin/library",phase:"discord-token",error:"Discord token exchange failed."});
+    assert.doesNotMatch(timedOut.headers.get("set-cookie") || "", /scriptarr_session=/);
   } finally {
     await closeServer(server);
     await closeServer(sageStub);

@@ -351,6 +351,12 @@ export const DiscordPage = ({user}) => {
               <input disabled={!canWrite} value={draft.guildId} onChange={(event) => setField({guildId: event.target.value})} />
             </label>
             <label>
+              <span>Public Discord invite</span>
+              <input type="url" placeholder="https://discord.gg/…" disabled={!canWrite} value={draft.inviteUrl}
+                onChange={event => setField({inviteUrl:event.target.value})}/>
+              <small>Shown on sign-in and Reader access screens. Use a permanent invite to #welcome.</small>
+            </label>
+            <label>
               <span>Superuser id</span>
               <input disabled={!canWrite} value={draft.superuserId} onChange={(event) => setField({superuserId: event.target.value})} />
             </label>

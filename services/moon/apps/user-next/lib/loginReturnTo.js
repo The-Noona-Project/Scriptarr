@@ -83,8 +83,7 @@ export const buildMoonLoginPageHref = (returnTo = DEFAULT_LOGIN_RETURN_TO) =>
  */
 export const buildMoonDiscordLoginStartHref = (returnTo = DEFAULT_LOGIN_RETURN_TO) => {
   const targetPath = normalizeLoginReturnTo(returnTo);
-  const relayPath = `/login?returnTo=${encodeURIComponent(targetPath)}&prepare=1`;
-  return `/api/moon/auth/discord/start?returnTo=${encodeURIComponent(relayPath)}`;
+  return `/api/moon/auth/discord/start?returnTo=${encodeURIComponent(targetPath)}`;
 };
 
 export default {

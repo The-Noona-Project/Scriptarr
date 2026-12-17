@@ -5,7 +5,7 @@ import {sageFetch as fetch} from "./httpTransport.mjs";
 import {appendUserEvent, buildSessionAuditTargetId} from "./adminEvents.mjs";
 
 const encode = encodeURIComponent;
-const DEFAULT_DISCORD_AUTH_TIMEOUT_MS = 8000;
+const DEFAULT_DISCORD_AUTH_TIMEOUT_MS = 12000;
 const DEFAULT_VAULT_AUTH_TIMEOUT_MS = 8000;
 const DEFAULT_AUTH_EVENT_TIMEOUT_MS = 1500;
 const DEFAULT_VAULT_AUTH_RETRIES = 2;

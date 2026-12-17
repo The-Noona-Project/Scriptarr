@@ -6,6 +6,7 @@
 
 import {useEffect, useMemo, useRef, useState} from "react";
 import {useRouter} from "next/navigation";
+import AccessPanel,{LoginHelp} from "../AccessPanel.jsx";
 import {Button} from "../UiPrimitives.jsx";
 import {useMoonChrome} from "../MoonChromeContext.jsx";
 import {buildMoonDiscordLoginStartHref, normalizeLoginReturnTo} from "../../lib/loginReturnTo.js";
@@ -19,7 +20,7 @@ import {POST_LOGIN_PREP_TIMEOUT_MS, preloadPostLoginUserData} from "../../lib/lo
  */
 export const LoginPageClient = ({returnTo = "/", prepare = false}) => {
   const router = useRouter();
-  const {auth, authError, bootstrapError, branding, loaded} = useMoonChrome();
+  const {auth, authFailure, authError, bootstrapError, branding, loaded} = useMoonChrome();
   const targetPath = useMemo(() => normalizeLoginReturnTo(returnTo), [returnTo]);
   const shouldPrepare = prepare && !(targetPath === "/admin" || targetPath.startsWith("/admin/"));
   const loginHref = useMemo(() => buildMoonDiscordLoginStartHref(targetPath), [targetPath]);
@@ -62,6 +63,7 @@ export const LoginPageClient = ({returnTo = "/", prepare = false}) => {
     };
   }, [auth, loaded, router, shouldPrepare, targetPath]);
 
+  if (authFailure?.status===403) return <AccessPanel siteName={siteName} returnTo={targetPath} recover={targetPath!=="/appeal"}/>;
   const signedIn = Boolean(auth);
   const preparing = signedIn && shouldPrepare && ["waiting", "preparing"].includes(prepState);
   const sessionDelayed = !signedIn && loaded && Boolean(authError || bootstrapError);
@@ -100,6 +102,7 @@ export const LoginPageClient = ({returnTo = "/", prepare = false}) => {
                 Continue with Discord
               </a>
             </div>
+            <LoginHelp/>
           </>
         )}
       </div>
