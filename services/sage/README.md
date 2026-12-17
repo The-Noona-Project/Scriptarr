@@ -365,3 +365,7 @@ Reader access applies to sessions and personal keys. Members can use the appeal 
 With community access enabled, new public API requests return HTTP 201 and wait for staff review. A title that becomes available later also waits for review, even if automatic approval was previously enabled. Use the staff queue to confirm the edition and source. Approved external requests retain low priority.
 
 The four-hour request check also updates requests linked to existing bulk downloads. A linked request moves to Ready only after the matching task finishes and all its chapters are readable. Linking preserves the original queue position and worker assignment.
+
+## Admin decisions
+
+The admin dashboard shows when updates are delayed. Refresh before acting on an old snapshot. Bulk-run decisions and live Discord edits require an owner session. Reviewers can save a private note and approve an individual request without changing the next request.

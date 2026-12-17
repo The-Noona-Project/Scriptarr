@@ -4,6 +4,9 @@
 import {trustedMetadata,verifiedSource,reconcileDispatch} from "./communityRequests.mjs";
 import {communityState} from "./community.mjs";
 import {recordDeployment} from "./communityNews.mjs";
+import {registerDirectory,withMembership} from "./adminDirectory.mjs";
+import {personalCapabilities} from "./auth.mjs";
+import {createDiscordOperations} from "./discordOperations.mjs";
 import {registerBulkContinuationRoutes} from "./registerBulkContinuationRoutes.mjs";
 import {withReadingGeneration} from "./readingGeneration.mjs";
 import {registerReadingStateRoutes} from "./registerReadingStateRoutes.mjs";
@@ -1956,6 +1959,12 @@ export const registerMoonV3Routes = (app, {
     const requireActivityRead = (handler) => withAdminAccess("activity", "read", handler);
     const requireActivityWrite = (handler) => withAdminAccess("activity", "write", handler);
     const requireActivityRoot = (handler) => withAdminAccess("activity", "root", handler);
+    const dashboard = createDiscordOperations({config,vaultClient,serviceJson});
+    app.get("/api/moon-v3/admin/operations",requireActivityRead(async(req,res)=>{
+      const report=await dashboard.getSnapshot();
+      res.set?.("Cache-Control","private, no-store");
+      res.json(report);
+    }));
     registerBulkContinuationRoutes(app,{root:requireActivityRoot,broker:downloadAllBroker,config,serviceJson});
     const requireWantedRead = (handler) => withAdminAccess("wanted", "read", handler);
     const requireWantedWrite = (handler) => withAdminAccess("wanted", "write", handler);
@@ -2028,7 +2037,7 @@ export const registerMoonV3Routes = (app, {
     res.type(logo.mimeType).send(logo.buffer);
   });
 
-  app.get("/api/moon-v3/admin/overview", requireOverviewRead(async (_req, res) => {
+  app.get("/api/moon-v3/admin/overview", requireOverviewRead(async (req, res) => {
     const [titlesResult, tasksResult, requestsResult, servicesResult] = await Promise.all([
       loadOverviewSection("library", loadOverviewLibrary(), []),
       loadOverviewSection("queue", loadOverviewTasks(), []),
@@ -2064,9 +2073,9 @@ export const registerMoonV3Routes = (app, {
         metadataGaps: metadataGapCount
       },
       services,
-      queue: activeTasks.slice(0, 8),
-      requests: pendingRequests.slice(0, 8),
-      titles: titles.slice(0, 6),
+      queue: hasDomainAccess(req.user,"activity","read") ? activeTasks.slice(0, 8) : [],
+      requests: hasDomainAccess(req.user,"requests","read") ? pendingRequests.slice(0, 8) : [],
+      titles: hasDomainAccess(req.user,"library","read") ? titles.slice(0, 6) : [],
       ...(Object.keys(degraded).length ? {degraded} : {})
     });
   }));
@@ -2137,11 +2146,11 @@ export const registerMoonV3Routes = (app, {
 
     res.json({
       title,
-      requests: relatedRequests.sort((left, right) => Date.parse(right.updatedAt || "") - Date.parse(left.updatedAt || "")),
-      activeTasks: relatedTasks
+      requests: (hasDomainAccess(req.user,"requests","read") ? relatedRequests : []).sort((left, right) => Date.parse(right.updatedAt || "") - Date.parse(left.updatedAt || "")),
+      activeTasks: (hasDomainAccess(req.user,"activity","read") ? relatedTasks : [])
         .filter((task) => task.status === "queued" || task.status === "running")
         .sort((left, right) => Date.parse(right.updatedAt || "") - Date.parse(left.updatedAt || "")),
-      recentTasks: relatedTasks
+      recentTasks: (hasDomainAccess(req.user,"activity","read") ? relatedTasks : [])
         .filter((task) => task.status === "completed" || task.status === "failed")
         .sort((left, right) => Date.parse(right.updatedAt || "") - Date.parse(left.updatedAt || ""))
         .slice(0, 8)
@@ -2735,16 +2744,16 @@ export const registerMoonV3Routes = (app, {
       }));
     }));
 
-  app.get("/api/moon-v3/admin/activity/history", requireActivityRead(async (_req, res) => {
-    const tasks = await loadTasks();
-    res.json({tasks: tasks.filter((entry) => entry.status === "completed" || entry.status === "failed")});
+  const pageRecords = (req, key, rows) => {
+    if (req.query?.page == null) return {[key]:rows};
+    const page=Math.max(1,parseInt(req.query.page,10)||1), start=(page-1)*40;
+    return {[key]:rows.slice(start,start+40),page,total:rows.length,pageSize:40};
+  };
+  app.get("/api/moon-v3/admin/activity/history", requireActivityRead(async (req, res) => {
+    res.json(pageRecords(req,"tasks",(await loadTasks()).filter(entry => ["completed","failed"].includes(entry.status))));
   }));
-
-  app.get("/api/moon-v3/admin/activity/blocklist", requireActivityRead(async (_req, res) => {
-    const requests = await loadRequests();
-    res.json({
-      entries: requests.filter((entry) => entry.status === "denied" || entry.status === "blocked")
-    });
+  app.get("/api/moon-v3/admin/activity/blocklist", requireActivityRead(async (req, res) => {
+    res.json(pageRecords(req,"entries",(await loadRequests()).filter(entry => ["denied","blocked"].includes(entry.status))));
   }));
 
   app.get("/api/moon-v3/admin/wanted/missing-chapters", requireWantedRead(async (_req, res) => {
@@ -2797,6 +2806,7 @@ export const registerMoonV3Routes = (app, {
       res.status(404).json({error: "Title not found."});
       return;
     }
+    if (req.body?.expectedUpdatedAt && req.body.expectedUpdatedAt !== title.updatedAt) return res.status(409).json({error:"Title changed. Preview again."});
     const selectedMetadata = normalizeObject(req.body?.selectedMetadata, {}) || {};
     const provider = normalizeString(selectedMetadata.provider);
     const providerSeriesId = normalizeString(selectedMetadata.providerSeriesId);
@@ -2849,6 +2859,28 @@ export const registerMoonV3Routes = (app, {
       requests,
       counts: buildRequestSummaryCounts(requests)
     });
+  }));
+
+  // Keep staff annotations out of requester payloads and notification timelines.
+  const reviewPath = "/api/moon-v3/admin/requests/:id/staff-note";
+  const noteKey = id => "request-review." + id;
+  app.get(reviewPath, requireRequestRead(async (req,res)=>{
+    const request = await loadRequestById(req.params.id);
+    if (!request) return res.status(404).json({error:"Request not found."});
+    const row = await vaultClient.getSetting(noteKey(request.id));
+    res.set("Cache-Control","no-store").json(row?.value || {revision:0,note:""});
+  }));
+  app.post(reviewPath, requireRequestWrite(async (req,res)=>{
+    const request = await loadRequestById(req.params.id);
+    const {note,revision,expectedRevision} = req.body || {};
+    if (!request || request.revision !== expectedRevision || !["pending","unavailable"].includes(request.status))
+      return res.status(409).json({error:"Request changed. Refresh before writing a note."});
+    if (typeof note !== "string" || note.length>600 || !Number.isSafeInteger(revision) || revision<0)
+      return res.status(400).json({error:"Check note and revision."});
+    const result = await vaultClient.commitPortalState(noteKey(request.id),revision,{note:note.trim(),by:req.user.username,at:new Date().toISOString()});
+    if (!result.committed) return res.status(409).json({error:"Another reviewer changed the note."});
+    await appendEventForUser({domain:"requests",eventType:"staff-note",user:req.user,targetType:"request",targetId:request.id,message:"Updated staff note."});
+    res.json(result.setting.value);
   }));
 
   app.get("/api/moon-v3/admin/requests/metadata-search", requireRequestWrite(async (req, res) => {
@@ -3271,6 +3303,7 @@ export const registerMoonV3Routes = (app, {
     });
   }));
 
+  registerDirectory(app,{root:requireUsersRoot,vaultClient,audit:appendEventForUser});
   app.get("/api/moon-v3/admin/users", requireUsersRead(async (_req, res) => {
     const [accessOverview, recentEvents] = await Promise.all([
       vaultClient.getAccessOverview(),
@@ -3280,7 +3313,7 @@ export const registerMoonV3Routes = (app, {
       })
     ]);
     res.json({
-      users: normalizeArray(accessOverview?.users),
+      users: await withMembership(vaultClient,normalizeArray(accessOverview?.users)),
       groups: normalizeArray(accessOverview?.groups),
       defaultGroupId: normalizeString(accessOverview?.defaultGroupId),
       domains: ADMIN_ACCESS_DOMAINS,
@@ -3536,7 +3569,7 @@ export const registerMoonV3Routes = (app, {
   const buildDiscordPayload = async (adminUser = null) => {
     const settings = normalizePortalDiscordSettings(await readPortalDiscordSettings());
     const canRevealTriviaAnswer = hasDomainAccess(adminUser, "discord", "root");
-    const [runtime, triviaRuntime, noonaMemory, appaAudit] = await Promise.all([
+    const [runtime, triviaRuntime, noonaMemory, appaAudit, deliveries] = await Promise.all([
       loadPortalDiscordRuntime(settings),
       triviaService.getAdminState({includeActiveAnswer: canRevealTriviaAnswer}),
       buildNoonaMemoryAdminPayload(vaultClient),
@@ -3544,9 +3577,11 @@ export const registerMoonV3Routes = (app, {
         domain: "discord",
         eventType: "noona-public-review",
         limit: 10
-      }).catch(() => [])
+      }).catch(() => []),
+      vaultClient.listEvents({domain:"discord", limit:80}).catch(()=>[])
     ]);
     return {
+      deliveries: normalizeArray(deliveries).filter(e=>/deliver|release|notification|announce/i.test(e.eventType)).slice(0,12).map(e=>({at:e.createdAt,type:e.eventType})),
       settings,
       runtime,
       triviaRuntime,
@@ -3627,6 +3662,16 @@ export const registerMoonV3Routes = (app, {
     res.json(await buildToastSettingsPayload(req.user));
   }));
 
+  app.post("/api/moon-v3/admin/discord/editor",requireDiscordRead(async(req,res)=>{
+    const {phase,requestId}=req.body||{};
+    if(req.authMethod==="api-key"||phase==="apply"&&!(req.user?.isOwner||req.user?.role==="owner"))return res.status(403).json({error:"Owner session required."});
+    if(!["read","preview","apply"].includes(phase)||typeof requestId!=="string"||!/^[a-z0-9-]{8,64}$/i.test(requestId))return res.status(400).json({error:"Invalid editor operation."});
+    const event=(eventType)=>appendEventForUser({domain:"discord",eventType,user:req.user,targetType:"discord-edit",targetId:requestId,message:"Discord server editor · "+eventType,metadata:{operation:String(req.body.op).replace(/[^a-zA-Z]/g,"").slice(0,24)}});
+    if(phase==="apply")await event("apply-requested");
+    const r=await serviceJson(config.portalBaseUrl,"/api/runtime/discord/editor",{method:"POST",body:req.body,timeoutMs:20000});
+    if(phase==="apply")await event(r.ok?"edit-accepted":"edit-unconfirmed");
+    return res.status(r.status||503).json(r.payload||{error:"Discord editor unavailable."});
+  }));
   app.get("/api/moon-v3/admin/discord", requireDiscordRead(async (req, res) => {
     res.json(await buildDiscordPayload(req.user));
   }));
@@ -4335,6 +4380,7 @@ export const registerMoonV3Routes = (app, {
         groupIds: sanitizeApiKeyRecord(apiKey).groupIds
       }
     });
+    res.set?.("Cache-Control","no-store");
     res.status(201).json({
       apiKey: sanitizeApiKeyRecord(apiKey),
       secret
@@ -5098,13 +5144,24 @@ export const registerMoonV3Routes = (app, {
     res.json(homePayload);
     }));
 
+  app.get("/api/moon-v3/user/profile/activity",withUser(requireUser,async(req,res)=>{
+    if(req.authMethod==="api-key")return res.status(403).json({error:"Sign in to see personal activity."});
+    const activity=await vaultClient.profileActivity(req.user.discordUserId,req.query.days,req.query.page);
+    const cards=await loadLibraryCardPageByIds(activity.entries.map(x=>x.mediaId));
+    const map=new Map(cards.map(x=>[x.id,x]));
+    res.set?.("Cache-Control","private, no-store");
+    res.json({...activity,entries:activity.entries.map(entry=>{
+      const card=map.get(entry.mediaId);
+      return {...entry,title:card?.title,libraryTypeSlug:card?.libraryTypeSlug,coverUrl:card?.coverUrl};
+    })});
+  }));
     app.get("/api/moon-v3/user/profile", withUser(requireUser, async (req, res) => {
       const [requestPage, userInputs] = await Promise.all([
         vaultClient.readerTracking(req.user.discordUserId,"requests",undefined,{tab:"active",pageSize:8}),
         loadUserStateInputs(req.user.discordUserId)
       ]);
       const profileTitleIds = collectUserActivityTitleIds(userInputs);
-      const profileTitles = await loadLibraryCardPageByIds(profileTitleIds);
+      const profileTitles = await loadLibraryCardPageByIds(profileTitleIds,req.user.discordUserId);
       const userLibrary = buildUserLibraryStateFromInputs(profileTitles, userInputs);
       const userRequests = requestPage.requests.map(request=>toRequestSummary({...request,notes:request.requestedBy===req.user.discordUserId?request.notes:""},new Map([[req.user.discordUserId,req.user]])));
 
@@ -5133,8 +5190,10 @@ export const registerMoonV3Routes = (app, {
       kind: "user",
       ownerDiscordUserId: req.user.discordUserId
     });
+    res.set?.("Cache-Control","private, no-store");
     res.json({
       apiKeys: normalizeArray(keys).map(sanitizeApiKeyRecord),
+      capabilities: personalCapabilities(req.user.permissions),
       canManageApiKeys: hasPermission(req.user, "manage_personal_api_keys")
     });
   }));
@@ -5147,6 +5206,7 @@ export const registerMoonV3Routes = (app, {
       res.status(403).json({error: "Missing permission: manage_personal_api_keys"});
       return;
     }
+    res.set?.("Cache-Control","no-store");
     const secret = generateApiKeySecret("user");
     const apiKey = await vaultClient.createApiKey({
       name: normalizeString(req.body?.name, "Reader API key"),
@@ -5182,6 +5242,9 @@ export const registerMoonV3Routes = (app, {
     if (!existing || normalizeString(existing.kind) !== "user" || normalizeString(existing.ownerDiscordUserId) !== req.user.discordUserId) {
       res.status(404).json({error: "User API key not found."});
       return;
+    }
+    if(!hasPermission(req.user,"manage_personal_api_keys") && (req.body?.enabled!==false||req.body?.name!==undefined)){
+      return res.status(403).json({error:"Permission required to edit or enable personal keys."});
     }
     const apiKey = await vaultClient.updateApiKey(existing.id, {
       name: req.body?.name,

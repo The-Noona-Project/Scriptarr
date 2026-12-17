@@ -165,3 +165,7 @@ Owned checkpoints lock the parent run before missing-task gap locks. Only MySQL-
 ## Reader tracking ownership
 
 `reader_ready_chapters` records canonical title/chapter identity on first complete publication in the catalogue transaction. `reader_update_seen` is independent from reading state and notification acknowledgements. The one-time baseline is restartable and preserves preexisting data. Conversion publication, chapter upserts, and chapter replacement feed the ledger; repairs to an observed chapter do not duplicate it. Update reads join current readable chapters and return at most 50 preview chapters per title with total counts and a frozen acknowledgement sequence. Request participation uses the existing waitlist contract under transactional user/request locks and durable action receipts. User request lists filter in storage before pagination.
+
+## Profile queries
+
+profileActivity groups existing chapter reads by UTC day and pages them per authenticated account. The staff note key accepts a constrained request ID and uses the locked revision guard. Notes must stay separate from member request summaries.

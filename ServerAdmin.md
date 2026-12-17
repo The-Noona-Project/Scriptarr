@@ -1523,3 +1523,18 @@ Each game has its own ping role and channel. Disable legacy scheduled leaderboar
 With community access enabled, new public API requests return HTTP 201 and wait for staff review. A title that becomes available later also waits for review, even if automatic approval was previously enabled. Use the staff queue to confirm the edition and source. Approved external requests retain low priority.
 
 The four-hour request check also updates requests linked to existing bulk downloads. A linked request moves to Ready only after the matching task finishes and all its chapters are readable. Linking preserves the original queue position and worker assignment.
+
+## Profile and operations console
+
+Overview, Library, Downloads, Conversions, Requests, Discord, Users, Settings and System share the site header. Access still comes from each route's existing grants. History and blocklist are paged. Manual archive import and WebP publication remain separate.
+
+- **Overview** distinguishes bulk failures from unresolved tasks across runs. Worker slots, waiting titles and downloads are separate. Blank ETAs indicate missing or stale estimates. The active work view refreshes every 15 seconds while visible.
+- **Downloads** lets the signed-in owner start a non-adult letter run, pause new admissions on supported coordinators, continue or cancel. Cancel is different from pause. Review the run and current approval first. Priority, retry and removal remain subject to activity grants.
+- **Conversions** shows guard reasons. Review array waits, errors, memory and reader latency before increasing a single worker. A reduced ceiling stays in place until acknowledged after the healthy window. Validate an increase after 30 healthy minutes. Do not override safety limits or stop parity.
+- **Library** previews up to ten titles on a page. Choose provider editions individually. Metadata matching can also change artwork. Retry incomplete WebP ingest from existing archives. Use Missing Content for targeted chapter repair. Verify uncertain outcomes before retrying.
+- **Requests** keeps staff notes private. Saving a note leaves the decision pending. Approve and next acts on just the displayed edition. Recheck changed requests after a conflict.
+- **Users** matches Discord IDs and shows the last membership sync, rules, groups, moderation link and access reason. Discord-only rows have no local security actions. Users root can end another ordinary account's sessions and revoke its personal keys. Only the owner may target another staff account. Owner and self actions are excluded. Changing membership in this directory does not assign Discord roles.
+- **Discord** separates connection, server editor, access, delivery, chat, moderation, games and command settings. Discord read permits a preview. Only an owner browser session can apply a server edit or run role provisioning. The bot needs the corresponding Discord permissions. Reload after a change or timeout. Deletion remains in Discord.
+- **Profile** loads personal key controls only on their tab. Secrets appear on creation only. Replacement preserves the previous credential until explicit revocation. Account capability changes also affect personal keys.
+
+Deploy storage before broker routes, then the Discord runtime and website. The pause control remains hidden until the download coordinator advertises support. Keep active jobs and existing worker pins during a rolling update.

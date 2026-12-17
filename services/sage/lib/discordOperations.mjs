@@ -65,7 +65,11 @@ export const createDiscordOperations = ({config, vaultClient, serviceJson, clock
         return setting.value;
       })
     ]);
-    return projectDiscordOperations({tasks, pool, runs, runtime, at: new Date(clock()).toISOString()});
+    const metrics=pool.value?.telemetry?.core?.metrics||{};
+    const health=Object.fromEntries(["arrayReadAwaitMs","arrayWriteAwaitMs","readerP95Ms","readerTimeouts","arrayDeviceErrors","arrayBusyPercent"]
+      .map(key=>[key,Number.isFinite(metrics[key])?Math.round(metrics[key]):null]));
+    return {health,canPause:runs.state==="live"&&runs.value?.length>0&&runs.value.every(r=>r.supportsAdmissionPause===true),...projectDiscordOperations({tasks, pool, runs, runtime, at: new Date(clock()).toISOString()}),
+      rate:pool.value?.throughput?.pagesPerMinute??null,waitingLimit:runtime.value?.waitingConversionLimit??12};
   };
   const getSnapshot = async () => {
     if (snapshot && clock() - snapshot.loadedAt < 5000) return snapshot.report;
@@ -75,6 +79,7 @@ export const createDiscordOperations = ({config, vaultClient, serviceJson, clock
     return pending;
   };
   return {
+    getSnapshot,
     async handle(payload, settings, persona = "Noona") {
       for (const [id, at] of followups) if (clock() - at > 300000) followups.delete(id);
       while (followups.size > 500) followups.delete(followups.keys().next().value);

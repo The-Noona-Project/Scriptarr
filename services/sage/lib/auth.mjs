@@ -19,6 +19,9 @@ const USER_API_KEY_PERMISSIONS = new Set([
   "read_ai_status"
 ]);
 
+/** Project only automation capabilities available to this account. */
+export const personalCapabilities = permissions => normalizeCapabilities(permissions).filter(p=>USER_API_KEY_PERMISSIONS.has(p));
+
 const getBearerToken = (header) => {
   if (!header) {
     return "";
@@ -98,7 +101,7 @@ const buildUserApiKeyUser = async (vaultClient, apiKey) => {
     isOwner: false,
     groups: [],
     adminGrants: {},
-    permissions: normalizeCapabilities(owner.permissions).filter((permission) => USER_API_KEY_PERMISSIONS.has(permission))
+    permissions: personalCapabilities(owner.permissions)
   };
 };
 

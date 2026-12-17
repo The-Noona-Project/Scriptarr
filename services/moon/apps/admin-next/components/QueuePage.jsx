@@ -1,4 +1,5 @@
 "use client";
+import {Operations} from "./Operations.jsx";
 
 /**
  * @file Live Raven queue board for the Next-based Moon admin foundation.
@@ -461,6 +462,7 @@ export const QueuePage = ({user}) => {
 
   return (
     <div className="queue-page">
+      <Operations user={user} mode="queue"/>
       {flash ? <div className={`admin-flash ${flash.tone}`}>{flash.text}</div> : null}
       {live.stale && editorDirty ? (
         <div className="admin-refresh-prompt">

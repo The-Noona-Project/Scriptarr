@@ -508,6 +508,10 @@ export const createVaultClient = (config) => {
     async getReadingGeneration() {
       return (await requestJson(baseUrl,headers,"/api/service/reading-state/generation",{timeoutMs:2000})).payload.generation;
     },
+    async profileActivity(user,days,page) {
+      const query=new URLSearchParams({days:String(days??7),page:String(page??1)});
+      return (await requestJson(baseUrl,headers,`/api/service/reading-state/activity/${encodeURIComponent(user)}?${query}`)).payload;
+    },
     async getHomeReadingState(discordUserId) {
       return (await requestJson(baseUrl,headers,`/api/service/reading-state/home/${encodeURIComponent(discordUserId)}`)).payload;
     },

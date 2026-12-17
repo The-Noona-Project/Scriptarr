@@ -280,3 +280,7 @@ If Discord rejects a DM before delivery, ask in your staff channel and check you
 ### Community controls
 
 Members accept rules and choose alerts in **#roles**. Each Chat Games mode has its own channel and optional pings. The standings update in place. Helpers can flag cases. Moderators can issue strikes, and a different moderator must approve a third strike. Staff approval remains mandatory.
+
+## Discord server editor
+
+Authorized staff can inspect the configured server and preview a change. Only the signed-in owner can apply it. Review inherited permissions before changing a category. Reload after a conflict or an uncertain response. Channel and role deletion stays in Discord.

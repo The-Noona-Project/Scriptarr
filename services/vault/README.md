@@ -158,3 +158,7 @@ Discord announcement checkpoints, staff decisions and message receipts use revis
 ### Community records
 
 Rule receipts, grace eligibility, moderation decisions, appeal locks and delivery receipts survive restarts. Preserve them alongside accounts and request history.
+
+## Reading activity
+
+Activity counts chapters currently marked read. Marking a chapter unread removes it from those counts. The history shows up to 20 entries per page. Changing the time range leaves progress, bookmarks and follows untouched.

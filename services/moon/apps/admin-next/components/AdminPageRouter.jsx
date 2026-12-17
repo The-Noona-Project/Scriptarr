@@ -24,12 +24,14 @@ const dynamicAdminPage = (loader) => dynamic(loader, {
 const AdminDataPage = dynamicAdminPage(() => import("./AdminDataPage.jsx"));
 
 const adminPageComponents = Object.freeze({
+  overview: dynamicAdminPage(() => import("./Operations.jsx")),
   "activity-queue": dynamicAdminPage(() => import("./QueuePage.jsx")),
   add: dynamicAdminPage(() => import("./AddTitlePage.jsx")),
   calendar: dynamicAdminPage(() => import("./CalendarPage.jsx")),
   discord: dynamicAdminPage(() => import("./DiscordPage.jsx")),
   import: dynamicAdminPage(() => import("./ImportPage.jsx")),
   ingest: dynamicAdminPage(() => import("./IngestPage.jsx")),
+  "library-title": dynamicAdminPage(() => import("./LibraryTitle.jsx")),
   library: dynamicAdminPage(() => import("./LibraryPage.jsx")),
   mediamanagement: dynamicAdminPage(() => import("./MediaManagementPage.jsx")),
   requests: dynamicAdminPage(() => import("./RequestsPage.jsx")),

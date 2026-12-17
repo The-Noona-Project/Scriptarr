@@ -4,6 +4,7 @@
  * @file Dedicated Discord settings page for Moon admin.
  */
 
+import ServerEditor from "./ServerEditor.jsx";
 import DiscordAiControls from "./DiscordAiControls.jsx";
 import {useEffect, useMemo, useState} from "react";
 import {hasAdminGrant} from "../lib/access.js";
@@ -43,6 +44,14 @@ export const DiscordPage = ({user}) => {
   const {loading, refreshing, error, data, refresh, setData} = useAdminJson("/api/moon/v3/admin/discord", {
     fallback: {settings: normalizeDiscordSettings({}), runtime: {}, commandCatalog: []}
   });
+  const sections = ["Connections","Server editor","Access","Delivery","Chat","Moderation","Games","Commands"];
+  const [tab, setTab] = useState("Connections");
+  const [member, setMember] = useState("");
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (sections.includes(query.get("tab"))) setTab(query.get("tab"));
+    setMember(query.get("member") || "");
+  }, []);
   const [draft, setDraft] = useState(() => normalizeDiscordSettings({}));
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -319,8 +328,17 @@ export const DiscordPage = ({user}) => {
         </div>
       </section>
 
-      <section className="admin-settings-grid">
-        <article className="admin-panel">
+      <nav className="ops-row" aria-label="Discord tools">
+        {sections.map(name=><button key={name} className={"admin-button "+(tab===name?"solid":"ghost")} aria-pressed={tab===name} onClick={()=>setTab(name)}>{name}</button>)}
+      </nav>
+      {["Commands","Access"].includes(tab) && <div><button className="admin-button solid" disabled={!canWrite || !!busy} onClick={save}>Save settings</button></div>}
+      {tab==="Server editor" && <ServerEditor owner={user?.isOwner || user?.role==="owner"}/>}
+      {tab==="Delivery" && <section className="ops-panel"><h3>Recent delivery events</h3>
+        {!data?.deliveries?.length && <p>No recent delivery events recorded.</p>}
+        {data?.deliveries?.map((row,i)=><p key={i}>{formatDate(row.at)} · {row.type}</p>)}
+      </section>}
+      <section className="admin-settings-grid" hidden={["Server editor","Commands"].includes(tab)}>
+        <article hidden={tab!=="Connections"} className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Guild</div>
@@ -367,7 +385,7 @@ export const DiscordPage = ({user}) => {
           </div>
         </article>
 
-        <article className="admin-panel">
+        <article hidden={tab!=="Delivery"} className="admin-panel">
           <div className="admin-section-heading"><div>
             <div className="admin-kicker">Reader alerts</div><h2>Notification roles and title actions</h2>
             <p className="admin-muted">Permission-free opt-in roles mention readers for new titles and grouped chapter updates. Individual title follows send private chapter DMs.</p>
@@ -383,19 +401,20 @@ export const DiscordPage = ({user}) => {
           </div>
           <div className="admin-action-row">
             <button className="admin-button solid" disabled={!canWrite || busy !== ""} onClick={save}>Save settings</button>
-            <button className="admin-button ghost" disabled={!canWrite || busy !== "" || !draft.guildId || !hasReleaseChannel}
+            <button className="admin-button ghost" disabled={!(user?.isOwner || user?.role==="owner") || busy !== "" || !draft.guildId || !hasReleaseChannel}
               onClick={() => saveThenRunAction("Provision or repair notification roles", "/api/moon/v3/admin/discord/notification-roles/reconcile", {method: "POST", json: {}}, () => refresh())}>Provision / repair roles and panel</button>
           </div>
         </article>
 
-        <DiscordAiControls draft={draft} setNoonaChat={setNoonaChat} setAppa={setAppa} canWrite={canWrite}
-          cases={data?.moderationCases || []} rollout={data?.moderationRollout || {}} decide={async body => {
+        {tab==="Moderation" && member && <button className="admin-button" onClick={()=>setMember("")}>Filtering cases for {member} · Show all</button>}
+        {tab==="Moderation" && <DiscordAiControls draft={draft} setNoonaChat={setNoonaChat} setAppa={setAppa} canWrite={canWrite}
+          cases={(data?.moderationCases || []).filter(row=>!member||row.payload?.discordUserId===member)} rollout={data?.moderationRollout || {}} decide={async body => {
             const result = await requestJson("/api/moon/v3/admin/discord/ai/cases/action", {method: "POST", json: body});
             if (!result.ok) throw new Error(result.payload?.error || "Case action unavailable.");
             if (body.phase !== "preview") void refresh();
             return result.payload;
-          }} />
-        <article className="admin-panel">
+          }} />}
+        <article hidden={tab!=="Chat"} className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Noona Chat</div>
@@ -492,7 +511,7 @@ export const DiscordPage = ({user}) => {
           <p className="admin-muted">Message Content intent must be enabled in the Discord developer portal for mentions and trivia guesses to arrive.</p>
         </article>
 
-        <article className="admin-panel">
+        <article hidden={tab!=="Moderation"} className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Appa</div>
@@ -566,7 +585,7 @@ export const DiscordPage = ({user}) => {
           </div>
         </article>
 
-        <article className="admin-panel">
+        <article hidden={tab!=="Games"} className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Trivia</div>
@@ -678,7 +697,7 @@ export const DiscordPage = ({user}) => {
           <p className="admin-muted">Schedules use America/Los_Angeles: daily 8 PM, weekly Sunday 8 PM, monthly first day 8 PM.</p>
         </article>
 
-        <article className="admin-panel">
+        <article hidden={tab!=="Access"} className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Onboarding</div>
@@ -705,7 +724,7 @@ export const DiscordPage = ({user}) => {
         </article>
       </section>
 
-      <section className="admin-panel">
+      <section hidden={tab!=="Commands"} className="admin-panel">
         <div className="admin-section-heading">
           <div>
             <div className="admin-kicker">Commands</div>

@@ -1849,6 +1849,11 @@ export const createPortalRuntime = ({
       };
     },
     renderOnboarding,
+    async serverEditor(body){
+      if(!discord?.client||!state.connected||!settings.guildId)throw Error("Discord unavailable.");
+      const {editServer}=await import("./discord/serverEditor.mjs");
+      return editServer(await discord.client.guilds.fetch(settings.guildId),body);
+    },
     async discordAiActor(id) {
       if (!/^\d{5,25}$/.test(id) || !discord?.client) throw new Error("Discord membership unavailable.");
       const guild = await discord.client.guilds.fetch(settings.guildId), member = await guild.members.fetch({user: id, force: true});

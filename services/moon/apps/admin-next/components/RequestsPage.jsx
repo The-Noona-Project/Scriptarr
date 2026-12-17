@@ -29,6 +29,29 @@ import {formatDate, formatDisplayValue} from "../lib/format.js";
 import {AdminActionBanner, AdminDenseTable, AdminDrawer, AdminFilterBar, AdminStatusBadge} from "./AdminUi.jsx";
 import {useAdminToast} from "./AdminToasts.jsx";
 
+function StaffNote({request,canWrite}) {
+  const url = "/api/moon/v3/admin/requests/"+encodeURIComponent(request.id)+"/staff-note";
+  const {data,error,setData,refresh}=useAdminJson(url);
+  const [draft,setDraft]=useState(null), [status,tell]=useState(""), [busy,lock]=useState(false);
+  async function save() {
+    lock(true);
+    try {
+      const r=await requestJson(url,{method:"POST",json:{revision:data.revision,note:draft,expectedRevision:request.revision}});
+      if(r.ok){setData(r.payload);setDraft(null);tell("Saved for staff. Request status unchanged.")}
+      else {tell("Save not confirmed. Check the latest note before retrying.");await refresh()}
+    } finally {lock(false)}
+  }
+  return <section className="ops-panel ops-stack">
+    <h3>Private review note</h3>
+    {error && <p>{error}</p>}
+    {data && <><p>{data.by && data.by+" · "}{data.note||"No note yet"}</p>
+    {canWrite && ["pending","unavailable"].includes(request.status) && <>
+      <textarea aria-label="Staff note" maxLength={600} disabled={busy} placeholder="Why does this edition need another look?" value={draft??data.note} onChange={e=>setDraft(e.target.value)} />
+      <button className="admin-button" disabled={busy||draft===null} onClick={save}>Save note</button></>}
+    <small role="status">{status}</small></>}
+  </section>
+}
+
 const emptyPayload = Object.freeze({
   requests: [],
   counts: {}
@@ -310,17 +333,20 @@ export const RequestsPage = ({user}) => {
     setResult(Boolean(results.length), results.length ? `Found ${results.length} source option${results.length === 1 ? "" : "s"}.` : "No enabled download source matched this metadata.");
   };
 
-  const approveSelected = async () => {
-    await runRequestAction("Approve", "/approve", {
+  const reviewOrder = visibleRequests.filter(r=>["pending","unavailable"].includes(r.status)).map(requestRowKey);
+  const nextId = reviewOrder[reviewOrder.indexOf(selectedId)+1] || reviewOrder.find(id=>id!==selectedId);
+  const approveSelected = async (advance=false) => {
+    const result = await runRequestAction("Approve", "/approve", {
       method: "POST",
       json: {
         query: sourceQuery,
-        comment: "Approved from Moon admin.",
+        comment: "Approved by staff.",
         expectedRevision: selectedRevision,
         selectedMetadata: selectedMetadata || selectedRequest?.details?.selectedMetadata,
         selectedDownload: selectedDownload || selectedRequest?.details?.selectedDownload
       }
     }, "job");
+    if (advance && result?.ok) setSelectedId(current=>current===selectedId ? nextId || "" : current);
   };
 
   const resolveSelected = async () => {
@@ -480,6 +506,13 @@ export const RequestsPage = ({user}) => {
               </div>
             </div>
             <RequestDetailGrid request={selectedRequest} />
+            <section className="ops-panel"><h3>Edition check</h3>
+              <p>Requested · {selectedRequest.title} · {selectedRequest.libraryType || selectedRequest.details?.libraryType || "Type unspecified"}</p>
+              <p>Metadata · {selectedMetadata?.title || selectedMetadata?.name || "Choose a match"} · {selectedMetadata?.year || "Year unknown"} · {selectedMetadata?.provider || "—"}</p>
+              <p>Download · {selectedDownload?.titleName || selectedDownload?.title || "No source selected"} · {selectedDownload?.providerName || selectedDownload?.providerId || "—"}</p>
+              {nextId && <button className="admin-button ghost" disabled={!!busy} onClick={()=>setSelectedId(nextId)}>Skip to next</button>}
+            </section>
+            <StaffNote key={selectedId} request={selectedRequest} canWrite={canWrite}/>
 
             <section className="admin-subsection">
               <div className="admin-section-heading">
@@ -586,6 +619,7 @@ export const RequestsPage = ({user}) => {
               <p className="admin-muted">{selectedActionLabel}</p>
               <div className="admin-action-row">
                 <button className="admin-button solid" type="button" disabled={!actions.canApprove || busy === "Approve"} onClick={() => void approveSelected()}>Approve source</button>
+                {nextId && <button className="admin-button" disabled={!actions.canApprove || !!busy} onClick={()=>void approveSelected(true)}>Approve this edition &amp; next</button>}
                 <button className="admin-button solid" type="button" disabled={!actions.canResolve || !selectedDownload || busy === "Resolve"} onClick={() => void resolveSelected()}>Resolve unavailable</button>
                 <button className="admin-button ghost" type="button" disabled={!actions.canOverride || busy === "Override"} onClick={() => void overrideSelected()}>Override snapshot</button>
               </div>

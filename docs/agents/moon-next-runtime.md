@@ -15,3 +15,9 @@ requests may restart that child. Startup has a deadline; parent shutdown disconn
 Keep all browser traffic behind the parent and test streaming, cookies, response errors, startup failure and cleanup.
 
 Next's server API is described in [custom servers](https://nextjs.org/docs/pages/guides/custom-server).
+
+## Profile and operations
+
+ProfilePageClient owns tab navigation and the recent-cover banner. PersonalKeys is dynamically mounted only on its tab. Keep secrets out of bootstrap, persistent JSON, navigation state and logs. Profile activity uses a scoped Vault aggregate plus at most 20 compact card IDs. History is current read state, not an event ledger.
+
+AdminShell groups authorized routes by task. Operations uses the Sage snapshot with short coalescing, redacted counters and stale markers. All actions still go through the matching domain guard. LibraryRepairs sends one reviewed selection at a time. Discord previews are invalidated by a changed snapshot or draft. MemberSecurity requires users root and its own target check.

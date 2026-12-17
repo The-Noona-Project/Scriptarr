@@ -1,4 +1,5 @@
 "use client";
+import {Operations} from "./Operations.jsx";
 
 /**
  * @file Raven reader-page ingest backlog page for Moon admin.
@@ -168,6 +169,7 @@ export const IngestPage = ({user}) => {
 
   return (
     <div className="queue-page">
+      <Operations user={user} mode="ingest"/>
       <section className="admin-panel">
         <div className="admin-section-heading">
           <div>
