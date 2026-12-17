@@ -203,6 +203,10 @@ const renderAuthCallbackLoaderPage = ({publicOrigin}) => {
       p { color: rgba(247, 239, 228, 0.72); line-height: 1.55; margin: 12px 0 0; }
       a { color: #f7efe4; }
       .auth-actions { display: none; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+      .auth-actions a:first-child { color:#211707; background:#ffba59; font-weight:700; }
+      .auth-help {border-top:1px solid #ffffff24;margin-top:24px;padding-top:16px;font-size:.95rem}
+      .auth-help a {color:#ffbe69}
+      main.is-error .auth-mark {display:none}
       .auth-actions.is-visible { display: flex; }
       .auth-actions a { border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; padding: 10px 12px; text-decoration: none; }
       main.is-error .auth-mark { animation: none; border-color: rgba(255, 101, 117, 0.28); border-top-color: #ff6575; }
@@ -217,9 +221,13 @@ const renderAuthCallbackLoaderPage = ({publicOrigin}) => {
       <h1 id="auth-title">Authenticating</h1>
       <p id="auth-copy">Checking this browser's login handoff.</p>
       <div id="auth-actions" class="auth-actions">
-        <a href="/login">Try again</a>
+        <a href="/login" id="retry-login">Try signing in again</a>
         <a href="/">Open home</a>
       </div>
+      <aside hidden id="auth-help" class="auth-help"><strong>New to the library?</strong>
+        <p>Join Discord, read the rules and choose <b>Accept Rules &amp; Get Reader</b> in #roles.</p>
+        <a id="join-server" target="_blank" rel="noopener noreferrer">Join Discord ↗</a>
+      </aside>
     </main>
     <script>
       const publicOrigin = ${safeOrigin};
@@ -247,12 +255,24 @@ const renderAuthCallbackLoaderPage = ({publicOrigin}) => {
         phaseIndex += 1;
         showPhase(phaseIndex);
       }, 650);
-      const finishWithError = (message) => {
+      const finishWithError = (payload, status) => {
         window.clearInterval(phaseTimer);
         card.classList.add("is-error");
-        title.textContent = "Login needs another try";
-        copy.textContent = message || "Scriptarr could not finish signing you in.";
+        const expired = payload.phase === "state";
+        const timedOut = status === 504 || status === 408;
+        title.textContent = timedOut ? "Sign-in timed out" : expired ? "Start a new sign-in" : "We couldn’t finish signing you in";
+        copy.textContent = timedOut
+          ? "We couldn’t finish checking your Discord account in time. Wait a moment, then sign in again."
+          : expired ? "This sign-in link has expired or was opened in a different browser. Please start again here."
+          : payload.phase === "vault-user" && status === 403 ? payload.error : "Please start a fresh Discord sign-in. If this continues, ask a moderator for help.";
+        if (payload.retryTo) document.getElementById("retry-login").href = "/login?returnTo=" + encodeURIComponent(payload.retryTo);
         actions.classList.add("is-visible");
+        fetch("/api/moon-v3/public/community", {cache:"no-store",referrerPolicy:"no-referrer"})
+          .then(r=>r.ok?r.json():null).then(info=>{
+            if (!info?.inviteUrl) return;
+            document.getElementById("join-server").href=info.inviteUrl;
+            document.getElementById("auth-help").hidden=false;
+          }).catch(()=>{});
       };
 
       fetch("/api/moon/auth/discord/complete", {
@@ -263,7 +283,7 @@ const renderAuthCallbackLoaderPage = ({publicOrigin}) => {
       }).then(async (response) => {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.ok) {
-          finishWithError(payload.error);
+          finishWithError(payload, response.status);
           return;
         }
         window.clearInterval(phaseTimer);
@@ -286,7 +306,7 @@ const renderAuthCallbackLoaderPage = ({publicOrigin}) => {
         } catch {}
         window.location.replace(targetPath);
       }).catch(() => {
-        finishWithError("Scriptarr could not reach the login service. Please try again.");
+        finishWithError({}, 0);
       });
     </script>
   </body>
@@ -338,7 +358,7 @@ export const registerAuthRoutes = (app, {config, getSessionToken, logger}) => {
         error: timedOut ? `Timed out after ${timeoutMs}ms.` : error instanceof Error ? error.message : String(error)
       });
       return {
-        status: 502,
+        status: timedOut && logPath === "/api/auth/discord/callback" ? 504 : 502,
         payload: {
           error: fallbackError,
           detail: timedOut ? `Timed out after ${timeoutMs}ms.` : error instanceof Error ? error.message : String(error)
@@ -454,14 +474,18 @@ export const registerAuthRoutes = (app, {config, getSessionToken, logger}) => {
   });
 
   app.get("/api/moon/auth/discord/start", async (req, res) => {
-    const {result, oauthUrl, oauthState} = await resolveDiscordLogin(req, sanitizeReturnToPath(req.query?.returnTo, "/"));
+    // Older login clients wrap the destination in a preparation page. Never pass /login into OAuth.
+    const raw = req.query?.returnTo;
+    const relay = typeof raw === "string" && raw.startsWith("/login?") ? new URLSearchParams(raw.slice(7)) : null;
+    const target = sanitizeReturnToPath(relay?.get("prepare") === "1" ? relay.get("returnTo") : raw, "/");
+    const {result, oauthUrl, oauthState} = await resolveDiscordLogin(req, target);
     setOauthStateCookie(req, res, oauthState);
     if (!oauthUrl || result.status >= 400) {
       const status = result.status >= 400 ? result.status : 502;
       res
         .status(status)
         .type("html")
-        .send(`<pre>Discord login failed: ${escapeHtml(result.payload?.error || "Discord login broker unavailable.")}</pre>`);
+        .send(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-in unavailable</title><main style="color:#fff;background:#10151e;padding:2rem;font:1rem system-ui"><h1>Sign-in unavailable</h1><p>We couldn’t start Discord sign-in. Please try again in a moment.</p><a style="color:#ffbe69" href="/login?returnTo=${escapeHtml(encodeURIComponent(target))}">Return to sign-in and Discord help</a></main>`);
       return;
     }
     res.redirect(302, oauthUrl.toString());
@@ -515,7 +539,7 @@ export const registerAuthRoutes = (app, {config, getSessionToken, logger}) => {
       req,
       `/api/auth/discord/callback${query ? `?${query}` : ""}`,
       "Discord login broker unavailable.",
-      {logPath: "/api/auth/discord/callback"}
+      {logPath: "/api/auth/discord/callback",timeoutMs:30000}
     );
 
     if (result.status >= 400 || !result.payload?.token) {
@@ -527,6 +551,7 @@ export const registerAuthRoutes = (app, {config, getSessionToken, logger}) => {
       res.status(result.status).json({
         ok: false,
         error: result.payload?.error || "Unknown error",
+        retryTo: receivedState.returnTo,
         phase: result.payload?.phase || "unknown"
       });
       return;

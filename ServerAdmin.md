@@ -428,6 +428,22 @@ Example callback shape:
 Scriptarr's browser bootstrap surface shows first-owner setup readiness before the first claim without exposing the raw
 owner Discord id. If first-owner setup does not appear ready, double-check that `SUPERUSER_ID` was passed into Warden
 correctly.
+### Discord sign-in help
+
+In **Admin → Discord → Public Discord invite**, enter a permanent HTTPS invite to the welcome channel.
+Use discord.gg or discord.com/invite without query parameters. Verify the destination while signed out.
+Pax-Kun uses its guild-specific default if blank. Other guilds need their own link.
+The rules and role links come from the active community channels. Keep both visible before members claim Reader.
+
+For a Reader access warning, check the account, rules receipt, Reader role and membership sync.
+A sync older than 15 minutes can block access. The reminder shows each eligible Reader the existing grace deadline in local time.
+The appeal page stays available for suspended accounts. No access check grants a role.
+For a sign-in timeout, check the redacted Discord token and identity timings before investigating roles.
+Each Discord phase defaults to 12 seconds (SCRIPTARR_DISCORD_AUTH_TIMEOUT_MS). The website bounds callback processing
+at 30 seconds. Start a fresh sign-in after a timeout. Never reuse an authorization code.
+
+### Discord login
+
 Scriptarr no longer exposes a dev-session claim path, so Discord login is the supported bootstrap and admin sign-in
 flow. When login starts from a same-origin Scriptarr page, Scriptarr now remembers that route and returns the user there
 after Discord OAuth completes. If the original route is missing, invalid, or no longer allowed for the signed-in user,

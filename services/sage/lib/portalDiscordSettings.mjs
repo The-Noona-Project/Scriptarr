@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/portalDiscordSettings.mjs.
  */
+import {inviteUrl} from "./readerAccessHelp.mjs";
 import {communityState} from "./community.mjs";
 import {discordConversationPolicy, discordModerationPolicy} from "@scriptarr/access";
 
@@ -258,6 +259,7 @@ export const normalizePortalAppaSettings = (value = {}) => {
  * @returns {{
  *   key: string,
  *   guildId: string,
+ *   inviteUrl: string,
  *   superuserId: string,
  *   onboarding: {
  *     channelId: string,
@@ -283,6 +285,7 @@ export const normalizePortalAppaSettings = (value = {}) => {
 export const defaultPortalDiscordSettings = () => ({
   key: PORTAL_DISCORD_KEY,
   guildId: "",
+  inviteUrl: "",
   superuserId: "",
   onboarding: {
     autoReaderRoleEnabled: false,
@@ -331,6 +334,7 @@ export const normalizePortalDiscordSettings = (value) => {
   return {
     key: PORTAL_DISCORD_KEY,
     guildId: normalizeString(source.guildId),
+    inviteUrl: inviteUrl(source.inviteUrl, normalizeString(source.guildId)),
     superuserId: normalizeString(source.superuserId),
     onboarding: {
       autoReaderRoleEnabled: normalizeBoolean(onboarding.autoReaderRoleEnabled, false),

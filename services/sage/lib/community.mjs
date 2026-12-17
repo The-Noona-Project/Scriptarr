@@ -1,4 +1,5 @@
 /** @file Revision-fenced guild membership, rule receipts and staff decisions. */
+import {readerDecision} from "./readerAccessHelp.mjs";
 import {createHash} from "node:crypto";
 const KEY = "portal.community";
 const day = 86400000;
@@ -19,13 +20,7 @@ export async function communityState(v) {
 }
 /** Staff exemptions never override an active ban. */
 export function access(state,id,now=Date.now()) {
-  if (!state.enabled) return "allowed";
-  if (state.bans[id]?.active) return "banned";
-  const member = state.members[id];
-  if (id===state.policy.owner || member?.staff) return "allowed";
-  if (!member?.reader || now-state.syncedAt > 15*60000) return "reader";
-  const grace = state.policy.existing.includes(id) && now<state.policy.deadline;
-  return grace || state.accepted[id]?.version===state.policy.rules ? "allowed" : "reader";
+  return readerDecision(state,id,now).access;
 }
 /** Check personal sessions without granting appeal-only access elsewhere. */
 export async function allowed(v,id) {return access(await communityState(v),id)==="allowed";}
@@ -36,7 +31,7 @@ const enqueue = (s,type,target,key,data={}) => {
 };
 const tasks = s=>Object.values(s.jobs).filter(x=>!x.done)
   .sort((a,b)=>Number(["expire","remind"].includes(a.type))-Number(["expire","remind"].includes(b.type))).slice(0,20);
-const view = (s,id,now)=>({access:access(s,id,now),rolesUrl:"https://discord.com/channels/"+s.policy.guild+"/"+s.policy.channels.roles,
+const view = (s,id,now)=>({...readerDecision(s,id,now),
   strikes:active(s,id,now).map(({id,rule,reason,expires})=>({id,rule,reason,expires})),appeal:s.appeals[id]?.status||null});
 /** Pure reducer. A conflicted transition never sends a message or invokes a ban. */
 export function transition(s,op,b,now=Date.now()) {

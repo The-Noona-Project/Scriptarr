@@ -75,7 +75,7 @@ test("loadMoonLoginUrl resolves Moon's local login page without a broker fetch",
     assert.equal(buildMoonLoginHref("/api/moon/auth/status"), "/login?returnTo=%2F");
     assert.equal(
       buildMoonDiscordLoginStartHref("/library?type=webtoon"),
-      "/api/moon/auth/discord/start?returnTo=%2Flogin%3FreturnTo%3D%252Flibrary%253Ftype%253Dwebtoon%26prepare%3D1"
+      "/api/moon/auth/discord/start?returnTo=%2Flibrary%3Ftype%3Dwebtoon"
     );
   } finally {
     globalThis.fetch = previousFetch;

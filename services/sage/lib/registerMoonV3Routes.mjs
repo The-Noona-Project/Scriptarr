@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {invitePatch} from "./readerAccessHelp.mjs";
 import {activityJobSummaries} from "./activityJobSummaries.mjs";
 import {trustedMetadata,verifiedSource,reconcileDispatch} from "./communityRequests.mjs";
 import {communityState} from "./community.mjs";
@@ -3598,7 +3599,7 @@ export const registerMoonV3Routes = (app, {
   const persistDiscordSettings = async (req, body, message) => {
     const existing = normalizePortalDiscordSettings(await readPortalDiscordSettings());
     const patch = body || {};
-    const nextSettings = normalizePortalDiscordSettings({...existing, ...patch,
+    const nextSettings = normalizePortalDiscordSettings({...existing, ...patch, inviteUrl:invitePatch(patch,existing),
       onboarding: {...existing.onboarding, ...patch.onboarding, readerRoleEnabledAt: existing.onboarding.readerRoleEnabledAt},
       trivia: {...existing.trivia, ...patch.trivia},
       notifications: {...existing.notifications, ...patch.notifications}});
@@ -3677,6 +3678,9 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.put("/api/moon-v3/admin/discord", requireDiscordWrite(async (req, res) => {
+    if (invitePatch(req.body || {}, {}) === null) {
+      return res.status(400).json({error:"Use an HTTPS invite from discord.gg or discord.com/invite."});
+    }
     res.json(await persistDiscordSettings(req, req.body, `${req.user.username} updated Discord integration settings.`));
   }));
 

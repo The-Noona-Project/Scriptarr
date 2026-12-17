@@ -97,13 +97,16 @@ tabbed overview, stats, and preferences surfaces from one trusted response inste
 browser calls.
 Sage now also carries a sanitized Moon `returnTo` path through Discord OAuth `state` so Moon can return the browser to
 the page where login started instead of always landing in admin or one fixed callback destination.
+On sites with Discord community access enabled, sign-in help distinguishes a missing membership, unaccepted rules,
+a pending Reader role and delayed membership updates. Existing Readers can see their grace deadline.
+Suspended accounts keep access to their appeal form only.
 The Discord callback now records bounded phase timing for the Discord token exchange, Discord profile lookup, Vault
 user upsert, Vault session creation, and best-effort auth-event persistence. If the durable auth event cannot be
 stored after the session is created, Sage logs the failure and still returns the valid session token. Auth events store
 a deterministic `session:<hash>` target id instead of the raw bearer token. The `vault-user`
 phase also logs redacted substeps for bootstrap status, existing-user lookup, and owner/member upsert, and it retries
 transient Vault auth reads or idempotent upserts. The Discord, Vault user/session, and auth-event phase timeouts
-default to 8 seconds, Warden-managed 8 seconds in production, and 1.5 seconds. They can be tuned with
+default to 12 seconds, Warden-managed 8 seconds in production, and 1.5 seconds. They can be tuned with
 `SCRIPTARR_DISCORD_AUTH_TIMEOUT_MS`, `SCRIPTARR_VAULT_AUTH_TIMEOUT_MS`, and `SCRIPTARR_AUTH_EVENT_TIMEOUT_MS`.
 For Moon admin, Sage now brokers `/api/moon-v3/admin/activity/queue` as a live queue-board payload plus task action
 routes for cancel, retry, reprioritize, move up/down, cancel-all queued, cancel-all running, and remove-all removable.

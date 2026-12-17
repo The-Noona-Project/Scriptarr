@@ -1,0 +1,48 @@
+/* Sign-in help, the restricted account page and grace reminders. */
+.access-stage {
+  display:grid;
+  width:100%;
+  min-height:100svh;
+  place-items:center;
+  padding:clamp(16px,4vw,48px);
+  background:radial-gradient(ellipse at 18% 15%, #48271766, transparent 46%),radial-gradient(ellipse at 90% 78%,#26396377,transparent 48%),#090d12;
+  color:#f8f5ef;
+}
+.moon-login-stage:has(> .access-stage) {padding:0}
+.access-card,.reader-help,.access-stage,.moon-login-stage {box-sizing:border-box;min-width:0}
+.access-card {
+  width:min(100%,540px);
+  display:grid;
+  gap:18px;
+  padding:clamp(20px,5vw,36px);
+  border:1px solid #fcb4564d;
+  border-radius:20px;
+  background:#121720f7;
+  box-shadow:0 18px 70px #0005;
+  overflow-wrap:anywhere;
+}
+.access-card h1 {margin:0;font-size:clamp(26px,5vw,34px);line-height:1.12;letter-spacing:-.03em}
+.access-card p,.reader-help p {margin:0;line-height:1.55;color:#d9dee7}
+.access-label,.access-check {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.access-label {font-weight:650;color:#ffc374}
+.access-label span {display:grid;place-items:center;width:26px;height:26px;border:1.5px solid currentColor;border-radius:50%}
+.access-card ol {display:grid;gap:14px;counter-reset:step;padding:0;margin:0;list-style:none}
+.access-card li {counter-increment:step;position:relative;padding-left:38px;line-height:1.55}
+.access-card li::before {content:counter(step);position:absolute;left:0;top:0;background:#ffffff0d;color:#ffbe69;display:grid;place-items:center;border-radius:50%;width:26px;height:26px;font-weight:700;font-size:14px}
+.access-card a,.reader-help a {color:#ffc071;text-decoration:underline;text-underline-offset:3px;font-weight:650}
+.access-card button {background:#ffb65a;color:#221605;padding:12px 18px;border-radius:10px;font-weight:750;cursor:pointer;border:0;min-height:44px}
+.access-card button:disabled {opacity:.68;cursor:wait}
+.access-card form {display:grid;gap:12px}
+.access-card textarea {width:100%;color:inherit;background:#080c11;border:1px solid #ffffff40;border-radius:8px;padding:12px}
+.access-check span,.access-card .access-age {color:#bbc3d1;font-size:14px}
+.access-card .access-age {padding-top:14px;border-top:1px solid #ffffff1f}
+.access-card :empty:is(p,span) {display:none}
+.reader-help {padding:16px;border:1px solid #ffba633d;background:#ffa8460d;border-radius:12px;line-height:1.5;color:#ffe6c1}
+.reader-help p {font-size:15px;margin-top:5px}
+.reader-reminder {margin-bottom:16px}
+.moon-login-page,.moon-login-panel {box-sizing:border-box;min-width:0}
+@media(max-width:480px){
+  .moon-login-stage {padding:16px}
+  .moon-login-panel {padding:20px}
+  .access-check button {width:100%}
+}

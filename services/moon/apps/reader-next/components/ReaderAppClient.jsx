@@ -380,7 +380,8 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     }).then((result) => {
       if (sessionCache.current.get(key) !== promise) return null;
       if (!result.ok) {
-        if ([401, 403].includes(result.status)) setAccessStatus(result.status);
+        if (result.status === 403 && result.payload?.code === "READER_REQUIRED") window.location.replace("/login?returnTo="+encodeURIComponent(window.location.pathname+window.location.search));
+      else if ([401, 403].includes(result.status)) setAccessStatus(result.status);
         throw new Error(result.payload?.error || "Could not load that chapter.");
       }
       sessionVersionsRef.current.set(result.payload.chapter.id, readerSessionContentKey(result.payload));
@@ -438,7 +439,8 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
       chapterId: key
     });
     if (!result.ok) {
-      if ([401, 403].includes(result.status)) setAccessStatus(result.status);
+      if (result.status === 403 && result.payload?.code === "READER_REQUIRED") window.location.replace("/login?returnTo="+encodeURIComponent(window.location.pathname+window.location.search));
+      else if ([401, 403].includes(result.status)) setAccessStatus(result.status);
       setReaderPageState((current) => {
         const next = new Map(current);
         const entry = next.get(key) || {pages: [], pageInfo: null, loading: false, error: ""};
@@ -655,6 +657,11 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     if (typeof window === "undefined" || loginRedirectingRef.current) {
       return;
     }
+    if (chrome.authFailure?.code === "READER_REQUIRED") {
+      loginRedirectingRef.current = true;
+      window.location.replace("/login?returnTo="+encodeURIComponent(window.location.pathname+window.location.search));
+      return;
+    }
     const shouldRedirectForChrome = chrome.authFailure?.status === 401 || (chrome.loaded && !chrome.auth && !chrome.authError && chrome.authFailure?.status !== 403);
     const shouldRedirectForApi = status === 401;
     if (!shouldRedirectForChrome && !shouldRedirectForApi) {
@@ -668,7 +675,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     }, () => {
       window.location.replace(fallbackLoginUrl);
     });
-  }, [chrome.auth, chrome.authError, chrome.loaded, chrome.loginUrl, status]);
+  }, [chrome.auth, chrome.authError, chrome.authFailure?.code, chrome.loaded, chrome.loginUrl, status]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -1320,6 +1327,7 @@ export const ReaderAppClient = ({titleId, chapterId, typeSlug = "", initialSessi
     }
   };
 
+  if (chrome.authFailure?.code === "READER_REQUIRED") return <p role="status">Opening Discord access help…</p>;
   if (status === 403 || chrome.authFailure?.status === 403) {
     return <main className="reader-app"><div className="reader-empty-panel"><h2>Access denied</h2><p>You do not have permission to read this title.</p><a href="/library">Back to library</a></div></main>;
   }

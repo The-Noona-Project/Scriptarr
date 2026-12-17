@@ -4,7 +4,7 @@
  * @file Shared app shell for Moon's Next-based user experience.
  */
 
-import AccessPanel from "./AccessPanel.jsx";
+import AccessPanel, {ReaderReminder} from "./AccessPanel.jsx";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import Link from "./AppLink.jsx";
 import {usePathname} from "next/navigation";
@@ -117,7 +117,7 @@ export const MoonShell = ({children}) => {
           <main className="moon-login-stage">{children}</main>
         </div>
       ) : !chrome.loaded || !chrome.auth ? (
-        chrome.authFailure?.status === 403 ? <AccessPanel/>
+        chrome.authFailure?.status === 403 ? <AccessPanel siteName={title} recover={publicPathname!=="/appeal"}/>
           : sessionDelayed && !chrome.recovering ? <section className="moon-panel moon-state-panel"><h2>Session check delayed</h2><p>We could not verify your session. Please try again.</p><button type="button" onClick={() => retrySession()}>Retry</button> <a href="/library">Back to library</a></section>
           : <AuthResolvingSurface label={chrome.loaded && !sessionDelayed ? "Opening login." : "Checking your session…"} />
       ) : (
@@ -126,7 +126,7 @@ export const MoonShell = ({children}) => {
           {publicPathname !== "/appeal" && <SiteHeader path={publicPathname} branding={chrome.branding}
             user={chrome.auth} request={requestJson} logout={logoutMoonSession}
             install={installAvailable ? promptInstall : null} Link={Link}/>}
-          <main className="moon-main-stage">{children}</main>
+          <main className="moon-main-stage"><ReaderReminder grace={chrome.auth?.readerGrace}/>{children}</main>
           <SiteFooter siteName={title} />
         </div>
       )}
