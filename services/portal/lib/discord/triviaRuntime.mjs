@@ -138,7 +138,7 @@ export const createTriviaRuntime = ({
   logger,
   onRuntimeEvent
 }) => {
-  const syncCard = createTriviaCards({sage, discord, logger});
+  const syncCard = createTriviaCards({sage, discord, logger, getSettings});
   let reconciliationTimer;
   let reconcileFlight;
   let nextIdleAt = 0;

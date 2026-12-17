@@ -4,6 +4,17 @@ import {createTriviaArtwork} from "./triviaArtwork.mjs";
 
 const checked = value => {if (!value?.ok || value.payload?.ok === false) throw new Error(value?.payload?.error || "Trivia receipt unavailable."); return value.payload;};
 
+function openingRole(round, channelId, settings) {
+  if (round.status !== "open" || channelId !== round.channelId) return "";
+  const routes = settings.gameAlerts;
+  if (!routes) return settings.gameChannels ? "" : round.alertRoleId || settings.alertRoleId || "";
+  const route = Object.hasOwn(routes, round.mode) && routes[round.mode];
+  if (!route || route.channel !== channelId || !/^\d{17,20}$/.test(route.role) ||
+    route.role === settings.alertRoleId || (round.alertRoleId && round.alertRoleId !== route.role)) return "";
+  const matches = Object.values(routes).filter(r => r.role === route.role || r.channel === channelId);
+  return matches.length === 1 ? route.role : "";
+}
+
 /** Render a title-safe round card; private answer data never reaches an open card.
  * @param {object} round Public round projection.
  * @param {object|null} art Prepared artwork.
@@ -31,7 +42,7 @@ export const triviaCard = (round, art = null) => {
  * @param {object} options Broker, Discord connection and logger.
  * @returns {Function} Idempotent round-card synchronizer.
  */
-export const createTriviaCards = ({sage, discord, logger}) => {
+export const createTriviaCards = ({sage, discord, logger, getSettings}) => {
   const artwork = createTriviaArtwork(sage), gates = new Map();
   const sync = async (initial, settings) => {
     if (!initial?.id || !initial.channelId) return;
@@ -41,7 +52,8 @@ export const createTriviaCards = ({sage, discord, logger}) => {
       round = current.rounds?.find(r => r.id === initial.id) || current.activeRound?.id === initial.id && current.activeRound || initial;
     }
     if (!round?.id || !round.channelId) return; // Legacy rounds never produce old timeout spam.
-    settings = {...settings,alertRoleId:round.alertRoleId || settings.alertRoleId};
+    // Re-read the same community policy used by #roles, even for manual starts and timer retries.
+    const current = () => getSettings?.()?.trivia || settings;
     const plannedKey = `${round.status}:${round.hintsPosted?.join(",") || ""}:${round.mode}`;
     if (round.status !== "open" && round.delivery?.renderedKey === plannedKey) return;
     if (round.mode === "cover" || round.status !== "open") {
@@ -49,7 +61,7 @@ export const createTriviaCards = ({sage, discord, logger}) => {
         art = await artwork(round);
         if (!round.artwork) round = checked(await sage.updateTriviaRound(round.id, {artwork: {hash: art.hash, recipe: art.recipe}})).round;
       } catch (error) {
-        if (round.status === "open" && (round.alertRoleId || round.delivery?.messageId || round.delivery?.attemptedAt)) {
+        if (round.status === "open" && (current().gameAlerts || round.alertRoleId || round.delivery?.messageId || round.delivery?.attemptedAt)) {
           checked(await sage.updateTriviaRound(round.id, {cancel: true, delivery: {problem: "Published artwork could not be restored; no XP awarded."}}));
           logger?.warn?.("Trivia artwork restoration requires attention.", {roundId: round.id}); return;
         }
@@ -74,11 +86,18 @@ export const createTriviaCards = ({sage, discord, logger}) => {
         attemptedAt = new Date().toISOString();
         round = checked(await sage.updateTriviaRound(round.id, {delivery: {attemptedAt, channelId}})).round;
       }
-      const ping = settings.alertRoleId && round.status === "open" ? `<@&${settings.alertRoleId}>` : "";
-      message ||= await discord.sendChannelMessage(channelId, {...payload, content: ping, allowedMentions: {roles: ping ? [settings.alertRoleId] : [], parse: []}, nonce, enforceNonce: true});
+      const role = openingRole(round, channelId, current());
+      if (!message && !role && round.status === "open" && current().gameAlerts) {
+        logger?.warn?.("Game alert routing could not be verified. Posting without a ping.", {mode: round.mode});
+      }
+      message ||= await discord.sendChannelMessage(channelId, {...payload, content: role ? `<@&${role}>` : "",
+        allowedMentions: {roles: role ? [role] : [], parse: []}, nonce, enforceNonce: true});
       round = checked(await sage.updateTriviaRound(round.id, {delivery: {messageId: message.id, channelId}})).round;
     }
-    await message.edit({...payload, content: settings.alertRoleId ? `<@&${settings.alertRoleId}>` : "", allowedMentions: {parse: []}});
+    // Leave the original mention untouched on hints, recovery and reveals.
+    const edit = {...payload, allowedMentions: {parse: []}};
+    delete edit.content;
+    await message.edit(edit);
     checked(await sage.updateTriviaRound(round.id, {delivery: {renderedKey: key, problem: ""}}));
   };
   return (round, settings) => {

@@ -83,6 +83,9 @@
   context. Portal only owns Discord delivery and default avatar upload.
 - When mention chat handles a guild message, do not pass that same message into trivia guess handling. Unmentioned
   guild messages should still flow to trivia unchanged.
+- Resolve opening-card mentions from the same brokered community policy as the role buttons. A public round can omit
+  the role ID. Match mode and destination before allowing exactly one role, and leave message content untouched on edits.
+  Never use the legacy shared alert when the community configuration is unknown or enabled.
 - Keep one active trivia clock. Startup, settings reload, manual starts, wins, and timeouts should reconcile against
   Sage state, schedule either the active round followups or the next round, and ignore stale timers from older runtime
   generations. Repeated `/trivia start` during an active round should report the existing round without reposting the

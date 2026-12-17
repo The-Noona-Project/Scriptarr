@@ -6,6 +6,7 @@ import {createOnboardingRuntime} from "../lib/discord/onboardingRuntime.mjs";
 import {createTriviaCards, triviaCard} from "../lib/discord/triviaCards.mjs";
 import {createTriviaArtwork} from "../lib/discord/triviaArtwork.mjs";
 import {createRoleManager} from "../lib/discord/roleManager.mjs";
+import {createCommunity} from "../lib/discord/community.mjs";
 
 const ok = payload => ({ok: true, payload});
 const joinFixture = () => {
@@ -62,6 +63,60 @@ test("cover cards strip metadata, hide answers, recover receipts, edit hints and
   const payload = triviaCard({...f.round, title: "SECRET", titleId: "SECRET-ID", moonTitleUrl: "https://secret", choices: []});
   assert.doesNotMatch(JSON.stringify(payload), /SECRET|https:\/\/secret/);
   f.failArt(); await createTriviaCards(f)(structuredClone(f.round), {}); assert.equal(f.round.status, "cancelled");
+});
+
+const gamePolicy = {
+  channels: {summary: "10000000000000001", cover: "10000000000000002", choice: "10000000000000003"},
+  roles: {summary: "20000000000000001", cover: "20000000000000002", choice: "20000000000000003"}
+};
+const legacy = {alertRoleId: "30000000000000001"};
+
+for (const mode of ["summary", "cover", "choice"]) test(mode + " uses only its #roles opt-in on the opening send", async () => {
+  const f = await cardFixture(), sent = [], edits = [];
+  const community = createCommunity({getClient: () => ({guilds: {fetch: async () => ({members: {list: async () => new Map()}})}}),
+    sage: {community: async op => ok(op === "config" ? {enabled: true, policy: gamePolicy} : {jobs: []})}});
+  await community.start();
+  try {
+    Object.assign(f.round, {mode, channelId: gamePolicy.channels[mode], choices: [{key:"1",label:"Test"}]});
+    const message = {id: "message", edit: async payload => edits.push(payload)};
+    f.discord.sendChannelMessage = async (channel, payload) => {sent.push({channel, payload}); return message;};
+    f.discord.fetchChannelMessage = async () => message;
+    const deps = {...f, getSettings: () => community.games({trivia: legacy})};
+    const sync = () => createTriviaCards(deps)(structuredClone(f.round), legacy);
+    await sync();
+    f.round.hintsPosted = [1]; await sync();
+    f.round.status = "timeout"; await sync();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].channel, gamePolicy.channels[mode]);
+    assert.equal(sent[0].payload.content, "<@&" + gamePolicy.roles[mode] + ">");
+    assert.deepEqual(sent[0].payload.allowedMentions, {parse: [], roles: [gamePolicy.roles[mode]]});
+    assert.equal(edits.length, 3);
+    for (const edit of edits) {
+      assert.equal(Object.hasOwn(edit, "content"), false);
+      assert.deepEqual(edit.allowedMentions, {parse: []});
+    }
+  } finally { community.stop(); }
+});
+
+test("unverified and mismatched game routes never fall back to Trivia", async () => {
+  const route = {channel: gamePolicy.channels.summary, role: gamePolicy.roles.summary};
+  for (const gameAlerts of [{}, {summary: {...route, channel:"wrong"}}, {summary: {...route, role:""}},
+    {summary: route, cover: {...route, channel:"other"}}, {summary: {...route, role:legacy.alertRoleId}}]) {
+    const f = await cardFixture();
+    Object.assign(f.round, {mode:"summary", channelId:route.channel});
+    let sent;
+    f.discord.sendChannelMessage = async (_, payload) => {sent = payload; return {id:"1", edit:async()=>{}};};
+    await createTriviaCards(f)(structuredClone(f.round), {...legacy, gameAlerts});
+    assert.equal(sent.content, "");
+    assert.deepEqual(sent.allowedMentions, {roles: [], parse: []});
+  }
+});
+
+test("a broken cover in a dedicated channel cannot ping summary subscribers", async () => {
+  const f = await cardFixture(); f.failArt();
+  await createTriviaCards(f)(structuredClone(f.round), {...legacy, gameAlerts:{}});
+  assert.equal(f.round.status, "cancelled");
+  assert.equal(f.counts().sends, 0);
 });
 
 test("cover failure before sending falls back to a summary without claiming a cover send", async () => {
