@@ -42,9 +42,37 @@ test("concurrent claims, stale events, rejected sends and independent receipts",
   const attempt = await claim(guest, "reader");
   await updateRequestDelivery(vault, guest, {phase: "rejected", attemptedAt: attempt.attemptedAt, blocked: true});
   assert.deepEqual(await pending(vault), []);
-  assert.equal((await claim(owner)).action, "reconcile");
+  assert.equal((await claim(owner)).action, "stale"); // Still inside the reconciliation cooldown.
+  assert.equal((await vault.getSetting()).value.deliveries[owner].attemptedAt, attempts[0].attemptedAt);
   await Promise.all([owner,guest].map(id => updateRequestDelivery(vault, id, {phase: "ack", messageId: "msg-" + id})));
   assert.equal((await claim(owner)).action, "acked");
   assert.equal((await vault.getSetting()).value.deliveries[owner].messageId, "msg-72");
   assert.deepEqual(await pending(vault), []);
+});
+
+test("a full batch of uncertain sends cannot starve another reader or later reconciliation", async () => {
+  const vault = makeVault(), states = new Map();
+  const requests = Array.from({length: 101}, (_, index) => ({
+    id: index + 1, requestedBy: "owner", status: "queued", title: "Series " + index
+  }));
+  for (let id = 1; id <= 100; id++) {
+    states.set("portal.requestNotifications." + id, {deliveries: {
+      [id + ":approved"]: {attemptedAt: "2000-01-01T00:00:00.000Z"}
+    }});
+  }
+  vault.listRequests = async () => requests;
+  vault.getRequest = async id => requests[Number(id) - 1];
+  vault.getSetting = async key => ({value: states.get(key)});
+  vault.setSetting = async (key, value) => states.set(key, value);
+  const first = await pending(vault);
+  assert.equal(first.length, 6);
+  assert.equal(first[0].id, "101:approved");
+  for (const {id} of first.slice(1)) {
+    const delivery = await updateRequestDelivery(vault, id, {phase: "claim", discordUserId: "owner"});
+    assert.equal(delivery.action, "reconcile");
+  }
+  const second = await pending(vault);
+  assert.equal(second[0].id, "101:approved");
+  assert.equal(second.length, 6);
+  assert.ok(second.slice(1).every(row => !first.some(other => other.id === row.id)));
 });

@@ -66,4 +66,5 @@ The single Sage runtime serializes delivery claims and receipts per request unde
 `portal.requestNotifications.<requestId>`. A successful claim precedes the Discord send with an enforced
 stable nonce. Only a confirmed message or unique Discord history match may be acknowledged. An ambiguous
 send remains in reconciliation across restarts. Never reset claims to replay a DM. Explicit rejections have
-a cooldown. A completed request supersedes approval. Waitlist messages exclude the moderator note.
+a cooldown. Reserve at most five of each hundred events for the least recently checked uncertain deliveries.
+A completed request supersedes approval. Waitlist messages exclude the moderator note.
