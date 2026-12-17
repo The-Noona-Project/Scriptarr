@@ -28,8 +28,9 @@ Paused runs keep observing previously accepted work without starting new work. A
 reports an unavailable series with no chapters is reported as an unavailable-source skip, separately from
 successful downloads. An empty, challenged, or rate-limited response still requires recovery.
 Chapter page-list timeouts and image transport/server failures also remain retryable failures. They do not create
-missing-content catalog rows or generated missing-page artwork. Verified image 404s and damaged image bytes retain
-their explicit source-quality handling.
+missing-content catalog rows or generated missing-page artwork. Verified image 404s retain their explicit source-quality handling.
+A response disguised as an image is retried and the page list refreshed. If validation still fails, the title
+needs repair. Healthy titles in the approved batch can continue while the affected pages are reviewed.
 Chapter-image discovery shares the source browser's pacing and provider `Retry-After` cooldown. Rate limiting waits
 without reducing the configured title concurrency, and cancellation interrupts the wait.
 Retained placeholder archives preserve their missing-page information across retries. Staged pages are reused only
@@ -305,7 +306,7 @@ Source metadata reads one title heading even when the provider repeats it for mo
 
 Original and reboot editions can share translated aliases while retaining separate source identities. Shared aliases do not merge those editions or authorize writing into another edition's folder.
 
-Recovery also rejects CBZ pages with empty or zero-filled headers, even when the ZIP checksum is valid. Healthy chapter archives remain reusable; damaged chapters return to download repair before reader conversion.
+Recovery checks the image format inside each CBZ page, even when the ZIP checksum is valid. Healthy chapter archives remain reusable; damaged chapters return to download repair before reader conversion.
 
 Bulk downloads pause when storage falls below the 100 GiB reserve. Explicit resume needs 150 GiB of free capacity. Automatic A-Z runs additionally require a reviewed capacity estimate, protected source access and a ready WebP worker. Fresh backups are required by default; an owner who disables backups must explicitly record that choice in the capacity approval. Other readiness requirements still apply. Completed conversion duplicates can be reclaimed after 24 hours; canonical archives, reader pages and recovery receipts are preserved.
 

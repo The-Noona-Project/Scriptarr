@@ -389,9 +389,11 @@ unavailability from a validated full source page can produce category `unavailab
 and source evidence in the title plan. Count it in `skippedUnavailableCount`, never as successful owned title work.
 Legacy list consumers retain their derived-list fallback for a missing preflight page; bulk discovery stays strict.
 
-Archive integrity checks also reject empty or zero-filled image headers. Apply the same bounded check to source
-responses and reusable staged pages, so a CRC-valid zero-filled page cannot repeatedly fail conversion. This is a
-damage guard rather than a full image decoder. Repair only affected chapters and retain corrupt-archive evidence.
+Check up to 64 header bytes and length for supported images across HTTP, staging, CRC verification and
+remote job creation. Keep full decoding in the worker. Publish verified temporary archives with an atomic move.
+A terminal source_invalid_image carries imageRepair diagnostics. Only owned, checkpointed image failures may
+automatically wait for explicit recovery within the approval window. Keep infrastructure errors outside this path.
+Persist verifiedDownloads for the current source plan independently of library totals.
 
 
 ## Selected chapter repair and gap retention

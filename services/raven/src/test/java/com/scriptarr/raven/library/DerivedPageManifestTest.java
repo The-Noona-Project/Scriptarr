@@ -106,7 +106,7 @@ class DerivedPageManifestTest {
     /** @param root isolated fixture root @return one logical image archive @throws Exception when writing fails */
     static Path source(Path root) throws Exception {
         Files.createDirectories(root); Path archive = root.resolve("source.cbz");
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) { zip.putNextEntry(new ZipEntry("001.png")); zip.write(new byte[]{1, 2, 3}); zip.closeEntry(); }
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) { zip.putNextEntry(new ZipEntry("001.png")); zip.write(java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")); zip.closeEntry(); }
         return archive;
     }
 

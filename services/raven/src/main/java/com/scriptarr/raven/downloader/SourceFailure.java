@@ -22,6 +22,7 @@ final class SourceFailure extends RuntimeException {
     /** @param error failure chain @return network classification or a source-specific failure */
     static String classify(Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SourceImageDataException) return "source_invalid_image";
             if (cause instanceof SourceFailure failure) return failure.code();
             if (cause instanceof UnknownHostException) return "network_dns";
             if (cause instanceof ConnectException || cause instanceof NoRouteToHostException) return "network_connection";

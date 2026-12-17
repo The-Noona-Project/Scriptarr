@@ -32,16 +32,66 @@ public final class ArchiveImageEntries {
         return dot >= 0 && EXTENSIONS.contains(name.substring(dot + 1).toLowerCase(Locale.ROOT));
     }
 
-    /** @param header leading image bytes @return false for empty or zero-filled damaged headers; this is not a decoder */
+    private static final int HEADER_BYTES = 64;
+
+    /** @param header file prefix or full HTTP body @return whether the bytes identify a supported page format */
     public static boolean hasUsableHeader(byte[] header) {
-        for (int index = 0; index < Math.min(16, header.length); index++) if (header[index] != 0) return true;
+        return header != null && supported(header, header.length);
+    }
+
+    private static boolean supported(byte[] h, long length) {
+        if (h.length < 12) return false;
+        if (matches(h, 0, "\377\330\377")) {
+            int marker = h[3] & 255;
+            int size = (h[4] & 255) * 256 + (h[5] & 255);
+            return marker >= 0xc0 && marker < 0xff && marker != 0xd9 && size >= 2 && size + 4L < length;
+        }
+        if (matches(h, 0, "\211PNG\r\n\032\n")) {
+            return h.length >= 33 && uint(h, 8) == 13 && matches(h, 12, "IHDR")
+                && uint(h, 16) > 0 && uint(h, 20) > 0 && length > 33;
+        }
+        if (matches(h, 0, "GIF87a") || matches(h, 0, "GIF89a")) {
+            return length > 13 && (h[6] | h[7]) != 0 && (h[8] | h[9]) != 0;
+        }
+        if (matches(h, 0, "RIFF") && matches(h, 8, "WEBP")) {
+            long size = Integer.reverseBytes((int) uint(h, 4)) & 0xffffffffL;
+            return size >= 18 && size + 8 <= length && (matches(h, 12, "VP8 ") || matches(h, 12, "VP8L") || matches(h, 12, "VP8X"));
+        }
+        if (!matches(h, 4, "ftyp")) return false;
+        long box = uint(h, 0);
+        if (box < 16 || box % 4 != 0 || box >= length) return false;
+        for (int i = 8; i + 4 <= Math.min(box, Math.min(h.length, HEADER_BYTES)); i += 4) {
+            if (i != 12 && (matches(h, i, "avif") || matches(h, i, "avis"))) return true;
+        }
         return false;
     }
 
-    /** @param image staged page @return whether its leading bytes exclude known empty/zero-filled damage */
+    private static long uint(byte[] h, int offset) {
+        return Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(h, offset, 4).getInt());
+    }
+
+    private static boolean matches(byte[] h, int offset, String signature) {
+        if (offset + signature.length() > h.length) return false;
+        for (int i = 0; i < signature.length(); i++) {
+            if ((h[offset + i] & 255) != signature.charAt(i)) return false;
+        }
+        return true;
+    }
+
+    /** @param image staged page @return whether the file identifies a supported image */
     public static boolean hasUsableHeader(Path image) {
-        try (var input = Files.newInputStream(image)) { return hasUsableHeader(input.readNBytes(16)); }
+        try (var input = Files.newInputStream(image)) { return supported(input.readNBytes(HEADER_BYTES), Files.size(image)); }
         catch (IOException error) { return false; }
+    }
+
+    /** Validate an existing input before assigning a conversion job.
+     * @param zip open canonical archive @param name selected image entry
+     * @return true for a supported image prefix @throws IOException on unreadable input */
+    public static boolean validPage(ZipFile zip, String name) throws IOException {
+        ZipEntry entry = zip.getEntry(name);
+        try (var input = zip.getInputStream(entry)) {
+            return supported(input.readNBytes(HEADER_BYTES), entry.getSize());
+        }
     }
 
     /**
@@ -84,11 +134,11 @@ public final class ArchiveImageEntries {
                 ZipEntry entry;
                 while ((entry = zip.getNextEntry()) != null) {
                     boolean image = !entry.isDirectory() && isImage(entry.getName());
-                    byte[] header = image ? zip.readNBytes(16) : new byte[0];
+                    byte[] header = image ? zip.readNBytes(HEADER_BYTES) : new byte[0];
                     long bytes = header.length + zip.transferTo(OutputStream.nullOutputStream());
                     zip.closeEntry();
                     if (image) {
-                        if (bytes == 0L || !hasUsableHeader(header)) {
+                        if (bytes == 0L || !supported(header, bytes)) {
                             return -1;
                         }
                         count += 1;

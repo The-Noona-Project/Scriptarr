@@ -43,6 +43,60 @@ class DownloaderServiceRetryTest {
     private DownloaderService service;
     private HttpServer server;
 
+    private static byte[] imageBytes(String label) throws IOException {
+        var bytes = new java.io.ByteArrayOutputStream();
+        var image = new java.awt.image.BufferedImage(8, 8, 1);
+        image.setRGB(0, 0, label.hashCode());
+        javax.imageio.ImageIO.write(image, "png", bytes);
+        return bytes.toByteArray();
+    }
+
+    /** Bad pages stay repairable while other validated downloads survive retries and list refreshes. */
+    @Test void exhaustedHtmlRetainsGoodPages() throws Exception {
+        AtomicInteger good = new AtomicInteger(), bad = new AtomicInteger(), refreshes = new AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/good.jpg", exchange -> { good.incrementAndGet(); respond(exchange, 200, "kept"); });
+        server.createContext("/bad.png", exchange -> {
+            bad.incrementAndGet();
+            byte[] body = "<!DOCTYPE html><title>Error 500</title>".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) { output.write(body); }
+        });
+        server.start();
+        String host = "http://127.0.0.1:" + server.getAddress().getPort();
+        TestContext context = createContext(new FakeDownloadProvider(() -> {
+            refreshes.incrementAndGet();
+            return List.of(host + "/good.jpg", host + "/bad.png");
+        }));
+        service.queueDownload(new DownloadRequest("Page repair", "https://weebcentral.com/series/9F5B016A9C17CF7B9ED4E6B5D6", "Manga", "tester", "weebcentral", "", Map.of(), Map.of(), "", "normal"));
+        Map<String, Object> result = awaitTerminalTask(service);
+        assertEquals("failed", result.get("status"));
+        assertEquals("source_invalid_image", result.get("failureCode"));
+        assertTrue(String.valueOf(result.get("message")).contains("page 2"));
+        assertEquals(1, good.get());
+        assertEquals(9, bad.get());
+        assertEquals(3, refreshes.get());
+        assertTrue(context.libraryService().listTitles().isEmpty());
+    }
+
+    /** HTTP 200 and an image MIME must not admit a server error into the archive. */
+    @Test void retriesHtmlMasqueradingAsPng() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/015.png", exchange -> {
+            byte[] bytes = calls.incrementAndGet() == 1 ? "<!DOCTYPE html><title>Error 500</title>".getBytes(StandardCharsets.UTF_8) : imageBytes("valid");
+            exchange.getResponseHeaders().set("Content-Type", "image/png");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var output = exchange.getResponseBody()) { output.write(bytes); }
+        });
+        server.start();
+        String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/015.png";
+        createContext(new FakeDownloadProvider(() -> List.of(url)));
+        service.queueDownload(new DownloadRequest("Disguised error", "https://weebcentral.com/series/9F5B016A9C17CF7B9ED4E6B5D6", "Manga", "tester", "weebcentral", "", Map.of(), Map.of(), "", "normal"));
+        assertEquals("completed", awaitTerminalTask(service).get("status"));
+        assertEquals(2, calls.get());
+    }
+
     /** A later chapter failure cannot erase an earlier retained archive's placeholder quality on retry. */
     @Test
     void retainedPlaceholderArchiveKeepsQualityAfterLaterChapterFailure() throws Exception {
@@ -50,8 +104,7 @@ class DownloaderServiceRetryTest {
         server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/good.jpg", exchange -> { goodRequests.incrementAndGet(); respond(exchange, 200, "healthy-source-image"); });
         server.createContext("/damaged.jpg", exchange -> {
-            exchange.sendResponseHeaders(200, 32);
-            try (var output = exchange.getResponseBody()) { output.write(new byte[32]); }
+            respond(exchange, 404, "missing");
         });
         server.start();
         String root = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -104,7 +157,7 @@ class DownloaderServiceRetryTest {
         Path archive = Path.of(context.libraryService().listTitles().getFirst().chapters().getFirst().archivePath());
         try (var zip = new java.util.zip.ZipFile(archive.toFile())) {
             var entry = zip.stream().filter(value -> value.getName().endsWith(".jpg")).findFirst().orElseThrow();
-            try (var input = zip.getInputStream(entry)) { assertEquals("new-source-image", new String(input.readAllBytes(), StandardCharsets.UTF_8)); }
+            try (var input = zip.getInputStream(entry)) { org.junit.jupiter.api.Assertions.assertArrayEquals(imageBytes("new-source-image"), input.readAllBytes()); }
         }
     }
 
@@ -148,7 +201,7 @@ class DownloaderServiceRetryTest {
         assertEquals(1, goodRequests.get());
         try (Stream<Path> staged = Files.walk(context.logger().getDownloadsRoot())) {
             assertTrue(staged.filter(Files::isRegularFile).anyMatch(path -> {
-                try { return Files.readString(path).equals("healthy-source-image"); }
+                try { return java.util.Arrays.equals(Files.readAllBytes(path), imageBytes("healthy-source-image")); }
                 catch (IOException ignored) { return false; }
             }));
         }
@@ -159,7 +212,7 @@ class DownloaderServiceRetryTest {
         AtomicInteger requests = new AtomicInteger();
         server = HttpServer.create(new InetSocketAddress(0), 0);
         server.createContext("/page.jpg", exchange -> {
-            byte[] bytes = requests.incrementAndGet() == 1 ? new byte[1024] : "valid-test-image".getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = requests.incrementAndGet() == 1 ? new byte[1024] : imageBytes("valid-test-image");
             exchange.sendResponseHeaders(200, bytes.length);
             try (var output = exchange.getResponseBody()) { output.write(bytes); }
         });
@@ -560,7 +613,7 @@ class DownloaderServiceRetryTest {
      * @throws IOException when the response cannot be written
      */
     private void respond(HttpExchange exchange, int status, String body) throws IOException {
-        byte[] payload = body.getBytes(StandardCharsets.UTF_8);
+        byte[] payload = status == 200 ? imageBytes(body) : body.getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(status, payload.length);
         exchange.getResponseBody().write(payload);
         exchange.close();

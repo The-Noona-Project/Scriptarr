@@ -1253,7 +1253,14 @@ Provider layouts can repeat headings across responsive views. Source verificatio
 
 Different editions may legitimately share metadata aliases. Execution resolves explicit source identities and storage ownership before treating a shared alias as a collision; an unknown source or shared canonical folder still requires recovery.
 
-Download recovery rejects empty or zero-filled page headers in saved archives and staged pages. Preserve damaged CBZs as diagnostic evidence before repairing affected chapters; valid archives continue to be reused. A successful ZIP checksum alone does not establish readable image content.
+Download recovery validates JPEG, PNG, GIF, WebP and AVIF signatures in source responses, staged pages and saved archives. An image extension or HTTP content type is insufficient.
+For a persistent invalid image, check **Activity → Queue** for the affected chapter and page. Retry the failed
+request after the source is repaired. Bulk runs hold confirmed image failures while healthy work drains, then
+pause for an explicit continue. They do not count these titles as completed. Infrastructure failures still require
+normal recovery. Deploy the coordinator only in an idle window with no running downloads, conversion leases or
+pending publication. Preserve worker pins. The request gallery supports older tasks without chapter counters.
+Readers see **Needs repair**, a chapter number when known and reassurance that their request is saved.
+ Preserve damaged CBZs as diagnostic evidence before repairing affected chapters; valid archives continue to be reused. A successful ZIP checksum alone does not establish readable image content.
 
 Local Node.js installations require version 22.19.0 or newer. Pause-summary edits use the bot that originally sent the message, including after switching between the single-bot fallback and split-bot configuration.
 

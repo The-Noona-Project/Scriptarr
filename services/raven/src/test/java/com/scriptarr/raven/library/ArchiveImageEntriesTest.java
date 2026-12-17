@@ -19,6 +19,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Prove catalog, ingest and completion share one supported archive-image definition. */
 class ArchiveImageEntriesTest {
+    private static final byte[] PNG = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+
+    /** Reject a successful HTTP error document even when stored with a valid ZIP checksum. */
+    @Test void rejectsDisguisedErrorDocuments(@TempDir Path root) throws IOException {
+        for (String reply : new String[]{"<!DOCTYPE html><title>Error 500 (Server Error)!!1</title>", "\ufeff  <html>challenge", "{\"error\":503}", "not a page"}) {
+            byte[] body = reply.getBytes(StandardCharsets.UTF_8);
+            assertFalse(ArchiveImageEntries.hasUsableHeader(body));
+            assertFalse(ArchiveImageEntries.hasUsableHeader(Files.write(root.resolve("015.png"), body)));
+            Path file = writeArchive(root.resolve("error.cbz"), Map.of("014.png", PNG, "015.png", body));
+            assertEquals(-1, ArchiveImageEntries.verifiedCount(file));
+        }
+        for (int n = 0; n < 34; n++) assertFalse(ArchiveImageEntries.hasUsableHeader(Arrays.copyOf(PNG, n)));
+        assertEquals(1, ArchiveImageEntries.verifiedCount(writeArchive(root.resolve("mismatch.cbz"), Map.of("001.jpg", PNG))));
+    }
+
+    /** Check supported binary signatures independently of filename and MIME. */
+    @Test void recognizesSupportedSignatures() {
+        for (String format : new String[]{"jpg", "gif", "png"}) {
+            var data = new java.io.ByteArrayOutputStream();
+            try {
+                javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, 1), format, data);
+            } catch (IOException e) { throw new AssertionError(e); }
+            assertTrue(ArchiveImageEntries.hasUsableHeader(data.toByteArray()), format);
+        }
+        for (String header : new String[]{"5249464612000000574542505650384c060000002f0000000000", "00000014667479706d6966310000000061766966000000086d657461"}) {
+            assertTrue(ArchiveImageEntries.hasUsableHeader(java.util.HexFormat.of().parseHex(header)));
+        }
+    }
+
     /** CRC-valid ZIPs with zero-filled image bytes are damaged and must be downloaded again. */
     @Test void rejectsZeroFilledImagesEvenWithValidZipCrc(@TempDir Path root) throws IOException {
         Path archive = writeArchive(root.resolve("zero-filled.cbz"), Map.of("001.png", new byte[134014]));
@@ -27,7 +56,7 @@ class ArchiveImageEntriesTest {
         Path staged = root.resolve("staged.png"); Files.write(staged, new byte[209649]);
         assertFalse(ArchiveImageEntries.hasUsableHeader(staged));
         assertFalse(ArchiveImageEntries.hasUsableHeader(new byte[0]));
-        assertTrue(ArchiveImageEntries.hasUsableHeader(new byte[]{0, 0, 0, 20, 'f', 't', 'y', 'p'}));
+        assertFalse(ArchiveImageEntries.hasUsableHeader(new byte[]{0, 0, 0, 20, 'f', 't', 'y', 'p'}));
     }
     /**
      * Ignore ComicInfo and directory entries while counting one readable PNG entry.
@@ -40,7 +69,7 @@ class ArchiveImageEntriesTest {
         Path archive = writeArchive(root.resolve("metadata.cbz"), Map.of(
             "ComicInfo.xml", "<ComicInfo/>".getBytes(StandardCharsets.UTF_8),
             "pages/", new byte[0],
-            "pages/001.PNG", new byte[]{1, 2, 3}
+            "pages/001.PNG", PNG
         ));
         assertEquals(1, ArchiveImageEntries.count(archive));
         assertEquals(1, ArchiveImageEntries.verifiedCount(archive));
@@ -61,8 +90,8 @@ class ArchiveImageEntriesTest {
         assertFalse(ArchiveImageEntries.isImage("ComicInfo.xml"));
         assertFalse(ArchiveImageEntries.isImage(null));
         Path archive = writeArchive(root.resolve("formats.cbz"), Map.of(
-            "1.JPG", new byte[]{1}, "2.JPEG", new byte[]{2}, "3.PNG", new byte[]{3},
-            "4.GIF", new byte[]{4}, "5.WEBP", new byte[]{5}, "6.AVIF", new byte[]{6},
+            "1.JPG", PNG, "2.JPEG", PNG, "3.PNG", PNG,
+            "4.GIF", PNG, "5.WEBP", PNG, "6.AVIF", PNG,
             "7.BMP", new byte[]{7}
         ));
         assertEquals(6, ArchiveImageEntries.count(archive));

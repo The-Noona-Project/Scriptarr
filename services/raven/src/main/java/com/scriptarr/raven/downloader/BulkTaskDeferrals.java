@@ -61,12 +61,22 @@ final class BulkTaskDeferrals {
         return true;
     }
 
+    /** @param task owned terminal snapshot @return whether isolated image damage may wait for repair */
+    static boolean invalidPage(Map<String, Object> task) {
+        return "failed".equals(task.get("status")) && "source_invalid_image".equals(value(task, "failureCode"))
+            && value(task, "imageRepair") instanceof Map<?, ?> repair && "source_invalid_image".equals(repair.get("code"))
+            && repair.get("pageNumber") instanceof Number page && page.intValue() > 0
+            && !text(value(task, "checkpointSequence")).isBlank() && !text(value(task, "bulkPlanId")).isBlank()
+            && !text(value(task, "bulkBatchId")).isBlank() && !text(value(task, "bulkRunId")).isBlank()
+            && text(value(task, "persistenceError")).isBlank();
+    }
+
     /** Preserve exact source holds during transport recovery without allowing changed failures.
      * @param holds durable owner decisions @param task current snapshot @return safe nonterminal or exact held state */
     static boolean networkRecoverable(Map<String, Object> holds, Map<String, Object> task) {
         if (Set.of("queued", "running", "completed").contains(text(task.get("status")))) return true;
         if (!"failed".equals(task.get("status"))) return false;
-        try { return held(holds, task); }
+        try { return held(holds, task) || invalidPage(task); }
         catch (BulkRunConflictException changed) { return false; }
     }
 
