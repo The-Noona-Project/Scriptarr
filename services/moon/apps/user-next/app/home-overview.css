@@ -1,5 +1,5 @@
 /* Selected four-library overview. */
-body:has(.moon-home-overview) .moon-main-stage,body:has(.moon-home-overview) .moon-header-top,body:has(.moon-home-overview) .moon-footer{width:min(2560px,calc(100% - 80px));}
+body:has(.moon-home-overview) .moon-main-stage,body:has(.moon-home-overview) .moon-footer{width:min(2560px,calc(100% - 80px));}
 .moon-home-overview{gap:32px;--home-amber:#ffc568;}
 .moon-home-overview h1,.moon-home-overview h2,.moon-home-overview h3{margin:0;font-weight:750;letter-spacing:-.025em;}
 .moon-home-overview h1,.moon-home-overview h2{font-size:clamp(1.45rem,2vw,2rem);}
@@ -7,8 +7,7 @@ body:has(.moon-home-overview) .moon-main-stage,body:has(.moon-home-overview) .mo
 .moon-home-empty-strip{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:4px 20px;margin-top:16px;border:1px solid #ffffff20;border-radius:12px;background:#ffffff04;}
 .moon-home-overview a:not(.moon-home-art-card-copy):not(.moon-home-art-card-art):not(.moon-home-following-item){color:var(--home-amber);display:inline-flex;align-items:center;gap:6px;min-height:44px;}
 .moon-home-overview-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:24px;}
-.moon-home-search{display:flex;align-items:center;gap:8px;border:1px solid #ffffff30;background:#ffffff05;padding:0 12px;border-radius:12px;width:min(100%,380px);min-height:44px;color:#c7c2c6;}
-.moon-home-search input{width:100%;min-width:0;background:transparent;border:0;color:inherit;font:inherit;outline-offset:4px;padding:10px 0;}
+
 .moon-home-types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;}
 .moon-home-type{min-width:0;}
 .moon-home-type+.moon-home-type{border-left:1px solid #ffffff22;padding-left:24px;}
@@ -35,11 +34,6 @@ body:has(.moon-home-overview) .moon-main-stage,body:has(.moon-home-overview) .mo
 .moon-home-art-card-fallback[role="button"]{pointer-events:auto;cursor:pointer;}
 .moon-home-art-card-fallback[role="button"] small{font-size:.8rem;}
 .moon-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
-body:has(.moon-home-overview) .moon-local-nav-item>a.is-active{color:#ffc568;border-bottom:2px solid #ffc568;border-radius:0;background:none;}
+
 @media(max-width:1279px){.moon-home-types{grid-template-columns:repeat(2,minmax(0,1fr));}.moon-home-type:nth-child(3){border-left:0;padding-left:0;}.moon-home-following-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
-@media(max-width:767px){body:has(.moon-home-overview) .moon-main-stage,body:has(.moon-home-overview) .moon-header-top,body:has(.moon-home-overview) .moon-footer{width:calc(100% - 32px);}.moon-home-types{grid-template-columns:minmax(0,1fr);gap:24px;}.moon-home-type+.moon-home-type{padding-left:0;border-left:0;}.moon-home-overview-heading{align-items:stretch;flex-direction:column;gap:14px;}.moon-home-search{width:100%;box-sizing:border-box;}.moon-home-following-grid{grid-template-columns:minmax(0,1fr);}.moon-home-empty-strip{justify-content:flex-start;gap:4px;padding:10px 14px;}.moon-home-overview .moon-home-art-card-title{font-size:1rem;}.moon-home-reading-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.moon-home-type-heading h2{font-size:1.3rem;}.moon-home-type-heading{align-items:start;}}
-
-@media(min-width:768px){body:has(.moon-home-overview) .moon-header-actions{flex:1;}body:has(.moon-home-overview) .moon-nav-desktop{margin-right:auto;}}
-
-body:has(.moon-home-overview) .moon-header-top{padding:6px 0;}
-body:has(.moon-home-overview) .moon-brandmark strong{font-size:clamp(1.5rem,2vw,2rem);}
+@media(max-width:767px){body:has(.moon-home-overview) .moon-main-stage,body:has(.moon-home-overview) .moon-footer{width:calc(100% - 32px);}.moon-home-types{grid-template-columns:minmax(0,1fr);gap:24px;}.moon-home-type+.moon-home-type{padding-left:0;border-left:0;}.moon-home-overview-heading{align-items:stretch;flex-direction:column;gap:14px;}.moon-home-following-grid{grid-template-columns:minmax(0,1fr);}.moon-home-empty-strip{justify-content:flex-start;gap:4px;padding:10px 14px;}.moon-home-overview .moon-home-art-card-title{font-size:1rem;}.moon-home-reading-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.moon-home-type-heading h2{font-size:1.3rem;}.moon-home-type-heading{align-items:start;}}

@@ -87,13 +87,11 @@ Web request creation now lives only in `/myrequests`. That page runs an inline w
 rows first, choose the exact metadata match, review its provider link if needed, then submit the request with optional
 notes. If no source exists yet, Moon saves the request as `unavailable` and still shows it in the same page's tabbed
 status list. Admins later choose sources from `/admin/requests`, unless Sage auto-approves one high-confidence source.
-The forward-facing user app itself now runs through an embedded Next.js App Router program using lightweight local
-shell primitives. Moon keeps the same public routes and same-origin APIs, but the user experience now uses a
-single-row megamenu header with plain site-name branding, a compact anchored avatar dropdown, a simple footer, and a
-dedicated `/profile` page for local StylePanel preferences and install actions. That profile route is now a tabbed
-account hub with `Overview`,
-`Stats`, and `Preferences` sections instead of one long settings sheet. The older plain-JS user shell has been
-removed, and Library type links now live under the `Library` mega menu and canonical `/library?type=...` URL state.
+The site and administration pages share a sticky navigation bar. Select Library to browse all titles or open its
+arrow for type counts, shortcuts and recent covers. On phones, open the side menu. Global search (Ctrl+K or
+Cmd+K) suggests up to five titles. Press Enter for all results, or select a suggestion to open its title page.
+The Library search field keeps your current filters. The avatar menu opens your profile, reading statistics,
+preferences, saved titles, app installation when available, and sign-out. The reader keeps its fullscreen controls.
 Discord login now also preserves the same-origin route where the user started whenever possible, so signing in from a
 title, reader, browse, request, or admin page returns to that page instead of always dropping into one fixed surface.
 If the remembered path is missing, unsafe, or not allowed for the signed-in user, Moon falls back to `/`.

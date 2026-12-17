@@ -126,10 +126,10 @@ const renderActivityEntry = (entry) => (
  *
  * @returns {import("react").ReactNode}
  */
-export const ProfilePageClient = () => {
+export const ProfilePageClient = ({initialTab}) => {
   const {auth, authError, branding, installAvailable, loaded: chromeLoaded = false, loginUrl, promptInstall} = useMoonChrome();
   const siteName = branding?.siteName || "Scriptarr";
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(initialTab || "overview");
   const [installPending, setInstallPending] = useState(false);
   const [apiKeyName, setApiKeyName] = useState("");
   const [apiSecret, setApiSecret] = useState("");

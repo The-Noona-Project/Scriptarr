@@ -596,6 +596,12 @@ durable state in Vault.
 
 ## Moon Route Model
 
+The shared header shows Admin only for accounts with admin access. Opening /admin without Overview access
+redirects to the first permitted tool. Direct links still require the corresponding grant. On narrow screens,
+open the site menu inside administration and expand Admin tools. Header search always searches the reader catalogue.
+No extra permissions or services are required.
+
+
 Moon now serves three distinct programs from one runtime:
 
 - the forward-facing user app at `/`
