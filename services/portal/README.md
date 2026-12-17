@@ -196,9 +196,7 @@ approve for the next scheduled window, mark maintenance only, or retry a failed 
 For larger drafts, **Review highlights** lets staff page through and edit groups of three.
 Choose one combined post when the full wording fits or approve separate posts for successive windows.
 Delivery retries look for an existing Discord message before proceeding.
-Portal now also DMs blocked duplicate requesters when they are attached to the hidden ready-notify waitlist, DMs
-waitlisted users again when the title becomes ready, DMs unavailable requesters when a source appears and the request
-moves back into admin review, and DMs them again if that unavailable request expires after 90 days.
+Use **Request a title** in the pinned panel or /request. Confirm the edition privately. Existing titles link to the library and active requests offer optional tracking. Ordinary chat in the request channel does not submit requests. Noona posts private staff review cards and updates anonymous approved requests in place. Declines, source availability, expiry and completion notices stay private.
 Portal also polls Sage for durable downloadall run notifications and DMs the requester paused, completed, failed, or
 cancelled summaries once per stable notification id.
 Paused summaries distinguish unresolved title plans from failed title downloads, including failed work that still has

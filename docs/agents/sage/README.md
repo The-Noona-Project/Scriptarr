@@ -397,3 +397,7 @@ Count all unresolved tasks before capping title details. A retained failure code
 ## Request progress
 
 Project reader-safe phases from task pipeline state. Never expose raw imageRepair data or task errors. Only valid numeric chapter labels are public. Use the existing participant-only detail route for event history.
+
+## Request review
+
+Request catalogue checks page through compact cards. The Portal bridge authenticates role, website grant, receipt and revision before calling the same handlers as Moon. Never replay an ambiguous dispatch. Verify the linked durable task.

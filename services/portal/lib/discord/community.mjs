@@ -176,7 +176,7 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
       }
     }catch{logger?.warn?.("Community reconciliation deferred.");}finally{busy=false;}
   };
-  return {handle,register(map){for(const definition of definitions)map.set(definition.name,{definition,execute:staff});},
+  return {handle,isRequests:channel=>Boolean(channel && policy?.channels?.requests===channel),register(map){for(const definition of definitions)map.set(definition.name,{definition,execute:staff});},
     games(settings){
       // Only an explicitly disabled community may use the legacy single-channel alert role.
       if(policy===null)return settings;

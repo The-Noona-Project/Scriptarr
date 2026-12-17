@@ -2203,6 +2203,7 @@ test("sage signs in the first owner through the Discord callback and moderates r
       "Authorization": `Bearer ${ownerClaim.token}`
     },
     body: JSON.stringify({
+      expectedRevision: request.revision,
       comment: "Sent to Raven after moderation.",
       selectedMetadata: request.details.selectedMetadata,
       selectedDownload: reviewOptions.results[0]
@@ -2237,7 +2238,7 @@ test("sage signs in the first owner through the Discord callback and moderates r
       "Content-Type": "application/json",
       "Authorization": `Bearer ${ownerClaim.token}`
     },
-    body: JSON.stringify({comment: ""})
+    body: JSON.stringify({expectedRevision:denyCandidate.revision,comment: ""})
   });
   assert.equal(blankDenial.status, 400);
 
@@ -2247,7 +2248,7 @@ test("sage signs in the first owner through the Discord callback and moderates r
       "Content-Type": "application/json",
       "Authorization": `Bearer ${ownerClaim.token}`
     },
-    body: JSON.stringify({comment: "Wrong edition."})
+    body: JSON.stringify({expectedRevision:denyCandidate.revision,comment: "Wrong edition."})
   }).then((response) => response.json());
   assert.equal(denied.status, "denied");
   assert.equal(denied.moderatorComment, "Wrong edition.");
@@ -2694,7 +2695,8 @@ test("sage treats Raven's immediate linked-request queue sync as approval succes
       method: "POST",
       headers,
       body: JSON.stringify({
-        comment: "Sent to Raven after moderation.",
+        expectedRevision: request.revision,
+      comment: "Sent to Raven after moderation.",
         expectedRevision: request.revision,
         selectedMetadata: request.details.selectedMetadata,
         selectedDownload: reviewOptions.results[0]
@@ -4464,8 +4466,8 @@ test("sage blocks duplicate active intake requests across Moon and Portal create
     headers: ownerHeaders
   }).then((response) => response.json());
   assert.equal(requests.requests.length, 1);
-  assert.equal(requests.requests[0].waitlistCount, 1);
-  assert.equal(requests.requests[0].details.waitlist[0].discordUserId, "reader-2");
+  assert.equal(requests.requests[0].waitlistCount, 0);
+  assert.deepEqual(requests.requests[0].details.waitlist, []);
 
   await closeServer(sageServer);
   await closeServer(vaultServer);
@@ -5234,6 +5236,7 @@ test("sage admin resolve surfaces durable work-key conflicts from Vault cleanly"
     method: "POST",
     headers: ownerHeaders,
     body: JSON.stringify({
+      expectedRevision: unresolved.revision,
       query: "dan da dan",
       selectedMetadata: {
         provider: "mangadex",

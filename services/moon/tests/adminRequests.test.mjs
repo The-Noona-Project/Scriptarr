@@ -116,3 +116,10 @@ test("admin request bulk helpers only include safe eligible rows", () => {
   assert.deepEqual(bulkDenyCandidates(requests, {canWrite: true}).map((entry) => entry.id), ["1", "2"]);
   assert.deepEqual(bulkRefreshCandidates(requests, {canWrite: false}).map((entry) => entry.id), []);
 });
+
+test("numeric request IDs remain selectable and matched requests stay pending",()=>{
+  const rows=[{id:77,status:"pending",details:{selectedDownload:{titleUrl:"exact"}}},{id:76,status:"pending",details:{dispatch:{}}}];
+  assert.equal(resolveExistingRequestSelection(rows,"77"),"77");
+  assert.deepEqual(filterRequests(rows,{tab:"pending",query:"77"}),[rows[0]]);
+  assert.deepEqual(filterRequests(rows,{tab:"attention"}),[rows[1]]);
+});

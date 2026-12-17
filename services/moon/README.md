@@ -156,10 +156,7 @@ folders while keeping users, permission groups, settings, secrets, sessions, and
 Moon now renders those intake results one row per concrete download target instead of one row per metadata row, so
 duplicate metadata matches collapse cleanly while real edition targets such as plain vs colored remain visibly
 distinct.
-When a user tries to request a duplicate title, Moon no longer creates a second visible request row. If the title is
-already in the library, Moon links directly to the title page. If the title is already queued or running, Moon blocks
-the duplicate row, shows the existing state, and Sage attaches the user to a hidden ready-notify waitlist so Portal
-can DM them later.
+Search My Requests for the exact edition. Existing copies link to the library. If someone already requested the title, select **Track request** for alerts. A title already in the download queue shows its stage even without a request.
 Unavailable requests stay visible in `/myrequests`, are re-checked every 4 hours by Sage, and move to `expired` after
 90 days if no stable source appears.
 Moon's title, browse, admin review, and home surfaces now consume one merged canonical tag set per library title.
@@ -178,13 +175,7 @@ group assignment panel, and recent auth or access event feed in one place. The b
 all other admin access is now derived from one or more permission groups with per-route-family `read`, `write`, or
 `root` grants. The same page now owns Noona chat eligibility: `Member-AI` grants `use_noona_chat`, while `Member` is
 the no-AI opt-out group.
-`/admin/requests` is the dedicated moderation inbox instead of a generic data page. It defaults to requests needing
-review, keeps saved metadata and source snapshots visible in a drawer, and calls the Sage-backed approve, resolve,
-refresh-source, override, and deny routes without resetting active edits during live refreshes. It supports safe bulk
-refresh-source and bulk deny actions, but keeps approval and source resolution per request.
-Picked resolver sources now immediately affect the available actions, and Moon auto-selects exactly one concrete
-source candidate for review without auto-approving it. Admin request actions include the request revision so stale
-drawer actions return a clear conflict instead of overwriting newer request state.
+In **Admin → Requests**, filter by title, member, library type or origin. Open an edition alongside the inbox on desktop or full screen on a phone. Compare sources, write a private note, link a verified copy, or approve one edition and move to the next. Declines require a reason for the reader. Stale decisions return a clear conflict instead of overwriting newer request state.
 `/admin/wanted/metadata` is the dedicated metadata repair page. The old `/admin/wanted/metadata-gaps` path redirects
 there, and staff can search provider matches and apply one to the selected library title through Sage.
 `/admin/wanted/missing-content` is the dedicated coverage and quality repair page, showing missing counts, damaged

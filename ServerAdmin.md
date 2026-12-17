@@ -755,14 +755,10 @@ assignment panel, and recent auth or access events in one page. Staff access is 
 evaluates unioned permission groups with route-family `read`, `write`, or `root` grants, while the bootstrap owner
 stays visible but protected from deletion or demotion. `Member-AI` is the default non-owner group and grants Noona
 chat through `use_noona_chat`; `Member` remains the no-AI opt-out group.
-`/admin/requests` is the moderation inbox. It opens on requests needing review, lets staff search or filter by status,
-and keeps request details in a drawer with saved metadata, selected source snapshots, duplicate waitlist state,
-timeline, linked Raven ids, and approve, resolve, refresh-source, override, or deny actions. Denying a request requires
-a moderator comment so the durable audit event and requester notification have a useful reason. It also supports safe
-bulk refresh-source and bulk deny actions; approvals remain per request so moderators can inspect each source choice.
-When a source lookup returns exactly one concrete Raven target, Moon selects it for the moderator but still waits for
-the explicit approve or resolve action. Each admin action carries the request revision, so stale drawers fail with a
-clear refresh-and-review conflict instead of overwriting another admin or background update.
+The **Requests** inbox opens on pending decisions, including matched editions. Compare sources, inspect history and keep private notes separate from the required reader-facing denial reason. Approve one verified edition at a time. Use **Needs attention** to reconcile an uncertain dispatch against the existing task, or open the queue for recovery. A linked existing edition requires the same source and all chapters ready.
+
+For Discord review, configure the community requests channel and a private moderation report channel. Noona needs message history, embed and send access. Keep the original bot-owned request panel pinned. The panel and /request share the same role check. Both decisions require a current moderator or admin role plus the website requests.write grant. Helpers can refer cases to moderators. The public channel gets one anonymous card after queue confirmation. The bot updates it in place. Private notes and declines stay off that channel.
+
 `/admin/wanted/metadata` replaces the old Metadata Gaps page and lets staff search provider matches and apply one to an
 existing library title through Sage and Raven. `/admin/wanted/metadata-gaps` redirects to the new canonical route.
 Library root administrators can select up to 50 source-bound damaged chapters in Missing Content and queue a
@@ -1053,9 +1049,7 @@ Configure the public site news channel and a separate private review channel und
 The latter must be an allowed Appa staff channel visible only to staff and bots. Grant Noona view, history,
 send and embed permissions. Public posts link to the site and library, never to private diagnostics.
 Noona can answer follow-up questions about the latest acknowledged announcement.
-When a duplicate request is blocked because Scriptarr is already tracking the same concrete work, Sage now attaches the
-user to a hidden notification waitlist instead of creating a second visible request row. Portal DMs those waitlisted
-users when the title is ready. Portal also DMs requesters when an unavailable request later finds a source and moves
+Duplicate submissions show an existing title link or active work status. **Track request** opts a member into completion alerts. Bulk titles without a request show their stage without enrolling anyone. Portal also DMs requesters when an unavailable request later finds a source and moves
 back into admin review, and DMs them again if that unavailable request expires after 90 days.
 Portal now prefers a minimal Discord runtime when privileged intents are unavailable. Slash commands and DM handling
 can stay online while onboarding is marked degraded, and `/admin/discord` will show the last meaningful runtime or

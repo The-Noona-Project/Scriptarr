@@ -29,7 +29,7 @@ export const readerRequestCard = (request,user,task=null,card=null) => {
   return {id:String(request.id),title:card?.title||request.title,type:slug(request.requestType),status:request.status,tab:resolveRequestTab(request.status),stage,
     relationship:owner?"requested":"tracking",coverUrl:card?.coverUrl||details.coverUrl||metadata.coverUrl||"",coverThumbUrl:card?.coverThumbUrl||"",
     titleId:card?.id||"",readerTarget:card?.readerTarget||null,libraryTypeSlug:card?.libraryTypeSlug||slug(request.requestType),
-    createdAt:request.createdAt,updatedAt:request.updatedAt,canCancel:owner&&canCancelRequest(request)&&!["queued","running"].includes(task?.status),canEditNotes:owner&&canEditRequestNotes(request),
+    createdAt:request.createdAt,updatedAt:request.updatedAt,canCancel:owner&&!details.dispatch&&canCancelRequest(request)&&!["queued","running"].includes(task?.status),canEditNotes:owner&&!details.dispatch&&canEditRequestNotes(request),
     followWhenReady:membership?.followWhenReady===true,notes:owner?text(request.notes):"",
     repairChapter,
     downloadedAt:!downloading&&stage!=="Queued"?timestamp(data.downloadedAt):null,

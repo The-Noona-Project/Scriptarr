@@ -1,3 +1,4 @@
+import {createRequestReviews} from "./discord/requestReviews.mjs";
 import {createCommunity} from "./discord/community.mjs";
 import {handleNewsInteraction} from "./discord/communityNews.mjs";
 import {createModerationRuntime} from "./discord/moderationRuntime.mjs";
@@ -335,6 +336,7 @@ export const createPortalRuntime = ({
   let followNotifier = null;
   let onboardingRuntime;
   let guildMemberIntentDenied = false;
+  const reviews=createRequestReviews({sage,getClient:()=>discord?.client,logger,publicBaseUrl:config.publicBaseUrl});
   const community=createCommunity({sage,getClient:()=>discord?.client,logger,publicBaseUrl:config.publicBaseUrl});
   let triviaRuntime = null;
   const noonaAiQueue = createAiResponseQueue();
@@ -463,6 +465,7 @@ export const createPortalRuntime = ({
     await followNotifier?.stop?.();
     followNotifier = null;
     onboardingRuntime?.stop();
+    reviews.stop();
     community.stop();
     triviaRuntime?.stop?.();
     triviaRuntime = null;
@@ -1246,7 +1249,7 @@ export const createPortalRuntime = ({
       token: config.discordToken,
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
-      componentHandler: async interaction => await community.handle(interaction) || await handleOperationsButton(interaction, operations)
+      componentHandler: async interaction => await reviews.handle(interaction,(splitEnabled?noonaCommands:commands).get("request"),roleManager) || await community.handle(interaction) || await handleOperationsButton(interaction, operations)
         || await handleNewsInteraction(interaction, operations)
         || await handleNoonaCard({interaction, discord: nextDiscord, settings, sage, publicBaseUrl: config.publicBaseUrl})
         || await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
@@ -1256,6 +1259,7 @@ export const createPortalRuntime = ({
       directMessageHandler: async message => await legacyDm?.(message) || await operationalDm(message),
       guildMessageUpdateHandler: message => moderationRuntime.screen(message),
       guildMessageHandler: async (message) => {
+        if (community.isRequests(message.channelId)) return moderationRuntime.screen(message);
         if (await noonaMentionHandler(message, {operationsOnly: true})) return;
         try {const assessment = await moderationRuntime.screen(message);
           if (!assessment.allowed && settings.appa?.moderation?.mode === "enforce") return;
@@ -1316,6 +1320,7 @@ export const createPortalRuntime = ({
 
     const sync = await nextDiscord.login();
     await community.start();
+    reviews.start();
     onboardingRuntime?.stop();
     onboardingRuntime = createOnboardingRuntime({discord: nextDiscord, sage, getSettings: () => settings, publicBaseUrl: config.publicBaseUrl, getBrandName: () => brandName, logger});
     if (enableGuildMemberEvents) await onboardingRuntime.start();
@@ -1345,7 +1350,7 @@ export const createPortalRuntime = ({
       roleManager: appaRoleManager,
       getSettings: appaSettings,
       directMessageHandler: async message => await legacyDm(message) || await operationalDm(message),
-      guildMessageHandler: appaMentionHandler,
+      guildMessageHandler: message=>community.isRequests(message.channelId)?undefined:appaMentionHandler(message),
       reactionHandler: async (reaction, user) => {
         const emoji = normalizeString(reaction?.emoji?.name || reaction?.emoji || "");
         if (![DOWNLOADALL_APPROVE_REACTION, DOWNLOADALL_DENY_REACTION].includes(emoji)) {

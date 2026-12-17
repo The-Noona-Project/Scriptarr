@@ -171,6 +171,9 @@ export const createSageClient = (config) => {
     searchIntake(query) {
       return requestJson(config.sageBaseUrl, authHeader, withQuery("/api/internal/portal/intake/search", {query}));
     },
+    requestReview(action,body={}) {
+      return requestJson(config.sageBaseUrl,jsonHeaders,"/api/internal/portal/request-review/"+action,{method:"POST",body,timeoutMs:60000});
+    },
     searchRequestMetadata(query) {
       return requestJson(config.sageBaseUrl, authHeader, withQuery("/api/internal/portal/requests/metadata-search", {query}));
     },
