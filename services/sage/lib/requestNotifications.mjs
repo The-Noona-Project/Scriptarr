@@ -235,7 +235,7 @@ export const buildRequestNotifications = async dependencies => {
   const {config, vaultClient, serviceJson} = dependencies;
   const [users, requests] = await Promise.all([vaultClient.listUsers(), vaultClient.listRequests()]);
   const members = new Set(users.map(user => normalizeScalarString(user.discordUserId)));
-  const pending = [];
+  const fresh = [], uncertain = [];
   for (const request of requests.sort((a,b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))) {
     if (!members.has(normalizeScalarString(request.requestedBy))) continue;
     const events = eventsFor(request);
@@ -246,11 +246,18 @@ export const buildRequestNotifications = async dependencies => {
       if (Date.parse(state.deliveries?.[id]?.attemptedAt) > Date.now() - 15000) continue;
       if (!members.has(user) || isRequestNotificationAcked(state, event, user)
         || Date.parse(state.deliveries?.[id]?.retryAfter) > Date.now()) continue;
-      pending.push({request, user, event, id});
-      if (pending.length === 100) break;
+      const delivery = state.deliveries?.[id];
+      if (delivery?.attemptedAt) {
+        uncertain.push({request, user, event, id, checked: delivery.checkedAt || delivery.attemptedAt});
+      } else if (fresh.length < 100) {
+        fresh.push({request, user, event, id});
+      }
     }
-    if (pending.length === 100) break;
   }
+  // Reserve a small rotating share for history lookups. Even a permanently
+  // ambiguous send must not keep new cards or other receipts off the poll.
+  const checks = uncertain.sort((a, b) => a.checked.localeCompare(b.checked)).slice(0, 5);
+  const pending = [...fresh.slice(0, 100 - checks.length), ...checks];
 
   const ready = pending.filter(row => row.request.status === "completed");
   const taskFor = await completedTasks(dependencies, ready);
@@ -336,7 +343,11 @@ export const updateRequestDelivery = async (vault, id, body) => {
     const user = normalizeScalarString(body.discordUserId);
     if (!request || !user || eventsFor(request).get(user) !== decisionType
       || (discordUserId && user !== discordUserId) || Date.parse(previous?.retryAfter) > Date.now()) return {action: "stale"};
-    if (previous?.attemptedAt) return {action: "reconcile", attemptedAt: previous.attemptedAt};
+    if (previous?.attemptedAt) {
+      deliveries[id] = {...previous, checkedAt: now, retryAfter: new Date(Date.now() + 60000).toISOString()};
+      await writeRequestNotificationState(vault, requestId, {...state, deliveries});
+      return {action: "reconcile", attemptedAt: previous.attemptedAt};
+    }
     deliveries[id] = {attemptedAt: now};
     await writeRequestNotificationState(vault, requestId, {...state, deliveries});
     return {action: "send", attemptedAt: now};
