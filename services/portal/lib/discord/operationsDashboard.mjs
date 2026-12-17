@@ -9,7 +9,7 @@ const machine = id => clean(Object.hasOwn(labels, id) && typeof labels[id] === "
 const count = n => Number.isFinite(n) ? n : "?";
 const ratio = (done, total) => count(done) + "/" + count(total);
 const button = (view, label, page = 0, style = 2) => ({type: 2, style, label, custom_id: "ops:" + view + ":" + page});
-const titles = {overview: "Download dashboard", waiting: "Waiting for conversion", details: "Worker details", failures: "Needs attention"};
+const titles = {overview: "Download dashboard", waiting: "Waiting for conversion", details: "Worker details", failures: "Task failures"};
 const sourceNames = {tasks: "Tasks", pool: "Workers", runs: "Bulk runs", runtime: "Settings"};
 const guardName = reason => ({
   "storage-pressure:core": "Storage pressure on the download host",
@@ -53,7 +53,7 @@ export function operationsDashboard(report, {view = "overview", page = 0, plain 
   if (report.additionalActiveTitles) warnings.push("+" + count(report.additionalActiveTitles) + " titles in the staff queue.");
   if (capacity.guard) warnings.push("Reduced capacity · " + guardName(capacity.guard));
   if (workers.some(w => !w.ready)) warnings.push("Worker unavailable · see Details");
-  if (counts?.unresolvedFailures) issues.push(count(counts.unresolvedFailures) + " unresolved task failures");
+  if (counts?.unresolvedFailures) issues.push(count(counts.unresolvedFailures) + " unresolved task failure" + (counts.unresolvedFailures === 1 ? "" : "s"));
   for (const run of bulkRuns) {
     if (run.failed || run.missing || ["paused", "failed"].includes(run.status)) {
       issues.push("Bulk " + clean(run.group, 14) + " · " + clean(run.status, 20) + " · " +
@@ -74,15 +74,45 @@ export function operationsDashboard(report, {view = "overview", page = 0, plain 
     .sort((a, b) => Number(b.phase === "downloading") - Number(a.phase === "downloading")
       || a.computer.localeCompare(b.computer) || a.title.localeCompare(b.title));
   const size = waiting ? 8 : 6;
-  const pages = view === "failures" ? 1 : Math.max(1, Math.ceil(selected.length / size), detailed ? Math.ceil(workers.length / size) : 1);
+  const pages = view === "failures" ? Math.max(1, Math.ceil(failures.length / size)) :
+    Math.max(1, Math.ceil(selected.length / size), detailed ? Math.ceil(workers.length / size) : 1);
   page = Math.max(0, Math.min(page, pages - 1));
   const slice = list => list.slice(page * size, (page + 1) * size);
   if (view === "failures") {
-    for (const run of bulkRuns) if (run.reason) field("Bulk " + clean(run.group, 14), clean(run.reason, 120));
-    for (const f of failures) field(clean(f.title) || "Task", clean(f.reason, 120) || "Needs review");
-    if (!fields.length) field("Review", issues.length ? "Open the staff queue for the affected tasks." :
-      counts && !warnings.length ? "No outstanding issues." : "Check the latest source status.");
-    if (counts?.unresolvedFailures > failures.length) field("More failures", "See the staff queue for the full list.");
+    summary.length = 0;
+    const live = sources.tasks?.state === "live", n = counts?.unresolvedFailures;
+    if (sources.tasks?.state !== "live" || !Number.isFinite(n)) {
+      summary.push("I can’t verify current failures. Refresh before acting on this report.");
+    }
+    if (warnings.length) summary.push("⚠️ " + warnings.join("\n"));
+    if (Number.isFinite(n)) {
+      summary.push((live ? "" : "Last snapshot · ") + (n ? "**" + issues[0] + "**" : "No unresolved task failures in this snapshot."));
+      const retries = report.retries;
+      if (retries?.queued || retries?.running) summary.push("**Retried tasks** · " + count(retries.running) +
+        " running · " + count(retries.queued) + " queued\nThese tasks still need to finish.");
+      const groups = report.failureGroups || [];
+      if (groups.length) summary.push(groups.map(g => "**" + count(g.count) + " · " + clean(g.reason, 64) + "**").join("\n"));
+      if (live && groups.length <= 2) {
+        for (const group of groups) field("Next check · " + clean(group.reason, 64), clean(group.check, 150));
+      }
+      const affected = new Map();
+      for (const f of slice(failures)) {
+        const reason = clean(f.reason, 64) || "Needs review";
+        if (!affected.has(reason)) affected.set(reason, []);
+        affected.get(reason).push(clean(f.title) || "Untitled");
+      }
+      for (const [reason, names] of affected) {
+        const group = groups.find(g => clean(g.reason, 64) === reason);
+        field("Affected titles · " + reason, names.map(name => "• " + name).join("\n") +
+          (live && groups.length > 2 && group?.check ? "\n**Next check** · " + clean(group.check, 150) : ""));
+      }
+      if (n > failures.length) field("More failures", "See the staff queue for the full list.");
+    }
+    for (const run of bulkRuns) {
+      const label = "Bulk " + (clean(run.group, 14) || "run") + " · " + clean(run.status, 20);
+      field(label, count(run.failed) + " failed · " + count(run.missing) + " missing" +
+        (run.reason ? "\n" + clean(run.reason, 120) : ""));
+    }
   } else {
     const groups = new Map();
     for (const row of slice(selected)) {

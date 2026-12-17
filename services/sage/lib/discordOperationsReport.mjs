@@ -1,4 +1,5 @@
 /** @file Allowlisted projections and deterministic Discord operational copy. */
+import {describeTaskFailures} from "./discordTaskFailures.mjs";
 const array = value => Array.isArray(value) ? value : [];
 const text = value => typeof value === "string" ? value.trim() : "";
 const number = value => Number.isFinite(Number(value)) && value != null ? Math.max(0, Number(value)) : null;
@@ -8,10 +9,10 @@ const stages = {downloading: "Downloading", "awaiting-conversion": "Waiting for 
 const eta = value => number(value) > 0 ? `~${Math.ceil(value)} min` : "measuring";
 
 /** Project only report-safe fields; never return leases, paths, source URLs or manifests.
- * @param {{tasks: object, pool: object, runs: object, runtime: object, at: string}} input Timestamped reads.
+ * @param {{tasks: object, pool: object, runs: object, runtime: object, at: string, failedJobs?: object[]}} input Timestamped reads.
  * @returns {object} Compact report independent of model output.
  */
-export const projectDiscordOperations = ({tasks, pool, runs, runtime, at}) => {
+export const projectDiscordOperations = ({tasks, pool, runs, runtime, at, failedJobs = []}) => {
   const sourceStates = Object.fromEntries(Object.entries({tasks, pool, runs, runtime}).map(([k, v]) => [k, {state: v.state, at: v.at}]));
   const all = array(tasks.value).filter(t => t.titleName && t.taskKey !== "bulk-batch" && t.jobKind !== "raven-bulk-downloadall");
   const active = all.filter(t => ["running", "queued"].includes(t.status));
@@ -44,7 +45,7 @@ export const projectDiscordOperations = ({tasks, pool, runs, runtime, at}) => {
       converting: running.filter(t => (t.pipeline || t.details?.pipeline)?.phase === "converting").length, waiting: running.filter(t => (t.pipeline || t.details?.pipeline)?.phase === "awaiting-conversion").length,
       queued: active.filter(t => t.status === "queued").length, unresolvedFailures: failures.length} : null,
     additionalActiveTitles: Math.max(0, running.length - rows.length),
-    failures: failures.slice(0, 5).map(t => ({title: safe(t.titleName), reason: safe(t.failureCode || t.details?.failureCode) || "Needs staff review"})),
+    ...describeTaskFailures(failures, active, failedJobs, safe),
     capacity: {downloadsRequested: number(runtime.value?.activeTitleDownloads), downloadsEffective: number(control.downloadCapacity),
       guard: control.guard?.active === true ? safe(control.guard.reason) : ""}};
 };
@@ -71,7 +72,8 @@ export const formatDiscordOperations = (report, persona) => {
   for (const w of report.workers) lines.push(`**${w.name}** · ${w.ready ? "ready" : "unavailable"} · ${w.activeChapters ?? "?"} active chapters · ${w.effective ?? "?"}/${w.configured ?? "?"} effective/configured slots.`);
   if (report.capacity.downloadsRequested != null || report.capacity.downloadsEffective != null) lines.push(`Download slots: ${report.capacity.downloadsEffective ?? "unknown"} effective / ${report.capacity.downloadsRequested ?? "unknown"} requested.`);
   if (report.capacity.guard) lines.push(`Safeguard: ${report.capacity.guard}. Existing work continues under its current limits.`);
-  for (const f of report.failures) lines.push(`Needs attention: **${f.title}** · ${f.reason}.`);
+  for (const group of report.failureGroups) lines.push(`**${group.count} · ${group.reason}** — ${group.check}`);
+  for (const f of report.failures.slice(0, 5)) lines.push(`Needs attention: **${f.title}** · ${f.reason}.`);
   lines.push("Read-only report. Use the existing approved controls for pause, resume, or retry.");
   return lines.join("\n\n");
 };

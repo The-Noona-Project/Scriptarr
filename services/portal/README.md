@@ -272,6 +272,10 @@ Guild questions receive one report from the mentioned bot; DM routing does not r
 Staff can ask either bot “How are we doing?” or “How’s the B run?” in a DM or approved staff room.
 For a general question like “Give me an update”, choose **Open dashboard** to see live progress.
 
+Ask “What failed?” or “Elaborate on the unresolved task failures” for a breakdown by cause, checks to try
+and pages of affected titles. After a report shows issues, “Which ones?” works in the same conversation for
+five minutes. A queued retry still needs to finish. The report never starts a retry.
+
 **Refresh** updates the report in place. **Waiting** lists titles awaiting conversion. **Details** shows chapter
 and page progress, worker limits and policy skips. **Failures** appears when a task or run needs attention.
 In a staff channel, only you see the extra views. Buttons expire after 15 minutes. Ask again to start a new report.

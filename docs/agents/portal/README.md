@@ -1,5 +1,9 @@
 # Portal AI Notes
 
+- `operationalChat.mjs` selects the failure view for direct failure questions and short clarifications after
+  an issue report. Keep context scoped to the verified user, guild and channel for five minutes. Every button
+  still verifies the clicker. Use the same read-only rendering for direct questions and the Failures button.
+
 - `chapterAnnouncement.mjs` formats immutable ready chapter snapshots for cards and follow DMs. Count unique chapter
   IDs, collapse only consecutive unambiguous integer labels, preserve decimals/specials/editions and bound whole links.
   Never use today's full catalogue to label a historical addition. `releaseSourceRedaction.mjs` builds source-only
