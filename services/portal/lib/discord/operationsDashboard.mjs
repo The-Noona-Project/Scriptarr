@@ -11,10 +11,12 @@ const ratio = (done, total) => count(done) + "/" + count(total);
 const button = (view, label, page = 0, style = 2) => ({type: 2, style, label, custom_id: "ops:" + view + ":" + page});
 const titles = {overview: "Download dashboard", waiting: "Waiting for conversion", details: "Worker details", failures: "Task failures"};
 const sourceNames = {tasks: "Tasks", pool: "Workers", runs: "Bulk runs", runtime: "Settings"};
-const guardName = reason => ({
-  "storage-pressure:core": "Storage pressure on the download host",
-  "telemetry-unavailable:core": "Download host metrics unavailable"
-})[reason] || clean(reason);
+function guardName(reason) {
+  const [code, host] = String(reason).split(":");
+  if (code === "telemetry-unavailable" && host) return (host === "core" ? "Download host" : machine(host)) + " metrics unavailable";
+  if (reason === "storage-pressure:core") return "Storage pressure on the download host";
+  return clean(reason);
+}
 
 function progress(row, live, detailed) {
   const parts = [];
@@ -84,12 +86,8 @@ export function operationsDashboard(report, {view = "overview", page = 0, plain 
     if (sources.tasks?.state !== "live" || !Number.isFinite(n)) {
       summary.push("I can’t verify current failures. Refresh before acting on this report.");
     }
-    if (warnings.length) summary.push("⚠️ " + warnings.join("\n"));
     if (Number.isFinite(n)) {
       summary.push((live ? "" : "Last snapshot · ") + (n ? "**" + issues[0] + "**" : "No unresolved task failures in this snapshot."));
-      const retries = report.retries;
-      if (retries?.queued || retries?.running) summary.push("**Retried tasks** · " + count(retries.running) +
-        " running · " + count(retries.queued) + " queued\nThese tasks still need to finish.");
       const groups = report.failureGroups || [];
       if (groups.length) summary.push(groups.map(g => "**" + count(g.count) + " · " + clean(g.reason, 64) + "**").join("\n"));
       if (live && groups.length <= 2) {
@@ -107,12 +105,16 @@ export function operationsDashboard(report, {view = "overview", page = 0, plain 
           (live && groups.length > 2 && group?.check ? "\n**Next check** · " + clean(group.check, 150) : ""));
       }
       if (n > failures.length) field("More failures", "See the staff queue for the full list.");
+      const retries = report.retries;
+      if (retries?.queued || retries?.running) field("Retries across all bulk runs and requests",
+        count(retries.running) + " running · " + count(retries.queued) + " queued\nThese are pending attempts and don’t count as unresolved failures.");
     }
     for (const run of bulkRuns) {
       const label = "Bulk " + (clean(run.group, 14) || "run") + " · " + clean(run.status, 20);
       field(label, count(run.failed) + " failed · " + count(run.missing) + " missing" +
         (run.reason ? "\n" + clean(run.reason, 120) : ""));
     }
+    if (warnings.length) field("Other conditions", "⚠️ " + warnings.join("\n"));
   } else {
     const groups = new Map();
     for (const row of slice(selected)) {

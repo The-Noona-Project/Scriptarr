@@ -18,7 +18,8 @@ DM adapters accept only actual DMs, so mentioning one bot in a guild does not al
 
 Ask either bot “What failed?” to open **Task failures** directly. **Next** and **Previous** page through six
 titles at a time, up to 100. Use **Activity → Queue** for the full list. The report separates unresolved tasks,
-retries still in the queue or running, and bulk-run counts. Capacity warnings alone do not identify a cause.
+retries still in the queue or running, and bulk-run counts. Retry totals span all requests and bulk runs.
+Capacity warnings appear under **Other conditions** and alone do not identify a cause.
 Refresh a stale report before acting. Verify the existing archives before retrying conversion.
 
 For a dedicated status room, restrict visibility to staff and add the channel to both bots’ mention lists.
