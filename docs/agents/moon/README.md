@@ -1,10 +1,17 @@
 # Moon AI Notes
 
+## Shared navigation
+
+User and admin shells mount apps/shared/SiteHeader.jsx after authentication. Keep layout and active styles in
+shared/header.css, outside page selectors. Use document links at app boundaries and for same-path query changes.
+Library previews share a single recent three-card lookup per account for 60 seconds. Search uses five cards after
+a debounce and cancels stale reads. Keep reader controls separate and enforce grants before loading admin tools.
+
 ## Cover-led title pages
 
 - TitlePageClient owns summary/paged-chapter coordination; focused components under components/title own the hero,
   native action disclosure, icons, and chapter rows. Styling lives in app/title-page.css, after the shared styles.
-- At ultrawide sizes the backdrop fills the viewport while title content/header alignment caps at 1840px. Mobile
+- At ultrawide sizes the backdrop fills the viewport while title content caps at 1840px. Mobile
   uses the same data and controls without changing global navigation. Use the brokered cover image and fallback chain.
 - Default sort is oldest. Never call pagination past hasMore; deduplicate accepted pages by chapter ID, preserve
   request-sequence guards, and keep the manual Load more/Retry fallback. Selection applies only to loaded chapters.

@@ -1,5 +1,5 @@
 /* Reader-owned request and follow surfaces share the home/library visual language. */
-.moon-main-stage:has(.moon-tracking-page),.moon-header:has(~ .moon-main-stage .moon-tracking-page) .moon-header-top {width:min(calc(100% - 64px),2560px);}
+.moon-main-stage:has(.moon-tracking-page) {width:min(calc(100% - 64px),2560px);}
 .moon-tracking-page {display:grid;gap:24px;min-width:0;}
 .moon-tracking-page button,.moon-tracking-dialog button {font:inherit;font-weight:600;color:inherit;background:#1b232c;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:9px 14px;cursor:pointer;}
 .moon-tracking-page button:disabled,.moon-tracking-dialog button:disabled {opacity:.55;cursor:wait;}
@@ -44,7 +44,7 @@
 .moon-shelf-entry {min-width:0;}
 .moon-shelf-entry .moon-title-card {width:100%;}
 .moon-tracking-page button.moon-catalogue-info {padding:0;border-radius:50%;background:#090b10ce;}
-body:has(.moon-tracking-page) .moon-local-nav-item>a.is-active {color:#ffc568;border-bottom:2px solid #ffc568;border-radius:0;background:none;}
+
 .moon-shelf-entry .moon-tracking-actions {padding:0 6px;gap:8px;}
 .moon-shelf-entry .moon-tracking-actions button {font-size:.8rem;padding:6px 10px;}
 .moon-update-row {grid-template-columns:110px minmax(0,1fr);}

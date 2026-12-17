@@ -93,47 +93,10 @@ a {
   }
 }
 
-.moon-header {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  backdrop-filter: blur(24px);
-  background: linear-gradient(180deg, rgba(6, 10, 14, 0.96), rgba(6, 10, 14, 0.82));
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.moon-header-top,
 .moon-main-stage,
 .moon-footer {
   width: min(1440px, calc(100vw - 48px));
   margin: 0 auto;
-}
-
-.moon-header-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 16px 0;
-}
-
-.moon-brandmark {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-}
-
-.moon-brandmark img {
-  width: 34px;
-  height: 34px;
-  object-fit: contain;
-}
-
-.moon-brandmark strong {
-  font-size: 1.15rem;
-  line-height: 1;
-  letter-spacing: 0.02em;
 }
 
 .moon-kicker {
@@ -143,12 +106,6 @@ a {
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: rgba(132, 188, 255, 0.82);
-}
-
-.moon-header-actions {
-  justify-content: flex-end;
-  flex: 1;
-  margin-left: auto;
 }
 
 .moon-ui-flex {
@@ -319,98 +276,6 @@ a {
 
 .moon-ui-infinite-sentinel {
   min-height: 1px;
-}
-
-.moon-local-nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.moon-local-nav-item {
-  position: relative;
-}
-
-.moon-local-nav a,
-.moon-local-mobile-nav a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  border-radius: 999px;
-  color: rgba(255, 248, 240, 0.82);
-  padding: 8px 12px;
-}
-
-.moon-local-nav a:hover,
-.moon-local-nav a.is-active,
-.moon-local-mobile-nav a:hover,
-.moon-local-mobile-nav a.is-active {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 248, 240, 0.98);
-}
-
-.moon-local-nav-flyout {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 50;
-  display: none;
-  grid-template-columns: repeat(2, minmax(130px, 1fr));
-  min-width: 300px;
-  max-width: min(420px, calc(100vw - 32px));
-  gap: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  background: rgba(8, 14, 20, 0.98);
-  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.34);
-  padding: 8px;
-}
-
-.moon-local-nav-flyout::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 100%;
-  height: 8px;
-}
-
-.moon-local-nav-item:hover .moon-local-nav-flyout,
-.moon-local-nav-item:focus-within .moon-local-nav-flyout {
-  display: grid;
-}
-
-.moon-local-nav-flyout a,
-.moon-local-mobile-section a {
-  border-radius: 12px;
-  width: 100%;
-}
-
-.moon-local-nav-flyout a {
-  min-height: 34px;
-  padding: 8px 10px;
-}
-
-.moon-local-mobile-nav,
-.moon-local-mobile-group,
-.moon-local-mobile-section {
-  display: grid;
-  gap: 6px;
-}
-
-.moon-local-mobile-section {
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
-  margin-left: 10px;
-  padding-left: 10px;
-}
-
-.moon-nav-desktop {
-  display: flex;
-  align-items: center;
-}
-
-.moon-nav-mobile {
-  display: none;
 }
 
 .moon-main-stage {
@@ -1204,68 +1069,6 @@ a {
 .moon-reader-chapter-stack {
   display: grid;
   gap: 28px;
-}
-
-.moon-profile-menu {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.moon-avatar-trigger {
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.03);
-  cursor: pointer;
-  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
-}
-
-.moon-avatar-trigger:hover,
-.moon-avatar-trigger.is-open {
-  transform: translateY(-1px);
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.moon-profile-dropdown {
-  position: absolute;
-  top: calc(100% + 12px);
-  right: 0;
-  min-width: 180px;
-  background: rgba(8, 14, 20, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 20px;
-  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.34);
-  padding: 8px;
-  z-index: 60;
-}
-
-.moon-profile-dropdown-link {
-  display: block;
-  width: 100%;
-  padding: 12px 14px;
-  border-radius: 14px;
-  color: rgba(255, 248, 240, 0.92);
-  transition: background 160ms ease;
-}
-
-.moon-profile-dropdown-link:hover,
-.moon-profile-dropdown-link:focus-visible {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.moon-profile-dropdown-link-button {
-  border: 0;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.moon-profile-dropdown-link-button:disabled {
-  opacity: 0.64;
-  cursor: default;
 }
 
 .moon-profile-page {
@@ -2278,34 +2081,6 @@ a {
     grid-template-columns: 1fr;
   }
 
-  .moon-nav-desktop {
-    display: none;
-  }
-
-  .moon-nav-mobile {
-    display: block;
-  }
-
-  .moon-header-actions {
-    gap: 12px;
-  }
-
-  .moon-mobile-menu-trigger {
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.05);
-    color: inherit;
-    padding: 12px 14px;
-    border-radius: 16px;
-  }
-
-  .moon-mobile-menu-surface {
-    margin-top: 12px;
-    padding: 16px;
-    border-radius: 20px;
-    background: rgba(8, 14, 20, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-  }
-
   .moon-profile-account {
     grid-template-columns: 1fr;
   }
@@ -2361,20 +2136,9 @@ a {
 }
 
 @media (max-width: 720px) {
-  .moon-header-top,
   .moon-main-stage,
   .moon-footer {
     width: min(100vw - 28px, 100%);
-  }
-
-  .moon-header-top {
-    align-items: center;
-    flex-wrap: nowrap;
-  }
-
-  .moon-header-actions {
-    width: auto;
-    justify-content: flex-end;
   }
 
   .moon-footer {

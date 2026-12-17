@@ -55,7 +55,7 @@ select {
 .admin-next-shell {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
-  min-height: 100vh;
+  min-height: calc(100dvh - var(--pk-height));
 }
 
 .admin-auth-resolving {
@@ -122,8 +122,8 @@ select {
 
 .admin-sidebar {
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: var(--pk-height);
+  height: calc(100dvh - var(--pk-height));
   overflow: auto;
   border-right: 1px solid var(--admin-border);
   background: rgba(9, 13, 16, 0.9);
@@ -1743,3 +1743,8 @@ select {
 .request-queue .admin-metric-card strong {font-size:1.1rem;color:#ffc568}
 .request-queue + section .admin-inline-record {align-items:center;gap:10px}
 .request-queue + section .admin-result-cover {width:40px;height:56px}
+
+@media (max-width: 1023px) {
+  .admin-next-shell {grid-template-columns: minmax(0, 1fr);}
+  .admin-sidebar {display: none;}
+}

@@ -5,7 +5,6 @@
   overflow-x: clip;
 }
 .moon-app-shell:has(.moon-title-page) .moon-main-stage,
-.moon-app-shell:has(.moon-title-page) .moon-header-top,
 .moon-app-shell:has(.moon-title-page) .moon-footer {width: min(1840px, calc(100% - 96px));}
 .moon-app-shell:has(.moon-title-page) .moon-main-stage {padding-top: 26px;}
 .moon-title-page {position: relative; gap: 26px; isolation: isolate; color: #f5f2ef;}
@@ -106,7 +105,6 @@
 }
 @media (max-width: 1080px) {
   .moon-app-shell:has(.moon-title-page) .moon-main-stage,
-  .moon-app-shell:has(.moon-title-page) .moon-header-top,
   .moon-app-shell:has(.moon-title-page) .moon-footer {width: calc(100% - 48px);}
   .moon-title-detail-hero {grid-template-columns: 200px minmax(0, 1fr); gap: 16px 24px;}
   .moon-title-heading h1 {font-size: 38px;}
@@ -116,7 +114,6 @@
 }
 @media (max-width: 600px) {
   .moon-app-shell:has(.moon-title-page) .moon-main-stage,
-  .moon-app-shell:has(.moon-title-page) .moon-header-top,
   .moon-app-shell:has(.moon-title-page) .moon-footer {width: calc(100% - 32px);}
   .moon-title-page {gap: 16px;}
   .moon-title-breadcrumb {font-size: 13px;}

@@ -120,7 +120,7 @@ test("user paged list loading keeps Once UI on direct leaf imports", () => {
 
 test("user chrome keeps reader route helpers out of shell imports", () => {
   const chromeFiles = [
-    "apps/user-next/components/MoonShell.jsx",
+    "apps/shared/SiteHeader.jsx",
     "apps/user-next/components/ProfileMenu.jsx"
   ];
 

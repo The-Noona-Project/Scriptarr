@@ -5,6 +5,7 @@
 import "@once-ui-system/core/css/tokens.css";
 import "@once-ui-system/core/css/styles.css";
 import "./globals.css";
+import "../../shared/header.css";
 import {Suspense} from "react";
 import AdminProviders from "../components/AdminProviders.jsx";
 import AdminShell from "../components/AdminShell.jsx";

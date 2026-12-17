@@ -1,10 +1,7 @@
 /* Concept A: the catalogue shares the home shell while keeping its own bounded grid. */
 body:has(.moon-catalogue-overview) .moon-main-stage,
-body:has(.moon-catalogue-overview) .moon-header-top,
 body:has(.moon-catalogue-overview) .moon-footer {width:min(2560px,calc(100% - 80px));}
-body:has(.moon-catalogue-overview) .moon-local-nav-item>a.is-active {color:#ffc568;border-bottom:2px solid #ffc568;border-radius:0;background:none;}
-body:has(.moon-catalogue-overview) .moon-header-top {padding:6px 0;}
-body:has(.moon-catalogue-overview) .moon-brandmark strong {font-size:clamp(1.5rem,2vw,2rem);}
+
 .moon-catalogue-overview {--catalogue-amber:#ffc568;gap:24px;color:#f7f1e9;}
 .moon-catalogue-overview.moon-catalogue-page .moon-panel {border:0;border-radius:0;background:none;padding:0;box-shadow:none;}
 .moon-catalogue-overview .moon-catalogue-heading {display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:12px;}
@@ -66,13 +63,13 @@ body:has(.moon-catalogue-overview) .moon-brandmark strong {font-size:clamp(1.5re
 .moon-catalogue-overview .moon-title-card-skeleton .moon-title-card-copy {display:none;}
 .moon-catalogue-overview .moon-infinite-list-sentinel {grid-column:1/-1;}
 @media(min-width:600px){.moon-catalogue-overview .moon-browse-grid{grid-template-columns:repeat(3,minmax(0,1fr));}}
-@media(min-width:768px){.moon-catalogue-overview .moon-browse-grid{grid-template-columns:repeat(4,minmax(0,1fr));}body:has(.moon-catalogue-overview) .moon-header-actions{flex:1;}body:has(.moon-catalogue-overview) .moon-nav-desktop{margin-right:auto;}}
+@media(min-width:768px){.moon-catalogue-overview .moon-browse-grid{grid-template-columns:repeat(4,minmax(0,1fr));}}
 @media(min-width:1024px){.moon-catalogue-overview .moon-browse-grid{grid-template-columns:repeat(5,minmax(0,1fr));}}
 @media(min-width:1280px){.moon-catalogue-overview .moon-browse-grid{grid-template-columns:repeat(6,minmax(0,1fr));}.moon-catalogue-overview .moon-browse-letter-index{grid-template-columns:repeat(28,minmax(0,1fr));}}
 @media(min-width:1600px){.moon-catalogue-overview .moon-browse-grid{grid-template-columns:repeat(8,minmax(0,1fr));}}
 @media(min-width:1920px){.moon-catalogue-overview .moon-browse-grid{grid-template-columns:repeat(10,minmax(0,1fr));}}
 @media(max-width:767px){
-  body:has(.moon-catalogue-overview) .moon-main-stage,body:has(.moon-catalogue-overview) .moon-header-top,body:has(.moon-catalogue-overview) .moon-footer{width:calc(100% - 32px);}
+  body:has(.moon-catalogue-overview) .moon-main-stage,body:has(.moon-catalogue-overview) .moon-footer{width:calc(100% - 32px);}
   .moon-catalogue-overview .moon-catalogue-heading{align-items:stretch;flex-direction:column;gap:14px;}
   .moon-catalogue-overview .moon-browse-search-shell{width:100%;}
   .moon-catalogue-overview .moon-browse-filter-row{gap:4px 10px;}
