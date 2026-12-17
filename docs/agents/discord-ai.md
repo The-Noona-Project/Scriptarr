@@ -56,3 +56,14 @@ Keep original highlights on the review decision. Combine only adjacent text with
 public posts, or freeze ordered groups of three at approval. Each subsequent group gets a fresh delivery
 ID after the previous receipt, with no inherited lease or attempt. Keep the verified range pending until
 the final receipt. Private pages and edits must recheck the original staff message, version and permissions.
+
+## Request cards
+
+Portal’s `requestCards.mjs` renders deterministic request DMs outside the AI appendix path. Sage’s
+`requestNotifications.mjs` resolves completed tasks by saved ID, fetches compact catalogue cards and
+looks up reader targets separately for every recipient. Keep legacy decision IDs and completed timestamps.
+The single Sage runtime serializes delivery claims and receipts per request under
+`portal.requestNotifications.<requestId>`. A successful claim precedes the Discord send with an enforced
+stable nonce. Only a confirmed message or unique Discord history match may be acknowledged. An ambiguous
+send remains in reconciliation across restarts. Never reset claims to replay a DM. Explicit rejections have
+a cooldown. A completed request supersedes approval. Waitlist messages exclude the moderator note.

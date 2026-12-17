@@ -1,3 +1,4 @@
+import {deliverRequestCards} from "./requestCards.mjs";
 import {buildUpdateChannelPayload, deliverNews} from "./discord/communityNews.mjs";
 import {FOLLOW_NOTIFICATION_POLL_MS} from "./discord/constants.mjs";
 import {createDownloadAllDelivery} from "./downloadAllDelivery.mjs";
@@ -50,69 +51,9 @@ const escapeMarkdownLinkText = (value) => normalizeString(value)
 const DOWNLOADALL_APPROVE_REACTION = "✅";
 const DOWNLOADALL_DENY_REACTION = "❌";
 
-const resolveRequestEventType = (notification = {}) => {
-  const normalized = normalizeString(
-    notification.decisionType
-    || notification.eventType
-    || notification.notificationType
-    || notification.type
-    || notification.status
-  ).toLowerCase();
-  if (["approved", "queued"].includes(normalized)) {
-    return "approved";
-  }
-  if (["denied", "rejected"].includes(normalized)) {
-    return "denied";
-  }
-  if (["blocked"].includes(normalized)) {
-    return "blocked";
-  }
-  if (["ready"].includes(normalized)) {
-    return "ready";
-  }
-  if (["source-found", "source_found"].includes(normalized)) {
-    return "source-found";
-  }
-  if (["expired"].includes(normalized)) {
-    return "expired";
-  }
-  return "completed";
-};
-
-const resolveRequestNotificationId = (notification = {}) => {
-  const explicitId = normalizeString(notification.id);
-  if (explicitId) {
-    return explicitId;
-  }
-  const requestId = normalizeString(notification.requestId);
-  const decisionType = resolveRequestEventType(notification);
-  return requestId
-    ? `${requestId}:${decisionType}`
-    : "";
-};
-
-const resolveNotificationLink = (notification, kind, publicBaseUrl) => {
-  const explicitLink = normalizeString(
-    notification?.linkUrl
-    || notification?.moonUrl
-    || notification?.requestUrl
-    || notification?.requestsUrl
-    || notification?.titleUrl
-  );
-  if (explicitLink) {
-    return explicitLink;
-  }
-
-  const baseUrl = normalizeString(publicBaseUrl).replace(/\/+$/g, "");
-  if (!baseUrl || kind !== "request") {
-    return "";
-  }
-
-  const eventType = resolveRequestEventType(notification);
-  return ["completed", "ready"].includes(eventType)
-    ? ""
-    : `${baseUrl}/myrequests`;
-};
+const resolveNotificationLink = notification => normalizeString(
+  notification?.linkUrl || notification?.moonUrl || notification?.requestUrl || notification?.requestsUrl || notification?.titleUrl
+);
 
 const titleCase = (value) => {
   const normalized = normalizeString(value, "updated").replace(/[_-]+/g, " ").toLowerCase();
@@ -141,7 +82,7 @@ const compactRunId = (runId) => {
 };
 
 export const buildDownloadAllDirectMessagePayload = (notification = {}, publicBaseUrl = "", brandName = "Scriptarr") => {
-  const linkUrl = resolveNotificationLink(notification, "downloadall", publicBaseUrl);
+  const linkUrl = resolveNotificationLink(notification);
   const runId = normalizeString(notification.runId || notification.jobId);
   const status = normalizeString(notification.status || notification.decisionType, "updated").toLowerCase();
   const summary = normalizeObject(notification.summary);
@@ -348,7 +289,7 @@ export const buildIngestRunDirectMessagePayload = (notification = {}, publicBase
   };
 };
 
-const buildDirectMessagePayload = (notification, kind, publicBaseUrl, requestCommand, brandName = "Scriptarr") => {
+const buildDirectMessagePayload = (notification, kind, publicBaseUrl, brandName = "Scriptarr") => {
   if (kind === "downloadall") {
     return buildDownloadAllDirectMessagePayload(notification, publicBaseUrl, brandName);
   }
@@ -360,7 +301,7 @@ const buildDirectMessagePayload = (notification, kind, publicBaseUrl, requestCom
   if (kind === "system") {
     const titleName = normalizeString(notification?.titleName, `${brandName} system task`);
     const message = normalizeString(notification?.message, `${titleName} changed state.`);
-    const linkUrl = resolveNotificationLink(notification, kind, publicBaseUrl);
+    const linkUrl = resolveNotificationLink(notification);
     const error = normalizeString(notification?.error);
     const image = normalizeString(notification?.image);
     const errorLine = error ? `\nError: ${error}` : "";
@@ -382,60 +323,15 @@ const buildDirectMessagePayload = (notification, kind, publicBaseUrl, requestCom
   }
 
   const titleName = normalizeString(notification?.titleName || notification?.title || `your ${brandName} title`);
-  const titleUrl = resolveNotificationLink(notification, kind, publicBaseUrl);
+  const titleUrl = resolveNotificationLink(notification);
   const coverUrl = normalizeString(notification?.coverUrl);
   const moderatorNote = normalizeString(notification?.moderatorNote || notification?.note || notification?.comment);
-  const requestEventType = resolveRequestEventType(notification);
-  const titleLine = kind === "request"
-    ? (() => {
-      switch (requestEventType) {
-        case "approved":
-          return `Your ${brandName} request for **${titleName}** was approved.`;
-        case "denied":
-          return `Your ${brandName} request for **${titleName}** was denied.`;
-        case "blocked":
-          return `${brandName} is already tracking **${titleName}**.`;
-        case "ready":
-          return `The ${brandName} title you asked to be notified about, **${titleName}**, is ready.`;
-        case "source-found":
-          return `${brandName} found a source for your unavailable request **${titleName}** and moved it back into staff review.`;
-        case "expired":
-          return `Your ${brandName} request for **${titleName}** expired after 90 days without a stable source.`;
-        default:
-          return `Your ${brandName} request for **${titleName}** is ready.`;
-      }
-    })()
-    : `New ${brandName} download completed for **${titleName}**.`;
+  const titleLine = `New ${brandName} download completed for **${titleName}**.`;
   const noteLine = moderatorNote ? `\nModerator note: ${moderatorNote}` : "";
   const linkLine = titleUrl ? `\nOpen in ${brandName}: ${titleUrl}` : "";
-  const helperLine = kind === "request" && requestEventType === "blocked"
-    ? "\nYou were added to the waitlist and will get another Discord DM when the title is ready."
-    : "";
-  const payload = {
-    content: `${titleLine}${helperLine}${noteLine}${linkLine}`
-  };
-
+  const payload = {content: titleLine + noteLine + linkLine};
   if (coverUrl || titleUrl) {
-    const embedDescription = kind === "request"
-      ? (() => {
-        switch (requestEventType) {
-          case "approved":
-            return "Requested title approved.";
-          case "denied":
-            return "Requested title denied.";
-          case "blocked":
-            return "Requested title already being tracked.";
-          case "ready":
-            return "Requested title is now ready.";
-          case "source-found":
-            return "A new download source was found and the request is back in staff review.";
-          case "expired":
-            return "Unavailable request expired.";
-          default:
-            return "Requested title download completed.";
-        }
-      })()
-      : "Followed title download completed.";
+    const embedDescription = "Followed title download completed.";
     payload.embeds = [{
       title: titleName,
       description: embedDescription,
@@ -564,7 +460,6 @@ const deliverNotifications = async ({
   sage,
   logger,
   publicBaseUrl,
-  requestCommand,
   getBrandName = () => "Scriptarr",
   shouldContinue = () => true
 }) => {
@@ -580,9 +475,7 @@ const deliverNotifications = async ({
   const deliveredIds = new Set();
 
   for (const notification of normalizeArray(response.payload?.notifications)) {
-    const notificationId = kind === "request"
-      ? resolveRequestNotificationId(notification)
-      : normalizeString(notification?.id, normalizeString(notification?.requestId));
+    const notificationId = normalizeString(notification?.id, normalizeString(notification?.requestId));
     if (notificationId && deliveredIds.has(notificationId)) {
       continue;
     }
@@ -594,7 +487,7 @@ const deliverNotifications = async ({
         sage,
         kind,
         notification,
-        payload: buildDirectMessagePayload(notification, kind, publicBaseUrl, requestCommand, getBrandName()),
+        payload: buildDirectMessagePayload(notification, kind, publicBaseUrl, getBrandName()),
         logger
       });
       if (!shouldContinue()) {
@@ -784,7 +677,6 @@ export const createFollowNotifier = ({
   adminDiscord,
   logger,
   publicBaseUrl,
-  requestCommand,
   getBrandName,
   getSettings,
   pollMs = FOLLOW_NOTIFICATION_POLL_MS
@@ -829,18 +721,8 @@ export const createFollowNotifier = ({
       if (!canContinue()) {
         return;
       }
-      await deliverNotifications({
-        list: () => sage?.listRequestNotifications?.(),
-        acknowledge: (id) => sage?.acknowledgeRequestNotification?.(id),
-        kind: "request",
-        discord,
-        sage,
-        logger,
-        publicBaseUrl,
-        requestCommand,
-        getBrandName,
-        shouldContinue: canContinue
-      });
+      await deliverRequestCards({sage, discord, logger, publicBaseUrl, getBrandName, shouldContinue: canContinue})
+        .catch(() => logger?.warn?.("Request notification poll unavailable."));
       if (!canContinue()) {
         return;
       }
@@ -902,7 +784,7 @@ export const createFollowNotifier = ({
         return;
       }
       await downloadAllDelivery.poll((notification) =>
-        buildDirectMessagePayload(notification, "downloadall", publicBaseUrl, requestCommand, getBrandName?.() || "Scriptarr"), canContinue);
+        buildDirectMessagePayload(notification, "downloadall", publicBaseUrl, getBrandName?.() || "Scriptarr"), canContinue);
     } catch (error) {
       logger?.error?.("Portal notifier poll failed.", {error});
     } finally {

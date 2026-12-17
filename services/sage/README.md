@@ -334,6 +334,10 @@ Queue recovery controls retain the title's bulk-run ownership and source-failure
 
 ## Reader request and follow controls
 
+Request updates use the matching library edition and each reader’s own reading position. Only verified readable
+chapters count toward availability. Finished requests skip late approval notices. A missing cover or reading
+position still leaves a link to **My requests**.
+
 Readers can track a shared request explicitly, inspect its progress, and opt out of following it after completion. A tracked request retains its original owner and moderation rules. Completion notifications remain separate from future chapter DMs. Following and saved titles are shared between the website and Discord; chapter DMs can be muted without removing a follow. Website updates are marked seen independently of reading progress or Discord delivery. Existing alert preferences and historical requests are preserved.
 
 

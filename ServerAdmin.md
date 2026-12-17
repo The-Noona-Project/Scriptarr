@@ -1007,8 +1007,11 @@ That fallback becomes available after reader processing finishes for a chapter a
 as reader pages; it does not modify reading progress or replace the canonical archives.
 Vault deduplicates compact title cards before counts, letter totals, sorting, and pagination, and old duplicate title
 ids resolve through catalog aliases so stale title or reader links land on the canonical title instead of 404ing.
-Portal also sends requester DMs when a moderated request is approved, denied, or finishes downloading, and dedupes
-those notifications by request id plus decision state so retries and restarts do not spam Discord.
+Noona sends a single card for approvals, declines, waitlist changes, renewed review, expiry and completion.
+Ready cards offer reading actions when the exact edition has a verified chapter target. Moderator feedback is
+private to the requester. Existing DMs remain unchanged. Deploy Sage before Portal for the delivery claim endpoint.
+If a send is uncertain, check the original DM and delivery receipt before investigating retries. Leave the
+claim intact. Closed DMs are deferred for an hour and other definitive rejections for a minute.
 Configure the Manga, Manhwa, Manhua and OEL release destinations in `/admin/discord` to separate their feeds. New
 titles receive cover art, a source synopsis, author, tags, chapter availability and title/reading buttons; later chapter
 arrivals receive compact updates. During active ingest, chapter arrivals group for up to ten minutes per title; title

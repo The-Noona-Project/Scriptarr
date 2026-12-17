@@ -375,14 +375,18 @@ export const createSageClient = (config) => {
     listRequestNotifications() {
       return requestJson(config.sageBaseUrl, authHeader, "/api/internal/portal/notifications/requests");
     },
-    acknowledgeRequestNotification(requestId) {
+    requestDelivery(requestId, body) {
+      return requestJson(config.sageBaseUrl, jsonHeaders,
+        `/api/internal/portal/notifications/requests/${encodeURIComponent(requestId)}/delivery`, {method: "POST", body});
+    },
+    acknowledgeRequestNotification(requestId, body = {}) {
       return requestJson(
         config.sageBaseUrl,
         jsonHeaders,
         `/api/internal/portal/notifications/requests/${encodeURIComponent(requestId)}/ack`,
         {
           method: "POST",
-          body: {}
+          body
         }
       );
     },

@@ -5581,7 +5581,6 @@ test("sage emits approved, denied, and completed request notifications with dedu
     [
       `${approved.id}:approved`,
       `${denied.id}:denied`,
-      `${completed.id}:approved`,
       String(completed.id)
     ].sort()
   );
@@ -5594,12 +5593,20 @@ test("sage emits approved, denied, and completed request notifications with dedu
     "https://pax-kun.com/title/webtoon/dan-da-dan"
   );
 
+  const claim = () => fetch(`${baseUrl}/api/internal/portal/notifications/requests/${approved.id}%3Aapproved/delivery`, {
+    method: "POST", headers: portalHeaders,
+    body: JSON.stringify({phase: "claim", discordUserId: ownerClaim.user.discordUserId})
+  }).then(response => response.json());
+  assert.equal((await claim()).action, "send");
+  assert.equal((await claim()).action, "reconcile");
+
   const approvedAck = await fetch(`${baseUrl}/api/internal/portal/notifications/requests/${encodeURIComponent(`${approved.id}:approved`)}/ack`, {
     method: "POST",
     headers: portalHeaders,
     body: JSON.stringify({})
   }).then((response) => response.json());
   assert.equal(approvedAck.requestId, `${approved.id}:approved`);
+  assert.equal((await claim()).action, "acked");
 
   const deniedAck = await fetch(`${baseUrl}/api/internal/portal/notifications/requests/${encodeURIComponent(`${denied.id}:denied`)}/ack`, {
     method: "POST",
@@ -5614,7 +5621,6 @@ test("sage emits approved, denied, and completed request notifications with dedu
   assert.deepEqual(
     remainingNotifications.notifications.map((entry) => entry.id).sort(),
     [
-      `${completed.id}:approved`,
       String(completed.id)
     ].sort()
   );
@@ -5808,7 +5814,7 @@ test("sage emits blocked, ready, source-found, and expired request notifications
     }).then((response) => response.json());
     const ids = notifications.notifications.map((entry) => entry.id).sort();
     assert.ok(ids.includes(`${blocked.id}:blocked:reader-2`));
-    assert.ok(ids.includes(`${completed.id}:approved`));
+    assert.ok(!ids.includes(`${completed.id}:approved`));
     assert.ok(ids.includes(String(completed.id)));
     assert.ok(ids.includes(`${completed.id}:ready:reader-3`));
     assert.ok(ids.includes(`${sourceFound.id}:source-found`));
