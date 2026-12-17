@@ -713,6 +713,28 @@ class BulkRunServiceTest {
         assertEquals(0, restarted.gateway.queueCalls.get());
     }
 
+    /** Pausing closes admissions without cancelling existing tasks or consuming a later decision. */
+    @Test
+    void ownerPauseIsReplayableAndFenced() throws Exception {
+        Fixture fixture = fixture();
+        try {
+            String id = fixture.create(Map.of("type", "all", "groupsize", 1));
+            String old = String.valueOf(awaitStatus(fixture.service, id, "paused").get("approvalId"));
+            fixture.gateway.hold = true;
+            String token = String.valueOf(fixture.service.resumeRun(id, old, "web-start").get("approvalId"));
+            Map<String,Object> pause = fixture.service.pauseRun(id, token, "web-pause");
+            assertEquals("paused", pause.get("status"));
+            assertNotEquals(token, pause.get("approvalId"));
+            assertEquals(JSON.writeValueAsString(pause), JSON.writeValueAsString(fixture.service.pauseRun(id, token, "web-pause")));
+            assertThrows(BulkRunConflictException.class, () -> fixture.service.cancelRun(id, token, "old-action"));
+            assertEquals("paused", fixture.service.status(id).get("status"));
+            org.mockito.Mockito.verify(fixture.downloader, org.mockito.Mockito.atLeastOnce()).closeBulkWindow(id);
+        } finally {
+            fixture.gateway.hold = false;
+            fixture.service.shutdown();
+        }
+    }
+
     /** Fresh active cancellation works without accepting a delayed opposite reaction. */
     @Test
     void activeCancelUsesTheNewStateToken() throws Exception {

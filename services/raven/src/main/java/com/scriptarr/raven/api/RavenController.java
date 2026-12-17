@@ -747,6 +747,25 @@ public class RavenController {
         return resumeBulkRun(runId, body);
     }
 
+    /** Pause the current window without cancelling active titles.
+     * @param runId run identity
+     * @param body decision identity
+     * @return acceptance or a stale decision conflict
+     */
+    @PostMapping("/v1/downloads/bulk-runs/{runId}/pause")
+    public ResponseEntity<Map<String, Object>> pauseBulkRun(@PathVariable("runId") String runId, @RequestBody Map<String, Object> body) {
+        try {
+            return ResponseEntity.ok(bulkRunService.pauseRun(runId,
+                String.valueOf(body.getOrDefault("approvalId", "")), String.valueOf(body.getOrDefault("requestId", ""))));
+        } catch (IllegalArgumentException error) {
+            return ResponseEntity.badRequest().body(Map.of("error", error.getMessage()));
+        } catch (BulkRunConflictException error) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", error.getMessage()));
+        } catch (IllegalStateException error) {
+            return bulkStateError(error);
+        }
+    }
+
     /** Recheck captured metadata skips without advancing the paused approval window. */
     @PostMapping("/v1/downloads/bulk-runs/{runId}/recheck-metadata")
     public ResponseEntity<Map<String, Object>> recheckBulkMetadata(@PathVariable("runId") String runId, @RequestBody Map<String, Object> body) {
