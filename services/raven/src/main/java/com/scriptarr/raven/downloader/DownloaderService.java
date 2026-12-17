@@ -295,7 +295,7 @@ public class DownloaderService {
                     }
                     copyIfPresent(detailsNode, task, "startedAt");
                     copyNumberIfPresent(detailsNode, task, "downloadSpeedBytesPerSecond");
-                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "pipeline", "completedAt", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "imageRepair", "verifiedDownloads", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "pipeline", "completedAt", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
                         if (detailsNode.has(key)) task.put(key, brokerClientValue(detailsNode.path(key)));
                     }
                     if (restoredSortOrder < 0) {
@@ -1045,7 +1045,7 @@ public class DownloaderService {
                 if (!taskId.equals(node.path("taskId").asText())) continue;
                 Map<String, Object> restored = brokerClientPayloadToMap(node);
                 Map<String, Object> details = normalizeMap(restored.get("details"));
-                for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage", "pipeline", "completedAt")) {
+                for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "imageRepair", "verifiedDownloads", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage", "pipeline", "completedAt")) {
                     if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                 }
                 Map<String, Object> stable = new ConcurrentHashMap<>();
@@ -1262,6 +1262,9 @@ public class DownloaderService {
             throwIfCancelled(taskId);
             ChapterSelection.numbers(request.selectedDownload());
             com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot());
+            tasks.get(taskId).remove("failureCode");
+            tasks.get(taskId).remove("imageRepair");
+            tasks.get(taskId).remove("verifiedDownloads");
             pipeline.begin(taskId);
             update(taskId, "running", "Preparing Raven download.", 5);
             verifyCanonicalSourceOwner(taskId, request);
@@ -1327,6 +1330,7 @@ public class DownloaderService {
             int total = chaptersToDownload.size();
             Map<String, ChapterDownloadResult> chapterDetailsByNumber = new LinkedHashMap<>();
             Map<String, LibraryChapter> reusedChapters = new LinkedHashMap<>();
+            int verifiedDownloads = 0;
             for (int index = 0; index < chaptersToDownload.size(); index++) {
                 throwIfCancelled(taskId);
                 com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot());
@@ -1343,6 +1347,8 @@ public class DownloaderService {
                 if (reusable == null && chapterResult.archivePath() != null) {
                     rememberDownloadSpeed(taskId, chapterResult.archivePath(), chapterStartedAt, Instant.now());
                 }
+                if (chapterResult.archivePath() != null && chapterResult.missingPageCount() == 0) verifiedDownloads++;
+                tasks.get(taskId).put("verifiedDownloads", verifiedDownloads);
                 chapterDetailsByNumber.put(chapterResult.chapterNumber(), chapterResult);
                 int percent = Math.max(10, (int) (((index + 1) / (double) total) * CHAPTER_DOWNLOAD_PROGRESS_CAP));
                 update(taskId, "running", chapterResult.message(), percent);
@@ -1412,6 +1418,12 @@ public class DownloaderService {
                 markTaskCancelled(taskId);
             } else if (!waitForNetwork(taskId, error)) {
                 tasks.get(taskId).put("failureCode", SourceFailure.classify(error));
+                for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                    if (cause instanceof SourceImageDataException invalid) {
+                        tasks.get(taskId).put("imageRepair", invalid.diagnostic());
+                        break;
+                    }
+                }
                 update(taskId, "failed", normalizeString(error.getMessage(), "Raven download failed."), 90);
                 logger.error("DOWNLOAD", "Raven download failed.", error);
             }
@@ -1514,7 +1526,13 @@ public class DownloaderService {
     private ChapterDownloadResult downloadRepairCandidate(DownloadProvider provider, DownloadRequest request, Map<String, Object> scope, Path root) throws Exception {
         ChapterDownloadResult result = null;
         for (int attempt = 1; attempt <= CHAPTER_DOWNLOAD_RETRY_ATTEMPTS; attempt++) {
-            result = downloadRepairCandidateOnce(provider, request, scope, root);
+            try {
+                result = downloadRepairCandidateOnce(provider, request, scope, root);
+            } catch (SourceImageDataException invalid) {
+                if (attempt == CHAPTER_DOWNLOAD_RETRY_ATTEMPTS || !sleepBeforeRetry("repair image refresh",
+                    request.titleName(), normalizeString(scope.get("chapter_number")), attempt, invalid)) throw invalid;
+                continue;
+            }
             if (!hasSourceImageNotFoundNote(result.qualityNotes()) || attempt == CHAPTER_DOWNLOAD_RETRY_ATTEMPTS) return result;
             if (!sleepBeforeRetry("repair chapter page refresh", request.titleName(), result.chapterNumber(), attempt, null)) return result;
         }
@@ -1547,7 +1565,7 @@ public class DownloaderService {
         // Retain that private staging rather than treating those bytes as successful source downloads.
         Path staged = resolveChapterStageRoot(isolated, archiveName).resolve(ArchiveDownloadEvidence.pageListId(images));
         if (Files.exists(staged)) Files.move(staged, isolated.resolve("retained-stage-" + UUID.randomUUID()));
-        return writeChapterArchive(isolated, request, request.requestType(), chapter, settingsService.getNamingSettings(), chapter.get("chapter_number"), images);
+        return writeChapterArchive(isolated, request, request.requestType(), chapter, settingsService.getNamingSettings(), chapter.get("chapter_number"), images, false);
     }
 
     private ChapterDownloadResult downloadChapterWithRetries(
@@ -1581,11 +1599,9 @@ public class DownloaderService {
             }
 
             try {
-                ChapterDownloadResult result = writeChapterArchive(titleRoot, request, typeLabel, chapter, namingSettings, chapterNumber, images);
-                if (hasSourceImageNotFoundNote(result.qualityNotes()) && attempt < CHAPTER_DOWNLOAD_RETRY_ATTEMPTS) {
-                    if (result.archivePath() != null) {
-                        Files.deleteIfExists(result.archivePath());
-                    }
+                ChapterDownloadResult result = writeChapterArchive(titleRoot, request, typeLabel, chapter, namingSettings, chapterNumber, images, attempt > 1);
+                if (hasSourceImageNotFoundNote(result.qualityNotes()) && attempt < CHAPTER_DOWNLOAD_RETRY_ATTEMPTS
+                    && !result.retained()) {
                     lastFailureMessage = "Source image returned 404; refreshing chapter pages.";
                     if (!sleepBeforeRetry("chapter page refresh", request.titleName(), chapterNumber, attempt, null)) {
                         return result;
@@ -1670,7 +1686,7 @@ public class DownloaderService {
         Map<String, String> chapter,
         RavenNamingSettings namingSettings,
         String chapterNumber,
-        List<String> images
+        List<String> images, boolean refresh
     ) throws IOException, InterruptedException {
         String volumeNumber = normalizeStoredVolumeNumber(chapter.get("volume_number"));
         String archiveName = LibraryNaming.buildChapterArchiveName(
@@ -1683,16 +1699,15 @@ public class DownloaderService {
             resolveDomain(chapter.get("href"))
         );
         Path archivePath = titleRoot.resolve(archiveName);
-        if (DownloadCompletionVerifier.archiveImageCount(archivePath.toString()) == images.size()) {
+        if (!refresh && DownloadCompletionVerifier.archiveImageCount(archivePath.toString()) == images.size()) {
             ArchiveDownloadEvidence.Quality quality = ArchiveDownloadEvidence.read(archivePath, chapter.get("href"), images.size());
             logger.info("DOWNLOAD", "Skipping chapter archive that already exists.", "file=" + archivePath.getFileName());
             if (quality != null) return new ChapterDownloadResult(chapterNumber, new LinkedHashMap<>(chapter), archivePath,
                 quality.pages(), quality.missing().size(), quality.missing(), quality.notes(), quality.status(),
-                "Reused chapter " + chapterNumber + " with retained source-quality evidence.");
+                "Reused chapter " + chapterNumber + " with retained source-quality evidence.", true);
             return ChapterDownloadResult.clean(chapter, chapterNumber, archivePath, images.size(), "Downloaded chapter " + chapterNumber + ".");
         }
 
-        Files.deleteIfExists(archivePath);
         Path stagedPagesRoot = resolveChapterStageRoot(titleRoot, archiveName).resolve(ArchiveDownloadEvidence.pageListId(images));
         Files.createDirectories(stagedPagesRoot);
         List<Future<PageDownloadResult>> pageDownloads = new ArrayList<>();
@@ -1719,13 +1734,22 @@ public class DownloaderService {
                 try {
                     com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot());
                     Files.createDirectories(stagedPage.getParent());
-                    Files.write(stagedPage, downloadImageWithRetries(imageUrl, chapter.get("href"), request.titleName(), chapterNumber));
+                    byte[] body = downloadImageWithRetries(imageUrl, chapter.get("href"), request.titleName(), chapterNumber);
+                    Path temporary = Files.createTempFile(stagedPage.getParent(), ".page-", ".part");
+                    try {
+                        Files.write(temporary, body);
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                        Files.move(temporary, stagedPage, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    } finally {
+                        Files.deleteIfExists(temporary);
+                    }
                     return PageDownloadResult.success(pageNumber, stagedPage, imageUrl);
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
                     throw error;
                 } catch (IOException error) {
-                    if (!isSourceImageNotFound(error) && !(error instanceof SourceImageDataException)) throw error;
+                    if (error instanceof SourceImageDataException) throw new SourceImageDataException(chapterNumber, pageNumber);
+                    if (!isSourceImageNotFound(error)) throw error;
                     return PageDownloadResult.failure(pageNumber, stagedPage, imageUrl, normalizeString(error.getMessage(), "Image download failed."));
                 }
             }));
@@ -1736,7 +1760,6 @@ public class DownloaderService {
         List<PageDownloadResult> downloadedPages = pages.stream().filter(PageDownloadResult::success).toList();
         String qualityStatus = chapterQualityStatus(images.size(), missingPages.size(), downloadedPages.size());
         if (downloadedPages.isEmpty()) {
-            Files.deleteIfExists(archivePath);
             deleteDirectoryQuietly(stagedPagesRoot);
             logger.warn("DOWNLOAD", "Chapter had no usable pages and was marked as missing content.", "title=" + request.titleName() + " chapter=" + chapterNumber);
             return ChapterDownloadResult.missing(
@@ -1748,32 +1771,26 @@ public class DownloaderService {
                 missingPages.stream().map(PageDownloadResult::failureReason).filter((reason) -> !reason.isBlank()).distinct().toList()
             );
         }
-        for (PageDownloadResult missingPage : missingPages) {
-            Files.write(missingPage.path(), placeholderImageBytes(request.titleName(), chapterNumber, missingPage.pageNumber(), resolveExtension(missingPage.imageUrl(), ".jpg")));
-        }
-
-        boolean archiveCompleted = false;
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archivePath))) {
-            for (PageDownloadResult page : pages) {
-                Path stagedPage = page.path();
-                try (InputStream stream = Files.newInputStream(stagedPage)) {
-                    ZipEntry entry = new ZipEntry(stagedPage.getFileName().toString());
-                    zip.putNextEntry(entry);
-                    stream.transferTo(zip);
+        Path candidate = Files.createTempFile(titleRoot, ".chapter-", ".part");
+        try {
+            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(candidate))) {
+                for (PageDownloadResult page : pages) {
+                    zip.putNextEntry(new ZipEntry(page.path().getFileName().toString()));
+                    if (page.success()) Files.copy(page.path(), zip);
+                    else zip.write(placeholderImageBytes(request.titleName(), chapterNumber, page.pageNumber(),
+                        resolveExtension(page.imageUrl(), ".jpg")));
                     zip.closeEntry();
                 }
+                ArchiveDownloadEvidence.write(zip, chapter.get("href"), images.size(),
+                    missingPages.stream().map(PageDownloadResult::pageNumber).toList(),
+                    missingPages.stream().map(PageDownloadResult::failureReason).filter(reason -> !reason.isBlank()).distinct().toList(), qualityStatus);
             }
-            ArchiveDownloadEvidence.write(zip, chapter.get("href"), images.size(),
-                missingPages.stream().map(PageDownloadResult::pageNumber).toList(),
-                missingPages.stream().map(PageDownloadResult::failureReason).filter(reason -> !reason.isBlank()).distinct().toList(), qualityStatus);
-            archiveCompleted = true;
-        } catch (IOException error) {
-            Files.deleteIfExists(archivePath);
-            throw error;
+            if (ArchiveImageEntries.verifiedCount(candidate) != images.size()) throw new IOException("Chapter verification failed.");
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            Files.move(candidate, archivePath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            if (missingPages.isEmpty()) deleteDirectoryQuietly(stagedPagesRoot);
         } finally {
-            if (archiveCompleted) {
-                deleteDirectoryQuietly(stagedPagesRoot);
-            }
+            Files.deleteIfExists(candidate);
         }
 
         logger.info("DOWNLOAD", "Saved chapter archive.", "file=" + archivePath.getFileName());
@@ -1894,7 +1911,7 @@ public class DownloaderService {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("Image download failed with status " + response.statusCode() + " for " + imageUrl);
         }
-        if (!ArchiveImageEntries.hasUsableHeader(response.body())) throw new SourceImageDataException("Source image has an empty or zero-filled header.");
+        if (!ArchiveImageEntries.hasUsableHeader(response.body())) throw new SourceImageDataException("", 0);
         return response.body();
     }
 
@@ -2093,7 +2110,7 @@ public class DownloaderService {
         details.put("sortOrder", taskSortOrder(task));
         details.put("startedAt", String.valueOf(task.getOrDefault("startedAt", "")));
         details.put("downloadSpeedBytesPerSecond", toLong(task.get("downloadSpeedBytesPerSecond")));
-        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "pipeline", "completedAt", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
+        for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "imageRepair", "verifiedDownloads", "completionProblems", "chapterRepair", "intakePending", "actualProgressAt", "stage", "pipeline", "completedAt", "ingestCompletedPages", "ingestTotalPages", "ingestCompletedChapters", "ingestTotalChapters", "ingestCompletedSegments", "ingestTotalSegments")) {
             if (task.containsKey(key)) details.put(key, task.get(key));
         }
         return details;
@@ -2372,7 +2389,9 @@ public class DownloaderService {
                 continue;
             }
 
-            Files.move(child, targetChild, StandardCopyOption.REPLACE_EXISTING);
+            if (child.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".cbz") && Files.exists(targetChild)) {
+                Files.move(child, targetChild, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } else Files.move(child, targetChild, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -2786,7 +2805,7 @@ public class DownloaderService {
                     Map<String, Object> restored = brokerClientPayloadToMap(node);
                     Map<String, Object> details = normalizeMap(restored.get("details"));
                     if (normalizeString(details.get("bulkRunId")).isBlank() && !details.containsKey("chapterRepair")) break;
-                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage", "pipeline", "completedAt")) {
+                    for (String key : List.of("checkpointSequence", "bulkRunId", "bulkBatchId", "bulkPlanId", "bulkRetryAttempt", "networkWait", "networkInterruptions", "failureCode", "imageRepair", "verifiedDownloads", "chapterRepair", "completionProblems", "selectedMetadata", "selectedDownload", "priority", "sortOrder", "actualProgressAt", "stage", "pipeline", "completedAt")) {
                         if (!restored.containsKey(key) && details.containsKey(key)) restored.put(key, details.get(key));
                     }
                     Map<String, Object> stable = new ConcurrentHashMap<>();
@@ -3294,8 +3313,15 @@ public class DownloaderService {
         List<Integer> missingPages,
         List<String> qualityNotes,
         String qualityStatus,
-        String message
+        String message,
+        boolean retained
     ) {
+        /** Construct a result from the current page lookup, without a previous missing-page receipt. */
+        ChapterDownloadResult(String number, Map<String, String> source, Path path, int expected, int count,
+                              List<Integer> missing, List<String> notes, String quality, String summary) {
+            this(number, source, path, expected, count, missing, notes, quality, summary, false);
+        }
+
         private static ChapterDownloadResult clean(
             Map<String, String> chapter,
             String chapterNumber,

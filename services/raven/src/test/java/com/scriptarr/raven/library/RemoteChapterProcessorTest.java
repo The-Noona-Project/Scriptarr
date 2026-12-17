@@ -137,7 +137,7 @@ class RemoteChapterProcessorTest {
         try (Fixture f = new Fixture(root)) {
             try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(f.archive))) {
                 for (String name : List.of("001_p2.png", "002_p1.png")) {
-                    zip.putNextEntry(new ZipEntry(name)); zip.write(new byte[]{1}); zip.closeEntry();
+                    zip.putNextEntry(new ZipEntry(name)); zip.write(java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")); zip.closeEntry();
                 }
             }
             assertThrows(InterruptedException.class, () -> f.processor.convert(f.title, f.chapter, f.archive, RavenNamingSettings.defaults(), () -> true, progress -> { }));

@@ -344,6 +344,11 @@ public final class LibraryIngestService {
             return new LibraryIngestResult("ready", revision, count, ingestedAt, manifest.toString(), List.of(), result.jobId(), result.epoch(), result.artifactSha256());
         } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new LibraryIngestException("ingest_cancelled", "Reader processing was cancelled."); }
         catch (java.util.concurrent.CancellationException cancelledWait) { throw new LibraryIngestException("ingest_cancelled", "Reader processing was cancelled while waiting for content maintenance."); }
+        catch (com.scriptarr.raven.downloader.SourceImageDataException invalid) {
+            LibraryIngestException error = new LibraryIngestException("source_invalid_image", invalid.getMessage());
+            error.initCause(invalid);
+            throw error;
+        }
         catch (Exception failure) { throw new LibraryIngestException("remote_ingest_failed", "Remote reader processing could not be committed: " + sanitizeError(failure.getMessage())); }
         finally { deleteTreeQuietly(stage); }
     }

@@ -1168,7 +1168,12 @@ public class BulkRunService {
                     int used = toInt(approvalAttempts.get(taskId), 0);
                     boolean explicitlyCancelled = stringValue(task.get("message")).toLowerCase(Locale.ROOT).startsWith("cancelled")
                         || "cancelled".equals(stringValue(task.get("failureCode")));
-                    if (used >= MAX_TITLE_ATTEMPTS || (explicitlyCancelled && used > 0)) {
+                    if (used > 0 && !explicitlyCancelled && BulkTaskDeferrals.invalidPage(task)) {
+                        // The image and refreshed page list have already exhausted their bounded retries.
+                        // Preserve this failure until a new approval generation resets approvalAttempts.
+                        held.add(taskId);
+                        failed.add(taskId);
+                    } else if (used >= MAX_TITLE_ATTEMPTS || (explicitlyCancelled && used > 0)) {
                         failed.add(taskId);
                     } else if (safeRetryTask(runId, stringValue(batch.get("taskId")), taskId,
                         retryAttempt(runId, stringValue(batch.get("taskId")), taskId, toInt(attempts.get(taskId), 0) + 1,

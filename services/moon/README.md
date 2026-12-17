@@ -86,7 +86,10 @@ and queue immediately when one exists.
 Web request creation now lives only in `/myrequests`. That page runs an inline wizard: search raw metadata provider
 rows first, choose the exact metadata match, review its provider link if needed, then submit the request with optional
 notes. If no source exists yet, Moon saves the request as `unavailable` and still shows it in the same page's tabbed
-status list. Admins later choose sources from `/admin/requests`, unless Sage auto-approves one high-confidence source.
+cover gallery. Staff review new requests before download.
+Choose **Show timeline** to see recorded milestones, including retries. Active requests refresh every 30 seconds
+while the page is visible. Waiting for conversion means a download has finished and is waiting for a worker.
+**Needs repair** means the request is saved. You don't need to submit it again.
 The site and administration pages share a sticky navigation bar. Select Library to browse all titles or open its
 arrow for type counts, shortcuts and recent covers. On phones, open the side menu. Global search (Ctrl+K or
 Cmd+K) suggests up to five titles. Press Enter for all results, or select a suggestion to open its title page.

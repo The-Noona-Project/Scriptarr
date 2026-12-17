@@ -21,7 +21,7 @@ class DownloadCompletionVerifierTest {
     void legacyCountMismatchRequiresValidatedReadyEvidence(@TempDir Path root) throws Exception {
         Path archive = root.resolve("metadata.cbz");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-            zip.putNextEntry(new ZipEntry("1.png")); zip.write(new byte[]{1, 2, 3}); zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("1.png")); zip.write(java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")); zip.closeEntry();
             zip.putNextEntry(new ZipEntry("ComicInfo.xml")); zip.write(new byte[]{4}); zip.closeEntry();
             zip.putNextEntry(new ZipEntry("unsupported.bmp")); zip.write(new byte[]{5}); zip.closeEntry();
         }
@@ -39,7 +39,7 @@ class DownloadCompletionVerifierTest {
     @Test
     void requiresEveryExpectedChapterArchiveAndReaderManifest(@TempDir Path root) throws Exception {
         Path archive=root.resolve("chapter.cbz");
-        try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(archive))){zip.putNextEntry(new ZipEntry("1.jpg"));zip.write(new byte[]{1,2,3});zip.closeEntry();}
+        try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(archive))){zip.putNextEntry(new ZipEntry("1.jpg"));zip.write(java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="));zip.closeEntry();}
         LibraryService library=mock(LibraryService.class);
         LibraryChapter chapter=new LibraryChapter("chapter-1","Chapter1","1",1,"",true,archive.toString(),"https://weebcentral.com/chapters/one",null);
         LibraryTitle title=mock(LibraryTitle.class);when(title.chapters()).thenReturn(List.of(chapter));

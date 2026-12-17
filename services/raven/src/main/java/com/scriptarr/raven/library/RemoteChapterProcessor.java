@@ -131,6 +131,12 @@ public final class RemoteChapterProcessor {
         try (ZipFile zip = new ZipFile(archive.toFile())) {
             entries = zip.stream().filter(e -> !e.isDirectory() && ArchiveImageEntries.isImage(e.getName()))
                 .sorted(Comparator.comparingInt((ZipEntry e) -> LibraryNaming.extractPageOrder(e.getName(), naming, title.libraryTypeSlug())).thenComparing(ZipEntry::getName)).map(ZipEntry::getName).toList();
+            for (int index = 0; index < entries.size(); index++) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                if (!ArchiveImageEntries.validPage(zip, entries.get(index))) {
+                    throw new com.scriptarr.raven.downloader.SourceImageDataException(chapter.chapterNumber(), index + 1);
+                }
+            }
         }
         if (entries.isEmpty()) throw new IOException("Canonical input has no source pages.");
         String id = jobId(title.id(), chapter.id(), hash, entries);

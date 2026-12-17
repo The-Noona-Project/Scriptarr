@@ -9,16 +9,31 @@ const count=value=>Math.max(0,Number(value)||0);
 export const readerRequestCard = (request,user,task=null,card=null) => {
   const owner=request.requestedBy===user,details=request.details||{},metadata=details.selectedMetadata||{};
   const membership=owner?details.readerPreferences:array(details.waitlist).find(p=>p.discordUserId===user)?.preferences;
-  const failed=["failed","stale"].includes(task?.status)||request.status==="failed";
-  const ready=card?count(card.ingestedChapterCount):null,downloaded=card?count(card.chaptersDownloaded):null,total=count(card?.chapterCount||task?.details?.expectedChapterCount);
-  const preparing=task?.status==="running" && (/ingest|convert|prepar/.test(String(task?.details?.stage||task?.message||""))||task?.titleId&&Number(task.percent)>=95);
-  const stage=failed?"Needs attention":request.status==="completed"&&card&&ready>0&&card.ingestStatus==="ready"?"Ready":preparing?"Preparing pages":
-    task?.status==="running"?"Downloading":request.status==="completed"?"Preparing pages":({pending:"Awaiting review",unavailable:"Waiting for availability",queued:"Queued",downloading:"Downloading",cancelled:"Cancelled",denied:"Declined",blocked:"Closed",expired:"Expired"}[request.status]||"Awaiting review");
+  const data=task?.details||{}, running=task?.status==="running", phase=running?data.phase:"";
+  const failed=["failed","stale"].includes(task?.status)||(!running&&task?.status!=="queued"&&request.status==="failed");
+  const repair=failed&&data.failureCode==="source_invalid_image";
+  const repairChapter=repair&&/^\d{1,8}(?:\.\d{1,6})?$/.test(text(data.repairChapter))?data.repairChapter:null;
+  const known=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+  const downloading=phase==="downloading", planned=count(data.expectedChapterCount);
+  const total=downloading?planned:count(card?.chapterCount||planned);
+  const downloaded=downloading?known(data.verifiedDownloads):known(card?.chaptersDownloaded)??known(data.verifiedDownloads);
+  const ready=downloading?null:known(card?.ingestedChapterCount)??known(data.converted);
+  const complete=request.status==="completed"&&card?.ingestStatus==="ready"&&total>0&&ready>=total&&downloaded>=total;
+  const closed={cancelled:"Cancelled",denied:"Declined",blocked:"Closed",expired:"Expired"};
+  const stages={"awaiting-conversion":"Waiting for conversion",converting:"Converting",verifying:"Verifying",downloading:"Downloading"};
+  const stage=closed[request.status]||(repair?"Needs repair":failed?"Needs attention":task?.status==="queued"?"Queued":
+    running?(stages[phase]||(/ingest|convert|prepar/.test(text(data.stage))||card?.ingestStatus==="running"?"Preparing pages":"Downloading")):
+    complete?"Ready":request.status==="completed"?"Preparing pages":
+    ({pending:"Awaiting review",unavailable:"Waiting for availability",queued:"Queued",downloading:"Downloading"}[request.status]||"Awaiting review"));
+  const timestamp=value=>text(value)&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
   return {id:String(request.id),title:card?.title||request.title,type:slug(request.requestType),status:request.status,tab:resolveRequestTab(request.status),stage,
     relationship:owner?"requested":"tracking",coverUrl:card?.coverUrl||details.coverUrl||metadata.coverUrl||"",coverThumbUrl:card?.coverThumbUrl||"",
     titleId:card?.id||"",readerTarget:card?.readerTarget||null,libraryTypeSlug:card?.libraryTypeSlug||slug(request.requestType),
     createdAt:request.createdAt,updatedAt:request.updatedAt,canCancel:owner&&canCancelRequest(request)&&!["queued","running"].includes(task?.status),canEditNotes:owner&&canEditRequestNotes(request),
     followWhenReady:membership?.followWhenReady===true,notes:owner?text(request.notes):"",
+    repairChapter,
+    downloadedAt:!downloading&&stage!=="Queued"?timestamp(data.downloadedAt):null,
+    convertingAt:["Converting","Verifying","Ready"].includes(stage)?timestamp(data.convertingAt):null,
     progress:{downloaded,ready,total,percent:task?.status==="running"&&!failed&&Number.isFinite(task.percent)?Math.min(99,Math.max(0,task.percent)):null},
     timeline:undefined};
 };
@@ -45,7 +60,7 @@ export const registerReaderTrackingRoutes = (app,{auth,vault,reader,cards,canReq
     const request=await vault.getRequest(req.params.id),user=req.user.discordUserId;
     const owner=request?.requestedBy===user;
     if(!request||!owner&&!array(request.details?.waitlist).some(p=>p.discordUserId===user))throw Object.assign(new Error("Request not found."),{status:404});
-    return {...await project(request,user),staffMessage:text(request.moderatorComment).replace(/https?:\/\/\S+/g,"[staff link]"),timeline:array(request.timeline).filter(e=>["created","approved","queued","downloading","completed","denied","unavailable","cancelled","expired"].includes(e.type||e.eventType))
+    return {...await project(request,user),staffMessage:text(request.moderatorComment).replace(/https?:\/\/\S+/g,"[staff link]"),timeline:array(request.timeline).filter(e=>["created","approved","queued","downloading","failed","completed","denied","unavailable","cancelled","expired"].includes(e.type||e.eventType))
       .map(e=>({type:e.type||e.eventType,at:e.at||e.createdAt||e.timestamp}))};
   });
   route("post","/api/moon-v3/user/requests/:id/tracking",async req=>{
