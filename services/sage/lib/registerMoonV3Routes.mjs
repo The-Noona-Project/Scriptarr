@@ -1,6 +1,7 @@
 /**
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
+import {activityJobSummaries} from "./activityJobSummaries.mjs";
 import {trustedMetadata,verifiedSource,reconcileDispatch} from "./communityRequests.mjs";
 import {communityState} from "./community.mjs";
 import {recordDeployment} from "./communityNews.mjs";
@@ -1473,14 +1474,14 @@ export const registerMoonV3Routes = (app, {
     };
   };
 
+  const readActivityJobs = activityJobSummaries(vaultClient);
   const loadTasks = async () => {
     const ravenTasks = await loadLiveRavenTasks();
-    const jobs = normalizeArray(await vaultClient.listJobs()).filter((job) =>
-      ["scriptarr-warden", "scriptarr-raven"].includes(normalizeString(job.ownerService))
-    );
-    const brokerTasksNested = await Promise.all(jobs.map(async (job) =>
-      normalizeArray(await vaultClient.listJobTasks(job.jobId)).map((task) => ({
-        taskId: normalizeString(task.taskId),
+    const jobs = await readActivityJobs();
+    const brokerTasks = jobs.map((job) => {
+      const task = { ...job, ...job.result, label:job.payload?.titleName || job.label };
+      return {
+        taskId: normalizeString(job.result?.taskId || job.jobId),
         jobId: normalizeString(job.jobId),
         jobKind: normalizeString(job.kind),
         taskKey: normalizeString(task.taskKey),
@@ -1511,9 +1512,8 @@ export const registerMoonV3Routes = (app, {
         updatedAt: parseIso(task.updatedAt || job.updatedAt),
         ownerService: normalizeString(job.ownerService),
         source: "broker"
-      }))
-    ));
-    const brokerTasks = brokerTasksNested.flat();
+      };
+    });
     const logicalTaskId = (task) => {
       const requestId = normalizeString(task.requestId);
       if (requestId) {

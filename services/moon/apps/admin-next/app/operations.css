@@ -194,3 +194,12 @@ body {
   font-weight: 400;
   margin-bottom: 5px;
 }
+
+.queue-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
+.queue-card, .queue-card-head, .queue-controls, .queue-badges, .queue-meta span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.queue-card-head { flex-wrap: wrap; }
+.queue-controls .admin-action-row { flex-wrap: wrap; }
+.queue-page > * { min-width: 0; }

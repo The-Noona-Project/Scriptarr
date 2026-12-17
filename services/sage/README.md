@@ -369,3 +369,5 @@ The four-hour request check also updates requests linked to existing bulk downlo
 ## Admin decisions
 
 The admin dashboard shows when updates are delayed. Refresh before acting on an old snapshot. Bulk-run decisions and live Discord edits require an owner session. Reviewers can save a private note and approve an individual request without changing the next request.
+
+Activity history shows live title tasks and durable job summaries. It shares work across simultaneous views.

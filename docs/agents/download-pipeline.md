@@ -1,5 +1,7 @@
 # Independent download and conversion admission
 
+Interactive history and request checks share two scoped job reads. Never fan out to listJobTasks for every job. The production queue can have thousands of parents.
+
 `DownloadPipeline` checkpoints `details.pipeline` (version, task/attempt, phase, canonical title association,
 downloadCompletedAt and worker) through the atomic owned-checkpoint route before releasing a source permit.
 Normal title tasks use that route too; bulk ownership, frozen selection, attempt, cancellation and sequence fences
