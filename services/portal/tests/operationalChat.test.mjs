@@ -135,6 +135,59 @@ const snapshot = () => ({
 const success = () => ({ok: true, payload: {operational: true, operationalReport: snapshot(), reply: "old text"}});
 const labelsOf = p => p.components.flatMap(row => row.components.map(b => b.label));
 
+const failedSnapshot = () => ({
+  ...snapshot(), counts: {...snapshot().counts, unresolvedFailures: 18},
+  failureGroups: [{reason: "VPN timeout", check: "Check the connection.", count: 17},
+    {reason: "Upload failed", check: "Check worker.", count: 1}],
+  failures: Array.from({length: 18}, (_, i) => ({title: "Book " + i, reason: i === 17 ? "Upload failed" : "VPN timeout"}))
+});
+
+for (const persona of ["Appa", "Noona"]) test(persona + " explains failures directly and keeps follow-ups private", async () => {
+  const f = fixture({dm: persona === "Noona"});
+  let now = 0;
+  f.sage.appaChat = f.sage.noonaChat = async () => ({ok: true, payload: {operational: true, operationalReport: failedSnapshot()}});
+  const handler = createOperationalChatHandler({getSettings: () => f.settings, sage: f.sage, persona, clock: () => now});
+  assert.equal(await handler(f.message, "elaborate"), false);
+  await handler(f.message, "elaborate on the unresolved task failures");
+  const answer = f.replies[0];
+  assert.match(answer.embeds[0].title, /Task failures · 1\/3/);
+  assert.match(answer.embeds[0].description, /17 · VPN timeout.*\n.*1 · Upload failed/);
+  assert.match(answer.embeds[0].fields[0].value, /Check the connection/);
+  assert.match(answer.embeds[0].fields[1].value, /Check worker/);
+  assert.match(answer.embeds[0].fields[2].value, /Book 0/);
+  assert.equal(answer.components[0].components[0].custom_id, "ops:failures:0");
+  assert.equal(await handler({...f.message, author: {id: "other"}}, "why?"), false);
+  await handler(f.message, "and now?");
+  assert.match(f.replies.at(-1).embeds[0].title, /Task failures/);
+  await handler(f.message, "what is downloading?");
+  assert.match(f.replies.at(-1).embeds[0].title, /dashboard/);
+  await handler(f.message, "which ones?");
+  assert.match(f.replies.at(-1).embeds[0].title, /Task failures/);
+  now += 300001;
+  assert.equal(await handler(f.message, "which ones?"), false);
+});
+
+test("failure pages show all titles, handle recoveries, and distinguish stale and missing data", async () => {
+  const report = failedSnapshot();
+  const f = buttonFixture();
+  f.click.customId = "ops:failures:2";
+  f.sage.appaChat = async () => ({ok: true, payload: {operational: true, operationalReport: report}});
+  await handleOperationsButton(f.click, f.dependencies);
+  assert.deepEqual(f.events[0], {flags: 64});
+  assert.match(JSON.stringify(f.events[1]), /Book 17/);
+  assert.ok(!labelsOf(f.events[1]).includes("Next"));
+  const render = () => operationsDashboard(report, {view: "failures", page: 2, plain: true}).content;
+  report.sources.tasks.state = "stale";
+  assert.match(render(), /Last snapshot/);
+  assert.doesNotMatch(render(), /Next check/);
+  Object.assign(report, snapshot(), {failureGroups: [], retries: {running: 1, queued: 17}});
+  assert.match(render(), /No unresolved task failures.*[\s\S]*1 running · 17 queued/);
+  report.counts = null;
+  report.sources.tasks.state = "unavailable";
+  assert.match(render(), /can’t verify/);
+  assert.doesNotMatch(render(), /No unresolved|17 queued/);
+});
+
 test("one mobile overview groups active titles, hides backlog and never pings", () => {
   const result = operationsDashboard(snapshot()), [embed] = result.embeds;
   assert.equal(result.content, "");

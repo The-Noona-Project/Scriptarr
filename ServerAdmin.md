@@ -16,6 +16,11 @@ ETAs. Operational chat cannot execute commands. Existing owner-only downloadall 
 staff-approved moderation retain their permissions. Reading a report never changes the run, capacity or parity check.
 DM adapters accept only actual DMs, so mentioning one bot in a guild does not also invoke either bot’s DM status path.
 
+Ask either bot “What failed?” to open **Task failures** directly. **Next** and **Previous** page through six
+titles at a time, up to 100. Use **Activity → Queue** for the full list. The report separates unresolved tasks,
+retries still in the queue or running, and bulk-run counts. Capacity warnings alone do not identify a cause.
+Refresh a stale report before acting. Verify the existing archives before retrying conversion.
+
 For a dedicated status room, restrict visibility to staff and add the channel to both bots’ mention lists.
 Test “How are we doing?” for a direct report and “Give me an update” for an **Open dashboard** prompt in a fresh DM.
 Keep the roles panel and release feeds together with matching permissions. Allow Readers to view and read history,

@@ -361,6 +361,9 @@ Admins, Mods and Helpers in approved staff channels or verified DMs. Reports wor
 are marked unavailable or explicitly stale; an outage never means an empty queue. Status access grants no additional
 administration rights. Existing commands remain the controls for changing work.
 
+Failure reports group confirmed symptoms, show suggested checks and separate active retries from failed tasks.
+When a worker error cannot be tied to the same attempt, the report sticks to the available task evidence.
+
 ### Community decisions
 
 Reader access applies to sessions and personal keys. Members can use the appeal page after losing library access. Staff review new requests and confirm strikes separately from message actions.

@@ -46,6 +46,8 @@ const denied = "I couldn’t verify staff access here. Use an approved staff cha
 const noPing = {parse: [], repliedUser: false};
 const isDm = event => !event.guildId && !event.inGuild?.();
 const blockedDm = error => [50007, 50278].includes(error?.code);
+const asksAboutFailures = prompt => /\b(?:fail(?:ed|ing|ures?)?|unresolved (?:tasks?|errors?)|task errors?|download errors?|conversion errors?)\b/i.test(prompt);
+const asksForExplanation = prompt => /^(?:please )?(?:elaborate|explain(?: that| those| them)?|what went wrong|which ones|why|tell me more)(?: please)?[?!. ]*$/i.test(prompt.trim());
 
 // Match whole questions only. Ordinary conversation still belongs to the chat handlers.
 function casualIntent(prompt) {
@@ -117,9 +119,13 @@ export const createOperationalChatHandler = ({getSettings, sage, persona = "Noon
     if (directMessagesOnly && !dm) return false;
     if (/^\/?downloadall\b/i.test(prompt.trim())) return false;
     const conversationKey = [getSettings()?.guildId, message.channelId || message.channel?.id, message.author.id].join(":");
-    for (const [id, at] of followups) if (clock() - at > 300000) followups.delete(id);
+    for (const [id, context] of followups) if (clock() - context.at > 300000) followups.delete(id);
     while (followups.size > 500) followups.delete(followups.keys().next().value);
-    const direct = isDiscordOperationalPrompt(prompt) || (isDiscordOperationalFollowup(prompt) && followups.has(conversationKey));
+    const previous = followups.get(conversationKey);
+    const followup = previous && isDiscordOperationalFollowup(prompt);
+    const explain = asksAboutFailures(prompt) || (previous?.issues && asksForExplanation(prompt)) ||
+      (followup && previous.view === "failures");
+    const direct = explain || isDiscordOperationalPrompt(prompt) || followup;
     const casual = direct ? "" : casualIntent(prompt);
     if (!direct && !casual) return false;
     const record = status => onRuntimeEvent?.({type: "operations-delivery", persona, dm, status});
@@ -128,8 +134,11 @@ export const createOperationalChatHandler = ({getSettings, sage, persona = "Noon
     if (casual && result.status === "restricted") return false;
     followups.delete(conversationKey);
     try {
-      await deliver(payload => message.reply(payload), result);
-      if (result.status === "verified") followups.set(conversationKey, clock());
+      const view = explain ? "failures" : "overview";
+      await deliver(payload => message.reply(payload), result, {view});
+      if (result.status === "verified") followups.set(conversationKey, {at: clock(), view,
+        issues: explain || result.report?.counts?.unresolvedFailures > 0 ||
+          result.report?.bulkRuns?.some(run => run.failed || run.missing || ["paused", "failed"].includes(run.status))});
       record(["verified", "offer"].includes(result.status) ? "delivered" : result.status);
     } catch (error) {
       record(dm && blockedDm(error) ? "discord-dm-rejected" : "delivery-unconfirmed");

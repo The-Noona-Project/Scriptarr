@@ -389,3 +389,7 @@ Website seen snapshots, durable follow membership, DM preference generations, an
 ## Console boundaries
 
 Use adminDirectory for Discord ID joins and protected account actions. A stale membership sync cannot prove departure. Only an owner browser session may apply Discord server edits. Project queue fields through discordOperations. Keep secret key material out of list responses and preserve the personal capability allowlist. Private notes use independent request-review revisions and must never enter request timelines.
+
+`discordTaskFailures.mjs` maps evidence to fixed staff explanations. Match conversion failures by task,
+title and attempt (or a bounded execution interval for legacy records). Never return raw diagnostics.
+Count all unresolved tasks before capping title details. A retained failure code on a retry is historical.

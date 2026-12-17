@@ -65,10 +65,26 @@ export const createDiscordOperations = ({config, vaultClient, serviceJson, clock
         return setting.value;
       })
     ]);
+    const input = {tasks, pool, runs, runtime, at: new Date(clock()).toISOString()};
+    let projection = projectDiscordOperations(input);
+    if (tasks.state === "live" && projection.counts?.unresolvedFailures && tasks.value.some(t =>
+      t.status === "failed" && ((t.pipeline || t.details?.pipeline)?.phase === "converting" ||
+        (t.failureCode || t.details?.failureCode) === "remote_ingest_failed"))) {
+      // Optional evidence only. Never substitute stale job data or fail the task report.
+      let timer;
+      try {
+        const jobs = await Promise.race([vaultClient.ravenIngest("GET", "/jobs?status=failed&limit=100"),
+          new Promise(resolve => {timer = setTimeout(resolve, Math.min(deadlineMs, 1000));})]);
+        if (jobs?.status === 200 && Array.isArray(jobs.payload)) {
+          projection = projectDiscordOperations({...input, failedJobs: jobs.payload});
+        }
+      } catch { /* The task-level reason remains available. */ }
+      finally {clearTimeout(timer);}
+    }
     const metrics=pool.value?.telemetry?.core?.metrics||{};
     const health=Object.fromEntries(["arrayReadAwaitMs","arrayWriteAwaitMs","readerP95Ms","readerTimeouts","arrayDeviceErrors","arrayBusyPercent"]
       .map(key=>[key,Number.isFinite(metrics[key])?Math.round(metrics[key]):null]));
-    return {health,canPause:runs.state==="live"&&runs.value?.length>0&&runs.value.every(r=>r.supportsAdmissionPause===true),...projectDiscordOperations({tasks, pool, runs, runtime, at: new Date(clock()).toISOString()}),
+    return {health,canPause:runs.state==="live"&&runs.value?.length>0&&runs.value.every(r=>r.supportsAdmissionPause===true),...projection,
       rate:pool.value?.throughput?.pagesPerMinute??null,waitingLimit:runtime.value?.waitingConversionLimit??12};
   };
   const getSnapshot = async () => {

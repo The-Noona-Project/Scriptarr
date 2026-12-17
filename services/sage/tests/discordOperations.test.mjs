@@ -107,6 +107,33 @@ test("requests for mutations stay read-only and never become AI proposals", asyn
   assert.match(result.reply, /Read-only report/); assert.equal(f.calls.every(([method]) => method === "GET"), true);
 });
 
+test("failure breakdown counts every task and admits only matching worker evidence, never raw errors", async () => {
+  const f = fixture();
+  const tasks = Array.from({length: 17}, (_, i) => ({taskId: "d"+i, titleName: "Book "+i, status: "failed",
+    failureCode: "source_lookup_failed", message: "Raven VPN binary probe timed out; secret diagnostic"}));
+  const conversion = {...f.task, status: "failed", failureCode: "source_lookup_failed", startedAt: "2026-12-16T15:50:00Z"};
+  tasks.push(conversion, {...tasks[0], taskId:"retry", status:"queued", bulkRetryAttempt:{cumulativeAttempt:2}});
+  const job = {spec: {owner: {downloadTaskId:"t", titleId:"title"}}, status:"failed", finishedAt:"2026-12-16T15:59:00Z",
+    error: {code:"artifact_upload_failed", message:"Worker artifact_upload failed (Rejected, HTTP 502) private text"}};
+  const ops = createDiscordOperations({...f.dependencies,
+    serviceJson: async (base, path, opt) => path.endsWith("/tasks") ? {ok:true, payload:tasks} : f.dependencies.serviceJson(base,path,opt),
+    vaultClient: {...f.dependencies.vaultClient, ravenIngest: async (method,path) =>
+      path.startsWith("/jobs?") ? {status:200,payload:[job]} : f.dependencies.vaultClient.ravenIngest(method,path)}});
+  const report = await ops.getSnapshot();
+  assert.equal(report.counts.unresolvedFailures,18);
+  assert.equal(report.failures.length,18);
+  assert.deepEqual(report.failureGroups.map(g => g.count),[17,1]);
+  assert.match(report.failureGroups[0].reason,/VPN/);
+  assert.match(report.failureGroups[1].reason,/HTTP 502/);
+  assert.deepEqual(report.retries,{queued:1,running:0});
+  assert.doesNotMatch(JSON.stringify(report),/secret diagnostic|private text|source_lookup_failed/);
+  for (const change of [() => {job.finishedAt = "2026-12-15T15:59:00Z";},
+    () => {job.spec.owner.attemptId = "previous";}, () => {job.spec.owner.downloadTaskId = "other";}]) {
+    change(); f.advance(5001);
+    assert.doesNotMatch(JSON.stringify(await ops.getSnapshot()),/HTTP 502/);
+  }
+});
+
 test("reports discard secrets, source URLs, leases and paths", async () => {
   const f = fixture(); f.task.titleName = "Example @everyone https://private.test/x";
   f.task.details.leaseToken = "never-display"; f.task.details.path = "/data/private";
