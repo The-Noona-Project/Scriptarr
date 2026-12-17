@@ -45,3 +45,7 @@ and disclosed. No rates depend on local terminal-history retention. Stage waitin
 
 Roll out compatible Vault/Sage endpoints before the coordinator, preserve worker pins and accepted artifacts, verify
 exact production reader paths and the existing bulk run, and keep source/worker safeguard reductions in place.
+
+## Manual admission pause
+
+Only a running bulk window can accept an owner pause. Persist the approval receipt and ownerPaused flag before closing dispatch. Preserve in-flight title tasks. A duplicate decision returns its receipt. Reject a continuation until the closing dispatcher exits. The UI gates pause on supportsAdmissionPause during staged deployment.

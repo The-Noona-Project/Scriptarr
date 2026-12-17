@@ -351,3 +351,7 @@ Bulk retry verification reads the exact durable title task through the broker. I
 history for each retry; ownership, execution receipts, cancellation and checkpoint fences remain authoritative.
 
 Bulk source downloads and whole-title WebP conversion use separate queues. Downloads release their slot only after the full title’s archives and catalogue are verified. Types share source slots fairly; conversion keeps each title on one worker, one chapter at a time. A twelve-title waiting buffer bounds new downloads. Pressure safeguards reduce new admissions while accepted work and completed media remain intact. The queue shows each stage separately, and admin ingest reports durable six-hour and daily completed-title rates. Higher limits require owner approval after the healthy window.
+
+## Pausing a bulk run
+
+Use **Pause admissions** to stop assigning new work to a running bulk download. Active work may finish. Continue from the current approval window after the dispatcher closes. A pause leaves downloaded archives and completed pages in place.

@@ -394,6 +394,7 @@ public class BulkRunService {
         response.put("message", stringValue(job.get("message")));
         response.put("requestedBy", stringValue(job.get("requestedBy")));
         response.put("active", activeRunIds.contains(normalizedRunId));
+        response.put("supportsAdmissionPause", true);
         response.put("filters", publicFilters(job));
         response.put("schedulingPolicy", stringValue(normalizeMap(job.get("payload")).get("schedulingPolicy")));
         response.put("approvalId", approvalId(job));
@@ -536,6 +537,17 @@ public class BulkRunService {
         }
     }
 
+    /** Stop new admissions, preserving running chapters and all queued tasks.
+     * @param runId durable parent
+     * @param approval current decision fence
+     * @param requestId stable caller identity
+     * @return durable receipt
+     */
+    public synchronized Map<String,Object> pauseRun(String runId, String approval, String requestId) {
+        if (approval.isBlank() || requestId.isBlank()) throw new IllegalArgumentException("A current approval and request id are required.");
+        return decide(runId, "pause", approval, requestId, true);
+    }
+
     private Map<String, Object> decide(String runId, String action, String expectedApprovalId,
                                       String decisionRequestId, boolean tokened) {
         return decide(runId, action, expectedApprovalId, decisionRequestId, tokened, Map.of());
@@ -588,9 +600,13 @@ public class BulkRunService {
             payload.put("deferredTasks", holds);
             payload.put("continuationEvent", Map.of("id", requestId.isBlank() ? newApprovalId() : requestId, "at", now()));
         }
+        if ("pause".equals(action) && !STATUS_RUNNING.equals(currentStatus)) throw new BulkRunConflictException("Only a running batch may be paused.");
+        if ("continue".equals(action) && booleanValue(payload.get("ownerPaused")) && activeRunIds.contains(normalizedRunId))
+            throw new BulkRunConflictException("The prior dispatcher is still closing. Refresh and retry.");
         payload.remove("networkRecovery");
         payload.remove("networkEvent");
         payload.put("approvalId", newApprovalId());
+        payload.put("ownerPaused", "pause".equals(action));
         payload.put("startRequested", true);
         if ("continue".equals(action)) {
             approveStorageResume();
@@ -598,6 +614,9 @@ public class BulkRunService {
             payload.put("approvalBatchCount", 0);
             job.put("status", STATUS_RUNNING);
             job.put("message", "Owner approved unresolved work and the next batch window.");
+        } else if ("pause".equals(action)) {
+            job.put("status", STATUS_PAUSED);
+            job.put("message", "Owner paused new admissions. Active work can finish.");
         } else {
             cancelledRunIds.add(normalizedRunId);
             payload.put("cancellationPending", true);
@@ -618,6 +637,8 @@ public class BulkRunService {
             } else {
                 tryScheduleRunWorker(normalizedRunId);
             }
+        } else if ("pause".equals(action)) {
+            downloaderService.closeBulkWindow(normalizedRunId);
         } else {
             finishCancellation(normalizedRunId);
         }
@@ -1403,6 +1424,7 @@ public class BulkRunService {
         Map<String, Object> updated = new LinkedHashMap<>(requireRun(stringValue(job.get("jobId"))));
         String previousStatus = stringValue(updated.get("status"));
         String runId = stringValue(updated.get("jobId"));
+        if (booleanValue(normalizeMap(updated.get("payload")).get("ownerPaused"))) return;
         if (STATUS_CANCELLED.equals(previousStatus) && !STATUS_CANCELLED.equals(status)) {
             throw new BulkRunCancelledException();
         }
@@ -1475,6 +1497,7 @@ public class BulkRunService {
             throw new BulkRunCancelledException();
         }
         Map<String, Object> job = requireRun(runId);
+        if (booleanValue(normalizeMap(job.get("payload")).get("ownerPaused"))) throw new BulkRunNeedsAdminRecoveryException("Owner paused admissions.");
         if (STATUS_CANCELLED.equals(stringValue(job.get("status")).toLowerCase(Locale.ROOT))) {
             throw new BulkRunCancelledException();
         }
