@@ -274,7 +274,8 @@ For a general question like “Give me an update”, choose **Open dashboard** t
 
 Ask “What failed?” or “Elaborate on the unresolved task failures” for a breakdown by cause, checks to try
 and pages of affected titles. After a report shows issues, “Which ones?” works in the same conversation for
-five minutes. A queued retry still needs to finish. The report never starts a retry.
+five minutes. Retry totals include all bulk runs and individual requests. Queued and running retries still need
+to finish, and the report never starts a retry.
 
 **Refresh** updates the report in place. **Waiting** lists titles awaiting conversion. **Details** shows chapter
 and page progress, worker limits and policy skips. **Failures** appears when a task or run needs attention.

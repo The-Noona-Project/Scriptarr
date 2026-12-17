@@ -181,7 +181,8 @@ test("failure pages show all titles, handle recoveries, and distinguish stale an
   assert.match(render(), /Last snapshot/);
   assert.doesNotMatch(render(), /Next check/);
   Object.assign(report, snapshot(), {failureGroups: [], retries: {running: 1, queued: 17}});
-  assert.match(render(), /No unresolved task failures.*[\s\S]*1 running · 17 queued/);
+  report.capacity.guard = "telemetry-unavailable:ai";
+  assert.match(render(), /No unresolved task failures[\s\S]*across all bulk runs and requests[\s\S]*1 running · 17 queued[\s\S]*Other conditions[\s\S]*metrics unavailable/);
   report.counts = null;
   report.sources.tasks.state = "unavailable";
   assert.match(render(), /can’t verify/);
