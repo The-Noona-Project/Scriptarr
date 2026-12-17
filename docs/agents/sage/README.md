@@ -393,3 +393,7 @@ Use adminDirectory for Discord ID joins and protected account actions. A stale m
 `discordTaskFailures.mjs` maps evidence to fixed staff explanations. Match conversion failures by task,
 title and attempt (or a bounded execution interval for legacy records). Never return raw diagnostics.
 Count all unresolved tasks before capping title details. A retained failure code on a retry is historical.
+
+## Request progress
+
+Project reader-safe phases from task pipeline state. Never expose raw imageRepair data or task errors. Only valid numeric chapter labels are public. Use the existing participant-only detail route for event history.

@@ -7,16 +7,12 @@
 .request-hub .moon-tracking-heading p {color:#cec9c4;margin-top:6px}
 .request-hub .moon-tracking-toolbar {background:none;border:none;box-shadow:none;padding:0 0 16px;border-bottom:1px solid #ffffff21;border-radius:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .request-hub .moon-tracking-tabs {display:flex;flex-wrap:wrap;gap:8px}
-.request-hub .moon-tracking-tabs button {border-radius:24px;background:#ffffff08;min-height:44px}
-.request-hub .moon-tracking-tabs button.is-active {color:#ffca82;background:#ffb15514;border-color:#ffbe6e82}
+.request-hub .moon-tracking-tabs button {border-radius:0;border:0;border-bottom:3px solid transparent;background:none;min-height:44px}
+.request-hub .moon-tracking-tabs button.is-active {color:#fff;background:none;border-color:#ffb240}
 .request-hub .moon-tracking-tabs small {margin-left:5px;font-variant-numeric:tabular-nums}
 .request-hub .moon-tracking-filters {flex:1 1 410px;max-width:680px}
 .request-hub [aria-live]:empty {display:none}
-.request-hub .moon-tracking-list {display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,490px),1fr));gap:16px;border:0;box-shadow:none;padding:0;background:none;overflow:visible}
-.request-hub .moon-tracking-row {border-radius:15px;border:1px solid #ffffff1c;background:linear-gradient(135deg,#1d2129bb,#10151def);padding:18px;grid-template-columns:108px minmax(0,1fr);gap:18px;min-width:0;overflow-wrap:anywhere}
-.request-hub .moon-tracking-row:focus-within {border-color:#f4b764aa}
-.request-hub .moon-tracking-row-head {flex-wrap:wrap}
-.request-hub .moon-tracking-progress progress {accent-color:#f4b764;max-width:100%}
+.request-hub .moon-tracking-list {display:grid;align-items:stretch;grid-template-columns:repeat(var(--columns,1),minmax(0,1fr));gap:16px;border:0;box-shadow:none;padding:0;background:none;overflow:visible}
 .request-hub .moon-tracking-details {padding:12px 0;background:none;border-top:1px solid #ffffff1a}
 .request-hub .moon-tracking-details textarea,.request-hub .moon-tracking-details form {min-width:0;max-width:100%}
 .request-steps {list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:0}
@@ -25,9 +21,60 @@
 .moon-request-builder .moon-request-review {border-left:3px solid #f4b764;padding:16px;background:#ffbe6e08;border-radius:8px}
 .moon-request-builder .moon-metadata-result.is-selected {border-color:#f4b764;background:#ffbe6e14}
 @media(max-width:720px) {
- .request-hub .moon-tracking-row {grid-template-columns:68px minmax(0,1fr);gap:12px;padding:14px}
  .request-hub .moon-tracking-tabs button {font-size:.85rem;padding:7px 9px}
  .request-hub .moon-tracking-actions button,.request-hub .moon-tracking-pagination button {min-height:44px}
- .request-hub .moon-tracking-row:has(.moon-tracking-details) .moon-tracking-details {margin-left:-80px}
  .request-steps {gap:6px;font-size:.8rem}
+}
+
+.request-hub .moon-tracking-tabs {padding:0;border:0}
+.request-hub .moon-tracking-toolbar {padding-bottom:6px}
+.request-hub .moon-tracking-heading .is-primary {background:#ffb33f;border-color:#ffb33f}
+.request-hub .moon-tracking-list > :only-child:not(.request-poster) {grid-column:1/-1}
+.request-poster {--accent:#ffb63e;--surface:#0c0d14;isolation:isolate;min-width:0;border-radius:14px;border:1px solid #ffffff30;background:var(--surface);overflow:hidden;overflow-wrap:anywhere}
+.request-poster[data-open=true] {border-color:#ffb63e;box-shadow:0 0 0 1px #ffb63e}
+.request-poster[data-stage="Needs repair"],.request-poster[data-stage="Needs attention"] {--accent:#ff9189}
+.request-poster[data-stage=Ready] {--accent:#55e1d1}
+.request-art {aspect-ratio:1.39;min-height:185px;display:grid;align-items:end;position:relative}
+.request-art img,.request-art .moon-tracking-cover-fallback,.request-art:after {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%}
+.request-art:after {content:"";background:linear-gradient(transparent 35%,#0c0d1460 62%,var(--surface));pointer-events:none}
+.request-art h2 {z-index:1;min-width:0;margin:0;padding:48px 20px 5px;line-height:1.13;font-size:clamp(1.5rem,2vw,1.95rem);letter-spacing:-.035em;color:white;text-shadow:0 2px 6px #000}
+.request-art a {color:inherit;text-decoration:none}
+.request-art a:hover {text-decoration:underline}
+.request-body {padding:6px 20px 14px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.request-stage {display:flex;align-items:start;gap:12px}
+.request-poster svg {fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:24px;height:24px;flex:none}
+.request-stage svg,.request-stage h3 {color:var(--accent)}
+.request-stage h3 {margin:0;font-size:1.2rem;line-height:1.25}
+.request-stage p {color:#d2d1dc;font-size:.95rem;line-height:1.45;margin:3px 0 0}
+.request-meter {background:#363641;height:9px;border-radius:5px;mask:repeating-linear-gradient(90deg,black 0 calc(10% - 2px),transparent calc(10% - 2px) 10%)}
+.request-meter span {display:block;height:100%;background:var(--accent)}
+.request-hub .request-expand {background:none;border:0;border-radius:0;border-top:1px solid #ffffff22;display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:12px 0 4px;font-size:.95rem}
+.request-expand svg {width:18px;height:18px}
+.request-expand[aria-expanded=true] svg {transform:rotate(180deg)}
+.request-expand:hover {color:#ffca82}
+.request-history {list-style:none;padding:0;margin:0 0 12px}
+.request-history li {position:relative;padding:0 0 18px 33px;line-height:1.35}
+.request-history li:before {content:"";position:absolute;left:9px;top:18px;bottom:0;width:2px;background:#54d9cb}
+.request-history li:last-child:before {display:none}
+.request-history li[aria-current]:before,.request-history li[data-pending=true]:before {background:#575b65}
+.request-history li span {display:grid;place-items:center;position:absolute;top:1px;left:0;width:20px;height:20px;border-radius:50%;background:#54d9cb;color:#0c0d14;font-size:.83rem;font-weight:800}
+.request-history li[aria-current] {color:var(--accent)}
+.request-history li[data-pending=true] {color:#a6a7b3}
+.request-history li[aria-current] span,.request-history li[data-pending=true] span {border:2px solid currentColor;background:#0c0d14;color:inherit}
+.request-history li[aria-current] span:after {content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.request-history time {display:block;color:#b8bac8;font-size:.87rem;margin-top:2px}
+.request-body .moon-tracking-actions {flex-wrap:wrap;margin:10px 0}
+.request-body form {display:grid;gap:10px}
+@media(min-width:700px){.request-hub {--columns:2}}
+@media(min-width:1060px){.request-hub {--columns:3}}
+@media(min-width:1580px){.request-hub {--columns:4}}
+@media(min-width:1980px){.request-hub {--columns:5}}
+@media(min-width:2380px){.request-hub {--columns:6}}
+@media(max-width:699px){
+ .request-hub .moon-tracking-heading {flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px}
+ .request-hub .moon-tracking-heading h1 {font-size:1.45rem}
+ .request-hub .moon-tracking-heading .is-primary {font-size:.83rem;padding:9px}
+ .request-hub .moon-tracking-tabs {gap:4px}
+ .request-hub .moon-tracking-tabs button {padding:6px;font-size:.82rem}
+ .request-body {padding-inline:16px}
 }

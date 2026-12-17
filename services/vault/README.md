@@ -162,3 +162,7 @@ Rule receipts, grace eligibility, moderation decisions, appeal locks and deliver
 ## Reading activity
 
 Activity counts chapters currently marked read. Marking a chapter unread removes it from those counts. The history shows up to 20 entries per page. Changing the time range leaves progress, bookmarks and follows untouched.
+
+## Request progress
+
+The request gallery reads chapter progress and milestone dates from saved tasks. Existing histories and reader preferences are preserved.

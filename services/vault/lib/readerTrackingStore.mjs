@@ -49,12 +49,24 @@ export const withReaderTracking = (store,{pool,state,toRequest}={}) => {
       if(!Array.isArray(ids)||ids.length>50)throw fail(400,"At most 50 task identities are allowed.");
       if(!ids.length)return [];
       if(!pool)return ids.map(id=>state.ravenDownloadTasks.get(id)).filter(Boolean).map(t=>({taskId:t.taskId,titleId:t.titleId,status:t.status,percent:t.percent,
-        details:{stage:t.stage||t.details?.stage,expectedChapterCount:list(t.details?.selectedDownload?.expectedChapters).length}}));
+        details:{stage:t.stage||t.details?.stage,phase:t.details?.pipeline?.phase,
+          downloadedAt:t.details?.pipeline?.downloadCompletedAt,convertingAt:t.details?.pipeline?.conversionAdmittedAt,
+          verifiedDownloads:t.details?.verifiedDownloads,converted:t.details?.ingestCompletedChapters,
+          failureCode:t.details?.failureCode,repairChapter:t.details?.imageRepair?.chapterNumber,expectedChapterCount:list(t.details?.selectedDownload?.expectedChapters).length}}));
       const [rows]=await pool.query(`SELECT task_id,title_id,status_name,percent_value,
         JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.stage')) AS stage,
+        JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.pipeline.phase')) AS phase,
+        JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.pipeline.downloadCompletedAt')) AS downloaded_at,
+        JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.pipeline.conversionAdmittedAt')) AS converting_at,
+        JSON_EXTRACT(details_json,'$.verifiedDownloads') AS downloaded,
+        JSON_EXTRACT(details_json,'$.ingestCompletedChapters') AS converted,
+        JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.failureCode')) AS failure_code,
+        JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.imageRepair.chapterNumber')) AS repair_chapter,
         JSON_LENGTH(JSON_EXTRACT(details_json,'$.selectedDownload.expectedChapters')) AS planned_chapters
         FROM raven_download_tasks WHERE task_id IN (${ids.map(()=>"?").join(",")})`,ids);
-      return rows.map(r=>({taskId:r.task_id,titleId:r.title_id,status:r.status_name,percent:Number(r.percent_value),details:{stage:r.stage,expectedChapterCount:Number(r.planned_chapters||0)}}));
+      return rows.map(r=>({taskId:r.task_id,titleId:r.title_id,status:r.status_name,percent:Number(r.percent_value),details:{stage:r.stage,phase:r.phase,
+        downloadedAt:r.downloaded_at,convertingAt:r.converting_at,verifiedDownloads:r.downloaded,converted:r.converted,
+        failureCode:r.failure_code,repairChapter:r.repair_chapter,expectedChapterCount:Number(r.planned_chapters||0)}}));
     },
     async readerShelf(user,query={}) {
       const {offset,size}=page(query),saved=query.tab==="saved",key=`moon.${saved?"savedTitles":"following"}.${user}`;

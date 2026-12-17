@@ -169,3 +169,7 @@ Owned checkpoints lock the parent run before missing-task gap locks. Only MySQL-
 ## Profile queries
 
 profileActivity groups existing chapter reads by UTC day and pages them per authenticated account. The staff note key accepts a constrained request ID and uses the locked revision guard. Notes must stay separate from member request summaries.
+
+## Request progress
+
+Keep readerRequestTasks bounded and identical across memory and MySQL. Select only phase, counts, milestone timestamps and the repair classification and chapter needed by Sage. No worker identities, URLs or page payloads.

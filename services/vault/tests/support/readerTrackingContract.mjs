@@ -8,6 +8,14 @@ export const proveReaderTracking = async store => {
   await store.upsertDiscordUser({discordUserId:"2",username:"Reader"});
   await store.upsertRavenTitle({id:"tracked-book",title:"Tracked book",mediaType:"manga",libraryTypeSlug:"manga"});
   const request=await store.createRequest({source:"moon",title:"Tracked book",requestedBy:"1",requestType:"Manga",details:{readerPreferences:{generation:"initial",followWhenReady:true},privateNotes:"private"}});
+  await store.upsertRavenDownloadTask({taskId:"track-1",titleName:"Tracked book",status:"running",details:{
+    pipeline:{phase:"awaiting-conversion",workerId:"private",downloadCompletedAt:"2026-12-14T10:00:00Z"},
+    verifiedDownloads:12,imageRepair:{chapterNumber:"36",pageNumber:15},selectedDownload:{expectedChapters:[{}],token:"private"}}});
+  const [task]=await store.readerRequestTasks(["track-1"]);
+  assert.equal(task.details.phase,"awaiting-conversion");
+  assert.equal(Number(task.details.verifiedDownloads),12);
+  assert.equal(task.details.repairChapter,"36");
+  assert.equal(JSON.stringify(task).includes("private"),false);
   const before=await store.listReaderRequests("2",{});assert.equal(before.requests.length,0);
   await Promise.all([1,2].map(()=>store.readerRequestAction("2",request.id,{action:"track",requestId:"same-action"})));
   const joined=await store.getRequest(request.id);assert.equal(joined.details.waitlist.length,1);
