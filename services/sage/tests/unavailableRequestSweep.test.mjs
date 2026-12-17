@@ -144,7 +144,7 @@ test("a recovered exact source still requires community staff approval", async (
     config: {ravenBaseUrl: "http://raven.invalid"},
     vaultClient: {
       getSetting: async key => ({value: {enabled: key === "portal.community"}}),
-      listRequests: async () => [{id: "4", status: "unavailable", createdAt: new Date().toISOString(),
+      listRequests: async () => [{id: 4, revision: 2, status: "unavailable", createdAt: new Date().toISOString(),
         details: {selectedMetadata: {provider: "mangadex", providerSeriesId: "md-4"}}}],
       updateRequest: async (_, payload) => updates.push(payload)
     },
@@ -156,5 +156,38 @@ test("a recovered exact source still requires community staff approval", async (
     readRequestWorkflowSettings: async () => ({autoApproveAndDownload: true})
   });
   assert.deepEqual(calls, ["/v1/intake/download-options"]);
+  assert.equal(updates[0].expectedRevision, 2);
   assert.deepEqual(updates.map(u => [u.status, u.eventType]), [["pending", "source-found"]]);
+});
+
+test("only a matching, fully readable bulk task closes its linked request", async () => {
+  const details = {taskId: "task", bulkLink: {runId: "run", planId: "plan"},
+    selectedDownload: {titleUrl: "title", providerId: "provider"}};
+  const request = {id: 42, requestType: "Manga", status: "queued", revision: 1, details};
+  const task = {taskId: "task", titleId: "series", providerId: "provider", titleUrl: "title",
+    requestType: "Manga", status: "running", percent: 99, details: {bulkRunId: "run", bulkPlanId: "other"}};
+  const card = {id: "series", chapterCount: 4, chaptersDownloaded: 4, ingestedChapterCount: 3, ingestStatus: "ready"};
+  const writes = [];
+  const scan = () => runUnavailableRequestSweep({vaultClient: {
+    listRequests: async () => [request],
+    listRavenDownloadTasks: async ({taskId}) => taskId === task.taskId ? [task] : [],
+    listRavenTitleCards: async ({ids}) => ({titles: ids === card.id ? [card] : []}),
+    updateRequest: async (id, data) => {
+      writes.push([id, data.expectedRevision, data.status, data.detailsMerge?.titleId]);
+      request.status = data.status;
+      request.revision++;
+    }
+  }});
+  await scan();
+  assert.deepEqual(writes, []);
+  task.details.bulkPlanId = "plan";
+  await scan();
+  task.status = "completed";
+  task.percent = 100;
+  await scan();
+  assert.deepEqual(writes, [["42", 1, "downloading", undefined]]);
+  card.ingestedChapterCount = 4;
+  await scan();
+  await scan();
+  assert.deepEqual(writes.slice(1), [["42", 2, "completed", "series"]]);
 });

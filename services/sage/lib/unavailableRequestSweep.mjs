@@ -33,6 +33,33 @@ const isOlderThan = (value, ageMs) => {
   return parsed <= Date.now() - ageMs;
 };
 
+// Requests attached after a bulk run started have no requestId on the worker.
+// Observe only the linked task. Never requeue it or change its bulk ownership.
+const reconcileBulkLink = async (vault, request) => {
+  const {bulkLink, taskId, selectedDownload: source} = request.details;
+  if (!taskId || !bulkLink.runId || !bulkLink.planId || !source?.titleUrl || !source.providerId
+    || !Number.isSafeInteger(request.revision) || request.revision < 1) return;
+  const [task] = await vault.listRavenDownloadTasks({taskId});
+  if (task?.taskId !== taskId || task.requestId || task.details?.bulkRunId !== bulkLink.runId
+    || task.details?.bulkPlanId !== bulkLink.planId || task.titleUrl !== source.titleUrl
+    || task.providerId !== source.providerId || task.requestType !== request.requestType) return;
+
+  const status = task.status === "running" ? "downloading" : task.status;
+  if (!["downloading", "completed", "cancelled", "failed"].includes(status) || status === request.status) return;
+  if (status === "completed") {
+    if (!task.titleId || task.percent !== 100) return;
+    const {titles} = await vault.listRavenTitleCards({ids: task.titleId, pageSize: 1});
+    const card = titles?.find(item => item.id === task.titleId);
+    if (card?.ingestStatus !== "ready" || !(card.chapterCount > 0)
+      || card.ingestedChapterCount !== card.chapterCount || card.chaptersDownloaded !== card.chapterCount) return;
+  }
+  await vault.updateRequest(String(request.id), {
+    status, expectedRevision: request.revision, actor: "scriptarr-sage",
+    eventType: status, eventMessage: "Linked library download is " + status + ".",
+    ...(status === "completed" ? {detailsMerge: {titleId: task.titleId}} : {})
+  });
+};
+
 /**
  * Re-check unavailable requests, promoting source-found state or expiring stale
  * requests after 90 days.
@@ -53,14 +80,23 @@ export const runUnavailableRequestSweep = async ({
   logger,
   readRequestWorkflowSettings
 }) => {
-  const requests = normalizeArray(await vaultClient.listRequests())
+  const all = normalizeArray(await vaultClient.listRequests());
+  for (const request of all) {
+    if (!request?.details?.bulkLink || !["queued", "downloading", "failed"].includes(request.status)) continue;
+    try {
+      await reconcileBulkLink(vaultClient, request);
+    } catch {
+      logger?.warn?.("Linked download reconciliation deferred.", {requestId: request.id});
+    }
+  }
+  const requests = all
     .filter((request) => normalizeString(request?.status).toLowerCase() === "unavailable");
   let expiredCount = 0;
   let sourceFoundCount = 0;
   let clearedCount = 0;
 
   for (const request of requests) {
-    const requestId = normalizeString(request?.id);
+    const requestId = normalizeString(String(request?.id ?? ""));
     const details = normalizeObject(request?.details, {}) || {};
     const selectedMetadata = normalizeObject(details.selectedMetadata);
     if (!requestId || !selectedMetadata?.provider || !selectedMetadata?.providerSeriesId) {
@@ -69,6 +105,7 @@ export const runUnavailableRequestSweep = async ({
 
     if (isOlderThan(request?.createdAt, NINETY_DAYS_MS)) {
       await vaultClient.updateRequest(requestId, {
+        expectedRevision: request.revision,
         status: "expired",
         eventType: "expired",
         eventMessage: "Scriptarr expired this unavailable request after 90 days without a stable download source.",
@@ -181,6 +218,7 @@ export const runUnavailableRequestSweep = async ({
       if (optionsChanged || shouldEmitSourceFound) {
         await vaultClient.updateRequest(requestId, {
           status: "pending",
+          expectedRevision: request.revision,
           actor: "scriptarr-sage",
           eventType: shouldEmitSourceFound ? "source-found" : "",
           eventMessage: shouldEmitSourceFound
