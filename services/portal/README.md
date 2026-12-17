@@ -167,9 +167,10 @@ a same-thread correction only for serious issues such as leaked secrets, unsafe 
 or clearly wrong operational facts. Sage stores redacted review and delivery events in Vault; it never stores full
 Discord transcripts.
 
-Portal also watches request-linked moderation, Raven completion state, and Sage system notifications. When a request is
-approved, denied, or finished and the requester has a Discord id, Portal sends one deduped DM with the shared title art
-and the right Moon link instead of duplicating notification state in a separate store. Portal also DMs admins who
+Noona sends one compact card for each request update. Open **My requests** to check a decision or waitlist status.
+Ready cards link to the title and show **Start reading** or **Continue reading** when a chapter is available.
+The cover thumbnail is optional. Staff feedback stays with the requester.
+Portal also DMs admins who
 request LocalAI install, start, or remove jobs when those jobs complete or fail.
 Configure a release channel for each library type in `/admin/discord`. New titles receive a plain-message source synopsis
 above a cover card with linked library, author, tags and source details. Read, Open title and Follow buttons remain

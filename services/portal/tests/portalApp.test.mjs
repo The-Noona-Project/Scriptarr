@@ -443,6 +443,7 @@ test("portal notifier delivers follow, approval, denial, and completion DMs once
     discord: {
       async sendDirectMessage(discordUserId, payload) {
         sent.push({discordUserId, payload});
+        return {id: String(sent.length), channelId: "dm"};
       },
       async sendChannelMessage(channelId, payload) {
         sent.push({channelId, payload});
@@ -468,6 +469,7 @@ test("portal notifier delivers follow, approval, denial, and completion DMs once
         acknowledged.push(`follow:${notificationId}`);
         return {ok: true};
       },
+      async requestDelivery() {return {ok: true, payload: {action: "send"}};},
       async listRequestNotifications() {
         return {
           ok: true,
@@ -614,19 +616,19 @@ test("portal notifier delivers follow, approval, denial, and completion DMs once
   notifier.stop();
 
   assert.equal(sent.length >= 4, true);
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("Dandadan")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("Solo Leveling")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("was approved")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("was denied")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("Approved from Moon admin.")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("already tracking **Tomb Raider King**")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("**Absolute Duo**, is ready")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("moved it back into staff review")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("expired after 90 days")));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("LocalAI startup completed")));
+  const cards = sent.map(entry => entry.payload).filter(payload => payload.enforceNonce);
+  assert.equal(cards.length, 7);
+  assert.deepEqual(cards.map(card => card.embeds[0].author.name), [
+    "🎉 Your request is ready!", "✅ Your request was approved", "Request declined", "🔔 You’re on the waitlist",
+    "📚 Your title is available", "🔍 Your title is back in review", "Request expired"
+  ]);
+  assert.equal(cards[0].embeds[0].title, "Solo Leveling");
+  assert.equal(cards[0].embeds[0].thumbnail.url, "https://images.example/solo.jpg");
+  assert.equal(cards[2].embeds[0].fields[0].value, "Already available elsewhere.");
+  assert.ok(cards.every(card => !card.content && card.components[0].components.at(-1).url === "https://pax-kun.com/myrequests"));
+  assert.doesNotMatch(JSON.stringify(cards), /Moon admin|weebcentral/);
+  assert.ok(sent.some((entry) => entry.payload?.content?.includes("LocalAI startup completed")));
   assert.ok(sent.some((entry) => entry.channelId === "updates-channel" && entry.payload?.embeds?.[0]?.title === "What’s new on Scriptarr"));
-  assert.ok(sent.some((entry) => entry.payload?.content.includes("https://pax-kun.com/myrequests")));
-  assert.ok(sent.some((entry) => entry.payload?.embeds?.[0]?.image?.url === "https://images.example/solo.jpg"));
   assert.deepEqual(acknowledged.sort(), [
     "follow:follow-1",
     "request:request-1",
