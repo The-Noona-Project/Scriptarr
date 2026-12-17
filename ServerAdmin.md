@@ -1515,3 +1515,5 @@ Use /strike flag for suggestions, /strike issue for a documented violation, /str
 Each game has its own ping role and channel. Disable legacy scheduled leaderboard posts when using the four permanent boards. New requests always require staff approval. Check held imports against original authors, membership, exact edition, safe rating and existing work before queueing. For uncertain dispatch, inspect the task by request ID and reconcile before any retry.
 
 With community access enabled, new public API requests return HTTP 201 and wait for staff review. A title that becomes available later also waits for review, even if automatic approval was previously enabled. Use the staff queue to confirm the edition and source. Approved external requests retain low priority.
+
+The four-hour request check also updates requests linked to existing bulk downloads. A linked request moves to Ready only after the matching task finishes and all its chapters are readable. Linking preserves the original queue position and worker assignment.

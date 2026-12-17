@@ -363,3 +363,5 @@ administration rights. Existing commands remain the controls for changing work.
 Reader access applies to sessions and personal keys. Members can use the appeal page after losing library access. Staff review new requests and confirm strikes separately from message actions.
 
 With community access enabled, new public API requests return HTTP 201 and wait for staff review. A title that becomes available later also waits for review, even if automatic approval was previously enabled. Use the staff queue to confirm the edition and source. Approved external requests retain low priority.
+
+The four-hour request check also updates requests linked to existing bulk downloads. A linked request moves to Ready only after the matching task finishes and all its chapters are readable. Linking preserves the original queue position and worker assignment.
