@@ -49,6 +49,7 @@ public class VpnService {
     private static final Duration STATUS_REFRESH_INTERVAL = Duration.ofSeconds(30);
     private static final Duration DISABLED_SETTINGS_GRACE = Duration.ofMinutes(5);
     private static final Duration RUNTIME_CHECK_INTERVAL = Duration.ofMinutes(1);
+    static final String BINARY_PROBE_TIMEOUT = "Raven VPN binary probe timed out; executable availability is unverified.";
     private static final int MAX_RECENT_LOG_LINES = 20;
     private static final int CONNECT_ATTEMPTS = 3;
 
@@ -113,6 +114,10 @@ public class VpnService {
             throw new IllegalStateException(lastError);
         }
         String runtimeProblem = vpnRuntimeProblem();
+        // A slow --version probe (including a cached health check) must not fail a minute of queued titles.
+        if (BINARY_PROBE_TIMEOUT.equals(runtimeProblem) && !Thread.currentThread().isInterrupted()) {
+            runtimeProblem = refreshRuntimeProblem();
+        }
         if (!runtimeProblem.isBlank()) {
             lastError = runtimeProblem;
             throw new IllegalStateException(runtimeProblem);
@@ -474,8 +479,14 @@ public class VpnService {
         if (Duration.between(lastRuntimeCheckedAt, now).compareTo(RUNTIME_CHECK_INTERVAL) < 0) {
             return lastRuntimeCapable ? "" : lastRuntimeError;
         }
-        lastRuntimeCheckedAt = now;
+        return refreshRuntimeProblem();
+    }
+
+    /** @return the result of a fresh capability check under the connection lock */
+    private String refreshRuntimeProblem() {
         lastRuntimeError = detectVpnRuntimeProblem();
+        lastRuntimeCheckedAt = now();
+        if (lastRuntimeError.isBlank() && BINARY_PROBE_TIMEOUT.equals(lastError)) lastError = "";
         lastRuntimeCapable = lastRuntimeError.isBlank();
         return lastRuntimeError;
     }
@@ -534,7 +545,7 @@ public class VpnService {
             boolean finished = process.waitFor(2, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
-                binaryProbeError = "Raven VPN binary probe timed out; executable availability is unverified.";
+                binaryProbeError = BINARY_PROBE_TIMEOUT;
                 return false;
             }
             binaryProbeError = "Raven VPN binary probe exited unsuccessfully (exit " + process.exitValue() + ").";

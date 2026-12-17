@@ -1209,6 +1209,9 @@ The test stack uses:
   failed tunnel startup block downloads instead of silently falling back to direct traffic. Warden recreates Raven when
   its VPN device/capability flags drift; if your host cannot support TUN, leave VPN disabled or opt out of the runtime
   device flags with `SCRIPTARR_RAVEN_VPN_RUNTIME_DISABLED=true`.
+- An OpenVPN executable timeout from a health check triggers one fresh runtime check when protected work starts.
+  If the check times out again, inspect host storage and CPU load. Verify the VPN is protected before retrying
+  the original tasks. Keep the existing archive folders and queued request links intact.
 - `Armed / idle` in Settings means the VPN is enabled and ready but OpenVPN is not currently running because Raven
   connects lazily before protected download traffic. Use `Test VPN` to force a brokered connection check; a successful
   enabled test leaves the tunnel connected.

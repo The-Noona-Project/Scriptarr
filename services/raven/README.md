@@ -135,6 +135,9 @@ volume data exists, and page names default to padded numeric files like `001.jpg
 That naming contract is now profile-based by library type, so Moon admin can save different archive and page formats
 for manga, manhwa, manhua, webtoon, comic, and OEL downloads while Raven keeps one shared rescan and parser flow.
 
+If the OpenVPN executable check times out, downloads make one fresh capability check before reporting a failure.
+A second timeout keeps the download blocked. The existing tunnel and security requirements still apply.
+
 When Raven VPN is enabled through Moon admin, downloads now fail closed if Raven cannot safely load the settings,
 resolve the requested PIA profile, or complete the OpenVPN handshake. Raven still uses the existing simplified
 enable/region/credentials admin contract, but the runtime repairs missing PIA profile caches, validates downloaded

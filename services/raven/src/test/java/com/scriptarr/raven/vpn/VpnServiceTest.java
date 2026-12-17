@@ -344,6 +344,57 @@ class VpnServiceTest {
     }
 
     /**
+     * A transient probe timeout must not deny the next title, even if a health poll cached it.
+     * @param tempDir isolated profile directory
+     * @throws Exception when the fixture cannot be prepared
+     */
+    @Test
+    void transientProbeTimeoutGetsOneFreshCheckBeforeConnecting(@TempDir Path tempDir) throws Exception {
+        writeProfile(tempDir, "us_california.ovpn");
+        for (boolean cached : List.of(true, false)) {
+            TrackingVpnService service = enabledProbeFixture(tempDir);
+            service.runtimeResults.add(VpnService.BINARY_PROBE_TIMEOUT);
+            if (cached) {
+                assertEquals(false, service.status().get("protected"));
+                assertEquals(1, service.probeCount);
+            }
+            service.ensureConnectedIfEnabled();
+            assertEquals(2, service.probeCount);
+            assertEquals(1, service.startCount());
+            assertEquals(true, service.status().get("protected"));
+        }
+    }
+
+    /**
+     * Repeated timeouts and missing runtime capabilities still prevent network access.
+     * @param tempDir isolated profile directory
+     */
+    @Test
+    void probeRetriesAreBoundedAndFailClosed(@TempDir Path tempDir) {
+        TrackingVpnService service = enabledProbeFixture(tempDir);
+        service.runtimeResults.add(VpnService.BINARY_PROBE_TIMEOUT);
+        service.runtimeResults.add(VpnService.BINARY_PROBE_TIMEOUT);
+        service.runtimeResults.add("Missing NET_ADMIN");
+        assertThrows(IllegalStateException.class, service::ensureConnectedIfEnabled);
+        assertEquals(2, service.probeCount);
+        assertEquals(false, service.status().get("protected"));
+        assertThrows(IllegalStateException.class, service::ensureConnectedIfEnabled);
+        assertThrows(IllegalStateException.class, service::ensureConnectedIfEnabled);
+        assertEquals(3, service.probeCount);
+        assertEquals(0, service.startCount());
+    }
+
+    /** @param root temporary data root @return enabled test service with simulated OpenVPN */
+    private TrackingVpnService enabledProbeFixture(Path root) {
+        FakeRavenBrokerClient client = new FakeRavenBrokerClient();
+        ScriptarrLogger log = mock(ScriptarrLogger.class);
+        when(log.getDownloadsRoot()).thenReturn(root);
+        client.setSetting("raven.vpn", Map.of("enabled", true, "region", "us_california", "piaUsername", "fixture"));
+        client.setSecret("raven.vpn.piaPassword", "fixture");
+        return new TrackingVpnService(new RavenSettingsService(client, log, List.of()), log);
+    }
+
+    /**
      * Verify a fresh last-known disabled state allows direct downloads during a
      * short broker outage.
      *
@@ -503,6 +554,8 @@ class VpnServiceTest {
         Path profilePath = tempDir.resolve("vpn").resolve("pia").resolve("profiles").resolve(fileName);
         Files.createDirectories(profilePath.getParent());
         Files.writeString(profilePath, "client");
+        // A missing archive forces a real provider download even with an extracted profile.
+        writeProfileArchive(tempDir, Map.of(fileName, "client"));
     }
 
     private void writeProfileArchive(Path tempDir, Map<String, String> entries) throws IOException {
@@ -524,6 +577,8 @@ class VpnServiceTest {
         private final String processOutput;
         private final boolean alive;
         private final String runtimeProblem;
+        private final java.util.Queue<String> runtimeResults = new java.util.ArrayDeque<>();
+        private int probeCount;
         private final AtomicInteger startCount = new AtomicInteger();
         private Instant currentInstant = Instant.parse("2026-01-01T00:00:00Z");
         private String lastProfileName = "";
@@ -559,7 +614,8 @@ class VpnServiceTest {
 
         @Override
         protected String detectVpnRuntimeProblem() {
-            return runtimeProblem;
+            probeCount++;
+            return runtimeResults.isEmpty() ? runtimeProblem : runtimeResults.remove();
         }
 
         @Override
