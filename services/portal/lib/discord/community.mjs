@@ -160,7 +160,7 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
     if(stopped||busy||!sage.community||!getClient()?.guilds)return;
     busy=true;
     try{
-      const config=await call("config");policy=config.enabled?config.policy:null;
+      const config=await call("config");policy=config.enabled===false?null:config.policy||undefined;
       if(!policy)return;
       const {jobs}=await sync();
       for(const job of jobs)await deliver(job).catch(()=>logger?.warn?.("Community delivery pending.",{job:job.id}));
@@ -177,7 +177,14 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
     }catch{logger?.warn?.("Community reconciliation deferred.");}finally{busy=false;}
   };
   return {handle,register(map){for(const definition of definitions)map.set(definition.name,{definition,execute:staff});},
-    games(settings){return !policy?settings:{...settings,trivia:{...settings.trivia,gameChannels:games.map(k=>policy.channels[k]),leaderboardAfterRound:false,leaderboardSchedules:{daily:false,weekly:false,monthly:false}}};},
+    games(settings){
+      // Only an explicitly disabled community may use the legacy single-channel alert role.
+      if(policy===null)return settings;
+      const routes=Object.fromEntries(games.map(k=>[k,{channel:policy?.channels?.[k],role:policy?.roles?.[k]}]));
+      return {...settings,trivia:{...settings.trivia,gameAlerts:routes,
+        gameChannels:games.map(k=>routes[k].channel).filter(Boolean),
+        leaderboardAfterRound:false,leaderboardSchedules:{daily:false,weekly:false,monthly:false}}};
+    },
     async start(){stopped=false;await poll();clearInterval(timer);timer=setInterval(poll,60000);timer.unref?.();},
-    stop(){stopped=true;clearInterval(timer);renders.clear();}};
+    stop(){stopped=true;policy=undefined;clearInterval(timer);renders.clear();}};
 }
