@@ -1538,3 +1538,5 @@ Overview, Library, Downloads, Conversions, Requests, Discord, Users, Settings an
 - **Profile** loads personal key controls only on their tab. Secrets appear on creation only. Replacement preserves the previous credential until explicit revocation. Account capability changes also affect personal keys.
 
 Deploy storage before broker routes, then the Discord runtime and website. The pause control remains hidden until the download coordinator advertises support. Keep active jobs and existing worker pins during a rolling update.
+
+History shows parent job summaries alongside live title work. Profile banner visibility is a browser preference.

@@ -364,3 +364,5 @@ Open **Profile → Activity** for your recent covers, chapter history and readin
 Open **API Keys** when you need a personal key. Your current permissions apply to these keys. Copy a new key immediately. To rotate one, select **Manage → Replace**, update your app, check it works, then revoke the old key. Closing the page hides the secret. It does not revoke either key.
 
 Admin groups tools by job. Overview shows current work. Downloads handles source queues, bulk runs and recovery. Conversions shows WebP workers and capacity. Library lets you review selected editions and retry incomplete publication. Requests keeps each approval separate. Users explains website and Discord access. Discord includes a preview of server changes.
+
+Preferences also lets you hide recently read artwork in your banner on this browser.

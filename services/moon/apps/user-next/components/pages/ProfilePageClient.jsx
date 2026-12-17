@@ -4,7 +4,7 @@
  * @file Tabbed profile hub for Moon's Next user shell.
  */
 
-import {useState} from "react";
+import {useEffect, useState} from "react";
 import dynamic from "next/dynamic";
 import {useMoonChrome} from "../MoonChromeContext.jsx";
 import {AuthRequiredView, ErrorView, LoadingView} from "../StateView.jsx";
@@ -19,10 +19,6 @@ import CoverImage from "../CoverImage.jsx";
 import "../../app/profile.css";
 const PersonalKeys = dynamic(() => import("./PersonalKeys.jsx"), {ssr: false});
 
-const StylePanel = dynamic(() => import("../OnceStylePanel.jsx"), {
-  ssr: false,
-  loading: () => <div className="moon-reader-empty">Loading presentation controls.</div>,
-});
 
 const PROFILE_TABS = Object.freeze([
   {id: "overview", label: "Activity"},
@@ -69,6 +65,10 @@ export const ProfilePageClient = ({initialTab}) => {
   } = useMoonChrome();
   const siteName = branding?.siteName || "Scriptarr";
   const activeTab = initialTab;
+  const [showCovers, setShowCovers] = useState(true);
+  useEffect(() => {
+    try { setShowCovers(localStorage.getItem("profile.hideArtwork") !== "yes"); } catch {}
+  }, []);
   const [installPending, setInstallPending] = useState(false);
   const {loading, error, status, data, refresh} = useMoonJson(auth ? "/api/moon-v3/user/profile" : null, {
     enabled: Boolean(auth),
@@ -109,11 +109,15 @@ export const ProfilePageClient = ({initialTab}) => {
     <div className="pk-split">
       <ReaderDefaults tags={tagPreferences} refresh={refresh} />
       <section className="moon-profile-card">
-        <h3>Style panel</h3>
-        <p className="moon-muted">
-          Adjust local presentation preferences for this browser without affecting the rest of the server.
-        </p>
-        <StylePanel />
+        <h3>Profile appearance</h3>
+        <label className="pk-line">
+          <input type="checkbox" checked={showCovers} onChange={event => {
+            const show = event.target.checked;
+            setShowCovers(show);
+            try { localStorage.setItem("profile.hideArtwork", show ? "no" : "yes"); } catch {}
+          }} />
+          Show recently read covers in my banner on this browser
+        </label>
       </section>
       {installAvailable ? (
         <section className="moon-profile-card">
@@ -189,7 +193,7 @@ export const ProfilePageClient = ({initialTab}) => {
           </small>
         </div>
         <div className="pk-strip" aria-hidden="true">
-          {covers.map((x) => (
+          {showCovers && covers.map((x) => (
             <span key={x.titleId}>
               <CoverImage title={x.title} coverUrl={x.coverUrl} />
             </span>
