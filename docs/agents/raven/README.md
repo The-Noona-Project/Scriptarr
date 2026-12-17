@@ -225,6 +225,8 @@ Staging uses a SHA-256 identity of the complete ordered page URL array; changed 
 - The v1 ingest encoder is FFmpeg `av1_nvenc`. NVIDIA runtime checks are required for AVIF ingest when the profile or
   AVIF env requires it, but missing hardware should degrade the ingest surface with `hardware_missing` instead of
   failing the whole Raven service.
+- A cached or fresh OpenVPN executable timeout permits one fresh capability probe under the connection lock before
+  protected work. Health polling keeps the regular cache. Other failures stay terminal for the check.
 - Raven VPN should fail closed when enabled. Settings reads use only a short fresh-disabled cache grace, runtime checks
   must verify TUN/NET_ADMIN/OpenVPN support, and reconnect logic must re-check the tunnel before chapter/page-heavy
   phases instead of assuming an existing process is still valid. Enabled idle VPN state should be reported as `armed`
