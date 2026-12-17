@@ -52,3 +52,7 @@ Portal checks the channel and actor on each staff action. A send attempt is pers
 Only definitive rejections allow a fresh send. Unknown outcomes reconcile by nonce or matching Noona message.
 Persist channel and message IDs before acknowledgement. Edit the same staff card on recovery.
 Keep the public posted SHA distinct from the silent processing baseline.
+Keep original highlights on the review decision. Combine only adjacent text with the same validator as
+public posts, or freeze ordered groups of three at approval. Each subsequent group gets a fresh delivery
+ID after the previous receipt, with no inherited lease or attempt. Keep the verified range pending until
+the final receipt. Private pages and edits must recheck the original staff message, version and permissions.

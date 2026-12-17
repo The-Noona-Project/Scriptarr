@@ -1,7 +1,7 @@
 /** Private review and Discord delivery share the discovery record's revision fence. */
 import {randomUUID} from "node:crypto";
 import {canReadDiscordOperations} from "@scriptarr/access";
-import {checkedNotes, complete, fail, identity, incident, mutate, readNews, resolveIncident, retryTime} from "./announcementState.mjs";
+import {checkedNotes, combinedNotes, complete, fail, identity, incident, mutate, readNews, resolveIncident, retryTime} from "./announcementState.mjs";
 import {readPortalDiscordSettings} from "./portalDiscordSettings.mjs";
 
 function due(item, now) {
@@ -29,7 +29,9 @@ function review(news, state, settings, input, now) {
   if (!alert || alert.status !== "open" || alert.id !== input.id || alert.version !== input.version ||
       alert.channelId !== input.channelId || !alert.messageId || alert.messageId !== input.messageId ||
       alert.sentVersion !== input.version) fail("This review has changed.");
-  if (action === "preview") return {notes: draft?.notes || [], reason: alert.reason};
+  const notes = draft?.notes || [];
+  if (action === "preview") return {notes, combined: combinedNotes(notes), reason: alert.reason, editable: draft?.phase === "review"};
+  let posts;
   if (action === "retry") {
     if (draft && draft.phase !== "ready") fail("Review the draft first.");
     const target = draft || news;
@@ -40,19 +42,28 @@ function review(news, state, settings, input, now) {
     if (draft?.phase !== "review" || draft.attemptedAt || draft.messageId) fail("No editable draft.");
     if (action === "maintenance") complete(news, state, draft, now, true);
     else if (action === "edit") {
-      draft.notes = checkedNotes(input.notes);
+      const page = input.page ?? 0;
+      if (!Number.isSafeInteger(page) || page < 0 || page >= Math.max(1, Math.ceil(notes.length / 3))) fail("This review has changed.");
+      // A modal can only replace the three lines it actually displayed.
+      draft.notes.splice(page * 3, 3, ...checkedNotes(input.notes));
       draft.version++;
       alert.version++;
-    } else if (action === "approve") {
-      checkedNotes(draft.notes);
+    } else if (action === "approve" || action === "split") {
+      if (!notes.length) fail("Add highlights before approving.", 400);
+      const parts = [];
+      for (let i = 0; i < notes.length; i += 3) parts.push(checkedNotes(notes.slice(i, i + 3)));
+      const combined = action === "approve" && combinedNotes(notes);
+      posts = combined ? [checkedNotes(combined)] : parts;
+      draft.notes = posts[0];
+      if (posts.length > 1) draft.series = {root: draft.id, part: 1, total: posts.length, remaining: posts.slice(1)};
       draft.phase = "approved";
       draft.approvedAt = new Date(now).toISOString();
       resolveIncident(news);
     } else fail("Unknown action.", 400);
   }
   news.decisions.push({id: alert.id, version: input.version, actor: actor.discordUserId, action,
-    at: new Date(now).toISOString(), sha: draft?.sha, notes: draft?.notes});
-  return {saved: true};
+    at: new Date(now).toISOString(), sha: draft?.sha, notes, posts});
+  return {saved: true, postCount: posts?.length};
 }
 
 /** Apply one versioned review or fenced delivery transition. */
@@ -88,6 +99,8 @@ export async function announcementAction(vault, action, input, now = Date.now())
       return {channelId, guildId: settings.guildId, messageId: item.messageId, claim: item.lease.key,
         phase, nonce: identity(item.id + ":" + channelId), attemptedAt: item.attemptedAt,
         status: item.status, reason: item.reason, editable: staff && news.draft?.phase === "review",
+        combined: staff && news.draft?.phase === "review" ? combinedNotes(news.draft.notes) : undefined,
+        part: item.series?.part, parts: item.series?.total,
         notes: (staff ? news.draft?.notes : item.notes) || []};
     }
     if (!item.lease || item.lease.key !== input.claim || item.lease.version !== input.version ||

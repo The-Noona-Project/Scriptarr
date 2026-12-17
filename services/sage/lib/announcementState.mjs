@@ -17,10 +17,35 @@ export function checkedNotes(notes) {
   if (!Array.isArray(notes) || !notes.length || notes.length > 3) fail("Use one to three highlights.", 400);
   return notes.map(value => {
     const text = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
-    if (text.length < 10 || text.length > 320 || /[<>@\x60]|https?:|www\.|\[[^\]]*\]\(|\b(?:[0-9a-f]{7,40}|docker|github|scriptarr|moon|raven|sage|vault|portal|warden|oracle|localai|sha|commit|localhost|telemetry|firewall|webhook|token|api key)\b|\d+\.\d+\.\d+\.\d+/i.test(text)
+    if (text.length < 10 || text.length > 320) fail("Each highlight needs 10 to 320 characters.", 400);
+    if (/[<>@\x60]|https?:|www\.|\[[^\]]*\]\(|\b(?:[0-9a-f]{7,40}|docker|github|scriptarr|moon|raven|sage|vault|portal|warden|oracle|localai|sha|commit|localhost|telemetry|firewall|webhook|token|api key)\b|\d+\.\d+\.\d+\.\d+/i.test(text)
       || !validateGithubUpdateSummary("**What changed**\n- " + text).ok) fail("Use plain, reader-facing wording without technical details, links or mentions.", 400);
     return text;
   });
+}
+
+/** Find three balanced bullets without rewriting, dropping or reordering any text.
+ * @param {string[]} notes Validated individual highlights.
+ * @returns {string[]|null} Exact combined preview or null when separate posts are required.
+ */
+export function combinedNotes(notes) {
+  if (notes.length <= 3) return notes;
+  if (notes.length > 87 || notes.join(" ").length > 962) return null;
+  let best = null, limit = 321;
+  for (let i = 1; i < notes.length - 1; i++) {
+    for (let j = i + 1; j < notes.length; j++) {
+      const groups = [notes.slice(0, i), notes.slice(i, j), notes.slice(j)].map(group => group.join(" "));
+      const longest = Math.max(...groups.map(line => line.length));
+      if (longest >= limit) continue;
+      try {
+        best = checkedNotes(groups);
+        limit = longest;
+      } catch (error) {
+        if (error.status !== 400) throw error;
+      }
+    }
+  }
+  return best;
 }
 
 /** Load a detached copy of the shared state. */
@@ -75,15 +100,27 @@ export function complete(news, state, draft, now, skipped = false) {
   const receipt = {id: draft.id, baseFullSha: draft.base, latestFullSha: draft.sha, latestSha: draft.sha.slice(0, 12),
     channelId: draft.channelId, messageId: draft.messageId, commitCount: draft.count, updatedAt: at,
     status: skipped ? "maintenance" : "posted", compareUrl: draft.compareUrl};
+  const series = draft.series;
+  if (series) Object.assign(receipt, {part: series.part, parts: series.total, notes: draft.notes});
   if (skipped) state.latestSkipped = {...receipt, skippedAt: at};
   else {
     if (!draft.messageId) fail("A Discord receipt is required.");
-    state.lastPostedSha = draft.sha;
+    if (!series?.remaining.length) state.lastPostedSha = draft.sha;
     state.lastPostedAt = at;
     state.latestPosted = {...receipt, postedAt: at, summary: draft.notes.join("\n")};
   }
-  state.lastBaselineSha = draft.sha;
   news.receipts.push(receipt);
+  if (series?.remaining.length) {
+    const [notes, ...remaining] = series.remaining;
+    const part = series.part + 1;
+    // Start a new delivery with its own nonce and no inherited send or lease evidence.
+    news.draft = {id: series.root + ":" + part, channelId: draft.channelId, sha: draft.sha, base: draft.base,
+      count: draft.count, compareUrl: draft.compareUrl, createdAt: draft.createdAt, version: 1,
+      phase: "approved", approvedAt: at, notes, series: {...series, part, remaining}};
+    resolveIncident(news);
+    return;
+  }
+  state.lastBaselineSha = draft.sha;
   const end = news.releases.findIndex(r => r.sha === draft.sha);
   if (end < 0) fail("Unknown deployment.");
   news.releases.splice(0, end + 1);

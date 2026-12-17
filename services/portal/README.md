@@ -192,6 +192,8 @@ Role choices and new follows check current server membership even when member ga
 Noona posts verified community news with links to the website and library. Configure the public destination
 and a private, staff-only review channel in Discord settings. Moderators can preview and edit drafts,
 approve for the next scheduled window, mark maintenance only, or retry a failed check.
+For larger drafts, **Review highlights** lets staff page through and edit groups of three.
+Choose one combined post when the full wording fits or approve separate posts for successive windows.
 Delivery retries look for an existing Discord message before proceeding.
 Portal now also DMs blocked duplicate requesters when they are attached to the hidden ready-notify waitlist, DMs
 waitlisted users again when the title becomes ready, DMs unavailable requesters when a source appears and the request
