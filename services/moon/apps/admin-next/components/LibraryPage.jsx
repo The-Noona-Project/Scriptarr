@@ -5,6 +5,7 @@
  */
 
 import {useDeferredValue, useMemo, useState} from "react";
+import LibraryRepairs from "./LibraryRepairs.jsx";
 import {hasAdminGrant} from "../lib/access.js";
 import {requestJson, useAdminEventStaleness, useAdminJson} from "../lib/api.js";
 import {formatDate, normalizeString} from "../lib/format.js";
@@ -50,6 +51,7 @@ const titleCover = (title = {}) => {
  * @returns {import("react").ReactNode}
  */
 export const LibraryPage = ({user}) => {
+  const [picked,pick]=useState([]);
   const [query, setQuery] = useState("");
   const [type, setType] = useState("");
   const [ingestStatus, setIngestStatus] = useState("");
@@ -217,11 +219,14 @@ export const LibraryPage = ({user}) => {
             <button className="admin-button ghost small" type="button" disabled={!pageInfo.hasMore} onClick={() => setCursor(normalizeString(pageInfo.nextCursor))}>Next page</button>
           </div>
         </div>
+        {hasAdminGrant(user,"wanted")&&<a href="/admin/wanted/missing-content">Review missing chapters and damaged pages →</a>}
+        {visibleTitles.some(t=>picked.includes(t.id))&&<LibraryRepairs key={picked.join(",")+endpoint+ingestStatus} titles={visibleTitles.filter(t=>picked.includes(t.id))} clear={()=>pick([])} refresh={refresh} user={user}/>}
         <AdminDenseTable
           rows={visibleTitles}
           empty="No library titles match those filters."
           getKey={(row) => normalizeString(row.id)}
           columns={[
+            {key:"select",label:"Select",render:row=><input type="checkbox" aria-label={"Select "+row.title} checked={picked.includes(row.id)} disabled={!picked.includes(row.id)&&visibleTitles.filter(t=>picked.includes(t.id)).length>=10} onChange={e=>pick(visibleTitles.filter(t=>t.id===row.id?e.target.checked:picked.includes(t.id)).map(t=>t.id))}/>},
             {key: "title", label: "Title", render: (row) => (
               <div className="admin-library-title-cell">
                 {titleCover(row)}

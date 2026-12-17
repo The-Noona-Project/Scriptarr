@@ -356,3 +356,11 @@ Discord settings include a private review channel for site news. Check Community
 ### Membership
 
 Use **My Requests** to submit an edition for staff review or track an existing request. Discord sign-in remains available at **/appeal** even if the account has lost library access.
+
+## Profile and admin tools
+
+Open **Profile → Activity** for your recent covers, chapter history and reading totals. The graph uses UTC days. Preferences sets reader defaults by library. Notifications controls chapter DMs for individual follows and the default for future follows.
+
+Open **API Keys** when you need a personal key. Your current permissions apply to these keys. Copy a new key immediately. To rotate one, select **Manage → Replace**, update your app, check it works, then revoke the old key. Closing the page hides the secret. It does not revoke either key.
+
+Admin groups tools by job. Overview shows current work. Downloads handles source queues, bulk runs and recovery. Conversions shows WebP workers and capacity. Library lets you review selected editions and retry incomplete publication. Requests keeps each approval separate. Users explains website and Discord access. Discord includes a preview of server changes.

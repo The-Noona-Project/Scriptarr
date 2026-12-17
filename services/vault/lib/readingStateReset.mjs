@@ -1,5 +1,6 @@
 /** @file Reading-only resets and generation fencing, independent of catalogue maintenance. */
 import {randomUUID} from "node:crypto";
+import {profileActivity} from "./profileActivity.mjs";
 const GENERATION = "moon.reader.generation";
 const BOOKMARKS = "moon.reader.bookmarks.";
 const WRITES = ["upsertProgress", "deleteProgress", "markTitleRead", "markTitleUnread", "markChapterRead", "markChapterUnread"];
@@ -48,6 +49,7 @@ export const withReadingStateReset = (store, {pool, state}) => {
   };
   const wrapped = {...store,
     getReadingGeneration: () => generation(),
+    profileActivity:(user, query)=>profileActivity({pool,store},user,query),
     async getHomeReadingState(discordUserId) {
       if(!pool) {
         const progress=(await store.getProgressByUser(discordUserId)).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,8);

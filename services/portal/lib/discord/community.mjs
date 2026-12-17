@@ -22,7 +22,7 @@ const membership=(m,p)=>{
   const has=id=>m.roles.cache.has(id);
   const admin=m.id===p.owner||p.admins.some(has)||m.permissions.has("Administrator");
   const mod=p.mods.some(has);
-  return {reader:has(p.reader),admin,mod,staff:admin||mod||p.helpers.some(has)};
+  return {username:m.user?.username,reader:has(p.reader),admin,mod,staff:admin||mod||p.helpers.some(has)};
 };
 /** Keep the existing bot connection and rotate the same four scoreboard messages. */
 export function createCommunity({sage,getClient,logger,publicBaseUrl}){

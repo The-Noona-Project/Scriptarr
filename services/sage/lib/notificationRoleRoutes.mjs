@@ -65,7 +65,8 @@ export const registerNotificationRoleRoutes = (app, {vaultClient: vault, config,
     })));
   }
   if (requireUser) app.post("/api/moon-v3/admin/discord/notification-roles/reconcile", (req, res, next) => requireUser(req, res, next),
-    requireAdminGrant("discord", "write"), wrap(async () => {
+    requireAdminGrant("discord", "write"), wrap(async req => {
+      if(req.authMethod==="api-key"||!(req.user?.isOwner||req.user?.role==="owner")) throw Object.assign(new Error("Owner session required."),{status:403});
       const result = await serviceJson(config.portalBaseUrl, "/api/runtime/discord/notification-roles/reconcile", {method: "POST", body: {}, timeoutMs: 60000});
       if (!result.ok) throw Object.assign(new Error(result.payload?.error || "Notification-role setup failed."), {status: result.status || 503});
       return result.payload;

@@ -30,6 +30,7 @@ const summarizeTitle = (title = {}) => ({
   coverUrl: normalizeString(title.coverUrl),
   latestChapter: normalizeString(title.latestChapter),
   chapterLabel: normalizeString(title.userState?.chapterLabel, normalizeString(title.latestChapter)),
+  readerTarget:title.readerTarget||title.userState?.readerTarget||null,
   positionRatio: Number(title.userState?.positionRatio || 0),
   unreadAvailableCount: Number(title.userState?.unreadAvailableCount || 0),
   lastActivityAt: normalizeString(title.userState?.lastActivityAt, normalizeString(title.updatedAt)),
@@ -169,7 +170,7 @@ export const buildMoonProfilePayload = ({
       dislikedTagCount: dislikedTags.length
     },
     overview: {
-      bookshelfPreview: bookshelf.slice(0, 4),
+      bookshelfPreview: bookshelf.slice(0, 5),
       requestPreview: sortByTimestamp(normalizedRequests, (request) => parseTimestamp(request.updatedAt || request.createdAt)).slice(0, 4),
       followingPreview: followingTitles.slice(0, 4)
     },

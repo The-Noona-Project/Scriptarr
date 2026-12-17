@@ -74,12 +74,17 @@ export const buildAdminLibraryTitlePath = (typeSlug, titleId) =>
  *
  * @returns {{label: string, routes: AdminRoute[]}[]}
  */
-export const getAdminNavigationGroups = () => ["Manage", "Monitor", "Activity", "Wanted", "Community", "System"]
-  .map((label) => ({
-    label,
-    routes: adminRoutes.filter((route) => route.group === label && !route.hidden)
-  }))
-  .filter((group) => group.routes.length > 0);
+export const getAdminNavigationGroups = () => Object.entries({
+  Overview: ["overview"],
+  Library: ["library", "add", "wanted-metadata", "wanted-missing", "import", "calendar"],
+  Downloads: ["activity-queue", "activity-history", "activity-blocklist"],
+  Conversions: ["ingest"],
+  Requests: ["requests"],
+  Discord: ["discord"],
+  Users: ["users"],
+  Settings: ["settings", "mediamanagement", "system-api"],
+  System: ["system-status", "system-tasks", "system-ai", "system-updates", "system-events", "system-logs"]
+}).map(([label, ids]) => ({label, routes: ids.map(id => adminRoutes.find(route => route.id === id)).filter(Boolean)}));
 
 /**
  * Resolve an admin pathname into a known admin route.

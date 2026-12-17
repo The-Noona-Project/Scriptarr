@@ -4,7 +4,7 @@
  * @file Generic data-backed admin pages for the Next Moon admin app.
  */
 
-import {useMemo} from "react";
+import {useMemo,useState} from "react";
 import {useAdminEventStaleness, useAdminJson} from "../lib/api.js";
 import {buildAdminLibraryTitlePath} from "../lib/routes.js";
 import {formatDate, normalizeString} from "../lib/format.js";
@@ -208,7 +208,8 @@ const JsonSummary = ({payload}) => (
  * @returns {import("react").ReactNode}
  */
 export const AdminDataPage = ({route}) => {
-  const endpoint = endpointForRoute(route);
+  const [page,setPage] = useState(1);
+  const endpoint = endpointForRoute(route)+(route.id.startsWith("activity-")?"?page="+page:"");
   const {loading, refreshing, error, data, refresh} = useAdminJson(endpoint, {
     enabled: Boolean(endpoint),
     fallback: {}
@@ -284,13 +285,13 @@ export const AdminDataPage = ({route}) => {
         </div>
         {records.length ? (
           <div className="admin-record-grid">
-            {records.slice(0, 80).map((record, index) => (
+            {records.map((record, index) => (
               <RecordCard route={route} record={record} key={normalizeString(record.id || record.taskId || record.eventId || record.discordUserId, `${route.id}-${index}`)} />
             ))}
           </div>
         ) : <div className="admin-empty">Nothing is waiting here right now.</div>}
       </section>
-      <JsonSummary payload={data} />
+      {data?.total>data.pageSize && <div className="ops-row"><button className="admin-button" disabled={page===1} onClick={()=>setPage(page-1)}>Previous</button><span>Page {page} of {Math.ceil(data.total/data.pageSize)}</span><button className="admin-button" disabled={page*data.pageSize>=data.total} onClick={()=>setPage(page+1)}>Next</button></div>}
     </>
   );
 };

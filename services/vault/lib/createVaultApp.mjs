@@ -532,6 +532,7 @@ export const createVaultApp = async ({
   });
 
   app.get("/api/service/reading-state/generation", async (_req,res) => res.json({generation:await store.getReadingGeneration()}));
+  app.get("/api/service/reading-state/activity/:discordUserId",async(req,res)=>res.json(await store.profileActivity(req.params.discordUserId,req.query)));
   app.get("/api/service/reading-state/home/:discordUserId",async(req,res)=>res.json(await store.getHomeReadingState(req.params.discordUserId)));
   app.get("/api/service/reading-state/reset/preview", async (_req,res) => res.json(await store.previewReadingReset()));
   app.post("/api/service/reading-state/reset", requireJson, async (req,res) => res.json(await store.executeReadingReset(req.body)));

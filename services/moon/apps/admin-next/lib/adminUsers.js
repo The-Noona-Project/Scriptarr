@@ -127,6 +127,7 @@ export const filterUsers = (users = [], {query = "", filter = "all"} = {}) => {
   const normalizedQuery = normalizeString(query).toLowerCase();
   return normalizeArray(users)
     .filter((user) => {
+      if (filter.startsWith("sync:")) return user.membership?.status===filter.slice(5);
       if (filter === "owners") {
         return user.isOwner || user.role === "owner";
       }

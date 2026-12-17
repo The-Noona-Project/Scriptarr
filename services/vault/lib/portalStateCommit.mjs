@@ -9,7 +9,7 @@ const keys = new Set(["portal.community", "portal.githubUpdateDigest", "portal.t
  * @returns {object} Conflict or committed setting row.
  */
 export const preparePortalStateCommit = (key, expectedRevision, value, current) => {
-  if (!keys.has(key) || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0
+  if ((!keys.has(key) && !/^request-review\.[a-zA-Z0-9_-]{1,80}$/.test(key)) || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0
     || !value || typeof value !== "object" || Array.isArray(value)) {
     throw Object.assign(new Error("Invalid Discord state commit."), {status: 400});
   }

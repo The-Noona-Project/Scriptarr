@@ -169,3 +169,7 @@ the final summary remains paused and needs recovery.
 
 
 See [Discord AI ownership](../discord-ai.md) for conversation, recommendations, moderation and delivery invariants.
+
+## Discord editing
+
+serverEditor binds a single reviewed operation to a guild snapshot, request identity and proposed fields. Check hierarchy and allowed permission names again before applying. Reject stale previews and keep deletion outside this service. Publish usernames with the existing membership sync and match only on Discord ID.

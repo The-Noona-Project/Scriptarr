@@ -1,4 +1,5 @@
 "use client";
+import MemberSecurity from "./MemberSecurity.jsx";
 
 /**
  * @file Purpose-built Users access-control page for Moon admin.
@@ -81,6 +82,7 @@ const GrantMatrix = ({domains, draft, disabled, onChange}) => (
  */
 export const UsersPage = ({user}) => {
   const canRoot = hasAdminGrant(user, "users", "root");
+  const [tab,openTab]=useState("Members");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [selectedUserId, setSelectedUserId] = useState("");
@@ -138,6 +140,7 @@ export const UsersPage = ({user}) => {
       return;
     }
     setBusy("user-groups");
+    if(!window.confirm("Change "+selectedUser.username+" from "+selectedUser.groups.map(g=>g.name).join(", ")+" to "+groups.filter(g=>selectedGroupIds.includes(g.id)).map(g=>g.name).join(", ")+"?")){setBusy("");return}
     const result = await requestJson(`/api/moon/v3/admin/users/${encodeURIComponent(userRowKey(selectedUser))}/groups`, {
       method: "PUT",
       json: {groupIds: selectedGroupIds}
@@ -245,7 +248,7 @@ export const UsersPage = ({user}) => {
             <span>Filter</span>
             <select value={filter} onChange={(event) => setFilter(event.target.value)}>
               <option value="all">All</option>
-              <option value="owners">Owners</option>
+              {["Linked","Website only","Discord only","Departed","Sync stale"].map(label=><option key={label} value={"sync:"+label}>{label}</option>)}<option value="owners">Owners</option>
               <option value="admins">Admins</option>
               <option value="readers">Readers</option>
               <option value="noona-chat">Noona Chat</option>
@@ -255,8 +258,10 @@ export const UsersPage = ({user}) => {
         </AdminFilterBar>
       </section>
 
-      <section className="admin-users-layout">
-        <article className="admin-panel">
+      <nav className="ops-tabs">{["Members","Groups","Permissions","Audit log"].map(label=><button key={label} aria-current={tab===label?"page":undefined} onClick={()=>{openTab(label);setSelectedUserId("")}}>{label}</button>)}</nav>
+      {tab==="Permissions"&&<section className="ops-panel ops-scroll"><table className="ops-table"><thead><tr><th>Group</th><th>Capabilities</th><th>Admin grants</th></tr></thead><tbody>{groups.map(g=><tr key={g.id}><td>{g.name}</td><td>{g.permissions?.join(", ")}</td><td>{Object.entries(g.adminGrants||{}).map(([k,v])=>k+" ("+v+")").join(", ")}</td></tr>)}</tbody></table></section>}
+      <section className="ops-stack">
+        <article hidden={tab!=="Members"} className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Directory</div>
@@ -269,7 +274,7 @@ export const UsersPage = ({user}) => {
             selectedKey={selectedUserId}
             onRowClick={(row) => setSelectedUserId(userRowKey(row))}
             columns={[
-              {key: "username", label: "User", render: (row) => <strong>{formatDisplayValue(row.username, "Unknown")}</strong>},
+              {key:"sync",label:"Discord",render:row=>row.membership?.status||"Unknown"},{key:"site",label:"Website",render:row=>row.membership?.access||"Unknown"},{key: "username", label: "User", render: (row) => <strong>{formatDisplayValue(row.username, "Unknown")}</strong>},
               {key: "role", label: "Access", render: (row) => <AdminStatusBadge tone={accessTone(row)}>{formatDisplayValue(row.accessSummary?.label, row.role)}</AdminStatusBadge>},
               {key: "noona", label: "Noona", render: noonaChatBadge},
               {key: "groups", label: "Groups", render: groupNames},
@@ -279,7 +284,7 @@ export const UsersPage = ({user}) => {
           />
         </article>
 
-        <article className="admin-panel">
+        <article hidden={tab!=="Groups"} className="admin-panel">
           <div className="admin-section-heading">
             <div>
               <div className="admin-kicker">Groups</div>
@@ -306,7 +311,7 @@ export const UsersPage = ({user}) => {
         </article>
       </section>
 
-      <section className="admin-panel">
+      <section hidden={tab!=="Audit log"} className="admin-panel">
         <div className="admin-section-heading">
           <div>
             <div className="admin-kicker">Audit</div>
@@ -341,6 +346,8 @@ export const UsersPage = ({user}) => {
               <span><strong>Noona Chat</strong>{hasNoonaChatAccess(selectedUser) ? "Allowed" : "Not allowed"}</span>
               <span><strong>Updated</strong>{formatDate(selectedUser.updatedAt)}</span>
             </div>
+            <MemberSecurity key={selectedUserId} account={selectedUser} user={user} groups={groups} selection={selectedGroupIds}/>
+            {selectedUser.membership?.hasAccount!==false&&<>
             <div className="admin-checkbox-grid">
               {groups.map((group) => (
                 <label key={group.id}>
@@ -358,6 +365,7 @@ export const UsersPage = ({user}) => {
               <button className="admin-button solid" type="button" disabled={!canRoot || selectedUser.isOwner || selectedUser.role === "owner" || busy === "user-groups"} onClick={() => void saveUserGroups()}>Save groups</button>
               <button className="admin-button ghost danger" type="button" disabled={!canRoot || selectedUser.isOwner || selectedUser.role === "owner" || busy === "delete-user"} onClick={() => void deleteSelectedUser()}>Remove local access</button>
             </div>
+            </>}
             {(selectedUser.isOwner || selectedUser.role === "owner") ? <AdminActionBanner tone="warning">The bootstrap owner is protected from reassignment and removal.</AdminActionBanner> : null}
           </div>
         ) : null}

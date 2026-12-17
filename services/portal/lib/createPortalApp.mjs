@@ -103,6 +103,14 @@ export const createPortalApp = async ({
     await runtime.start();
     res.json(runtimeStatePayload());
   });
+  let editing=false;
+  app.post("/api/runtime/discord/editor",requireServiceToken(config,async(req,res)=>{
+    if(editing)return res.status(409).json({error:"Another edit is being checked."});
+    editing=true;
+    try{res.json(await runtime.serverEditor(req.body||{}))}
+    catch(error){res.status(409).json({error:error.name==="Error"?error.message:"Discord could not confirm this change. Refresh and reconcile."})}
+    finally{editing=false}
+  }));
   app.post("/api/runtime/discord/notification-roles/reconcile", requireServiceToken(config, async (_req, res) => {
     try {res.json(await runtime.reconcileNotificationRoles());}
     catch (error) {res.status(409).json({error: error.message || "Notification-role setup failed."});}

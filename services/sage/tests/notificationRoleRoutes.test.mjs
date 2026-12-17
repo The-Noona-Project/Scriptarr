@@ -16,7 +16,10 @@ test("notification role intents retain desired membership across lost responses,
   const app = express(); app.use(express.json());
   const requireService = services => (req, res, next) => {assert.deepEqual(services, ["scriptarr-portal"]); if (req.headers.authorization === "portal") next(); else res.sendStatus(403);};
   registerNotificationRoleRoutes(app, {vaultClient, config: {portalBaseUrl: "http://portal"}, requireService,
-    requireUser: (req, res, next) => {if (req.headers.authorization === "admin") next(); else res.sendStatus(401);},
+    requireUser: (req, res, next) => {if (!["admin","owner","key"].includes(req.headers.authorization)) return res.sendStatus(401);
+      req.user={isOwner:req.headers.authorization!=="admin"};
+      req.authMethod=req.headers.authorization==="key"?"api-key":"session";
+      next();},
     requireAdminGrant: (domain, level) => {assert.equal(domain, "discord"); assert.equal(level, "write"); return (_req, _res, next) => next();},
     async serviceJson(_base, path) {adminCalls++; assert.match(path, /notification-roles\/reconcile$/); return {ok: true, payload: {ok: true}};}});
   registerReaderEngagementRoutes(app, {vaultClient, config: {}, requireService});
@@ -45,6 +48,10 @@ test("notification role intents retain desired membership across lost responses,
   assert.equal((await post(setup, {})).body.settings.notificationRoleChannelId, "123");
   const enabled = settings.get("portal.discord"); enabled.notifications.readerActionsEnabled = true;
   assert.equal((await post(setup, {})).body.settings.readerActionsEnabled, true);
-  assert.equal((await post("/api/moon-v3/admin/discord/notification-roles/reconcile", {}, "admin")).status, 200); assert.equal(adminCalls, 1);
+  const reconcile = "/api/moon-v3/admin/discord/notification-roles/reconcile";
+  assert.equal((await post(reconcile, {}, "admin")).status, 403);
+  assert.equal((await post(reconcile, {}, "key")).status, 403);
+  assert.equal((await post(reconcile, {}, "owner")).status, 200);
+  assert.equal(adminCalls, 1);
   assert.equal((await post("/api/internal/portal/engagement/action", {discordUserId: "2", titleId: "title", action: "save"})).status, 403);
 });
