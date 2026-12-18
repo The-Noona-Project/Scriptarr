@@ -79,7 +79,7 @@ const convert = async (input, contentType, portrait = false) => {
  * Build a per-runtime derived cache. Callers must authenticate the current cover source first.
  * Reader fallback cache hits reauthorize the exact page through a current-identity status probe.
  * @param {{cacheDir: string, fetchImpl?: typeof fetch, now?: () => number}} options Cache dependencies.
- * @returns {(source: {titleId: string, coverUrl?: string, coverRevision?: string, fallbackPagePath?: string,
+ * @returns {(source: {titleId: string, coverUrl?: string, coverRevision?: string, fallbackPagePath?: string, redirect?: RequestRedirect,
  *   fetchFallback?: (path: string) => Promise<{status: number, headers: Record<string, string>, body: Buffer}>,
  *   authorizeFallback?: (path: string) => Promise<{status: number, headers: Record<string, string>, body: Buffer}>}) => Promise<object>}
  */
@@ -97,9 +97,9 @@ export const createCoverCache = ({cacheDir, fetchImpl = fetch, now = Date.now}) 
     try {await fs.writeFile(temporary, buffer); await fs.rename(temporary, file);}
     finally {await fs.rm(temporary, {force: true});}
   };
-  /** @param {string} url External metadata cover URL. @returns {Promise<{buffer: Buffer, inputBytes: number}>} Converted thumbnail. */
-  const fetchRemote = async (url) => {
-    const response = await fetchImpl(url, {signal: AbortSignal.timeout(TIMEOUT_MS),
+  /** @param {string} url External metadata cover URL. @param {RequestRedirect} redirect Redirect policy. @returns {Promise<{buffer: Buffer, inputBytes: number}>} Converted thumbnail. */
+  const fetchRemote = async (url, redirect) => {
+    const response = await fetchImpl(url, {redirect, signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: {Accept: "image/avif,image/webp,image/png,image/jpeg;q=0.9,*/*;q=0.2", "User-Agent": "Scriptarr cover cache"}});
     if (!response.ok) {await response.body?.cancel(); throw new Error("Cover fetch failed.");}
     const chunks = []; let bytes = 0;
@@ -111,7 +111,7 @@ export const createCoverCache = ({cacheDir, fetchImpl = fetch, now = Date.now}) 
     const input = Buffer.concat(chunks);
     return {buffer: await convert(input, response.headers.get("content-type")), inputBytes: input.length};
   };
-  return async ({titleId, coverUrl = "", coverRevision = "latest", fallbackPagePath = "", fetchFallback, authorizeFallback}) => {
+  return async ({titleId, coverUrl = "", coverRevision = "latest", fallbackPagePath = "", fetchFallback, authorizeFallback, redirect = "follow"}) => {
     const fallback = validateCoverFallbackPath(titleId, fallbackPagePath);
     const artKey = createHash("sha256").update(JSON.stringify([titleId, coverUrl, coverRevision])).digest("hex");
     const key = createHash("sha256").update(JSON.stringify([titleId, coverUrl, coverRevision, fallback])).digest("hex");
@@ -122,7 +122,7 @@ export const createCoverCache = ({cacheDir, fetchImpl = fetch, now = Date.now}) 
       if (!fallback || (remoteFailures.get(artKey) || 0) <= now()) {
         try {
           const {buffer, inputBytes} = await cold(`${artKey}:remote`, async () => {
-            const result = await fetchRemote(coverUrl);
+            const result = await fetchRemote(coverUrl, redirect);
             await write(remoteFile, result.buffer);
             return result;
           });

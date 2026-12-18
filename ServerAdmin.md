@@ -373,8 +373,9 @@ metadata snapshot, then either admin source approval or immediate queueing depen
 That intake is now grouped by concrete provider target so duplicate metadata rows that land on the same download URL
 only create one requestable result, while real separate variants such as plain vs colored editions stay distinct when
 the provider exposes different series URLs.
-Web request creation now lives in `/myrequests` as an inline wizard. Readers pick an exact metadata match,
-review the upstream metadata site if needed, optionally leave notes, and submit a moderated full-title request.
+In `/myrequests`, choosing an edition scrolls to its cover preview and **Submit request**, or to the existing
+request or queue status. Selecting an edition alone never submits a request. For expired previews, search again.
+After granting Reader in **#roles**, Noona points members to the optional alert buttons above the private reply.
 Admins then choose the concrete download-provider target from `/admin/requests`, unless the optional `Auto approve and
 download` setting lets Sage queue one high-confidence source automatically. If no source exists yet, Sage stores the
 request as `unavailable`, re-checks it every 4 hours, DMs the requester when the title moves back into admin review,

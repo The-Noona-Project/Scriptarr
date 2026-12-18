@@ -3,6 +3,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createRoleManager} from "../lib/discord/roleManager.mjs";
 import {createCommunity} from "../lib/discord/community.mjs";
+test("the Reader confirmation points back to the role buttons above the private reply", async () => {
+  const policy={guild:"guild",panel:"panel",reader:"reader",rules:"v1",channels:{roles:"roles"}};
+  const cache=new Set();
+  const member={roles:{cache,add:async id=>cache.add(id)}};
+  const guild={members:{list:async()=>new Map(),fetch:async()=>member},
+    roles:{fetch:async()=>({editable:true,permissions:{has:()=>false}})}};
+  const instance=createCommunity({getClient:()=>({guilds:{fetch:async()=>guild}}),sage:{
+    community:async op=>({ok:true,payload:op==="config"?{enabled:true,policy}:{jobs:[]}})}});
+  await instance.start();
+  try {
+    let reply;
+    await instance.handle({customId:"community:accept",guildId:"guild",channelId:"roles",message:{id:"panel"},
+      user:{id:"member"},deferReply:async()=>{},editReply:async text=>{reply=text;}});
+    assert.deepEqual([...cache],["reader"]);
+    assert.match(reply,/buttons above/i);
+  } finally {instance.stop();}
+});
 test("members opt into individual games or toggle the three game alerts together without changing Reader", async () => {
   const roles = {summary:"summary-id", cover:"cover-id", choice:"choice-id", manga:"manga-id"};
   const policy = {guild:"guild", panel:"panel", channels:{roles:"roles"}, roles, reader:"reader"};

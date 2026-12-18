@@ -22,6 +22,9 @@ a debounce and cancels stale reads. Keep reader controls separate and enforce gr
 - Reader source URLs are filtered by Sage, including metadata/request snapshots. User request UI must not render
   metadata-source links or depend on source URLs for status copy; use `hasDownloadSelection`. Admin source evidence
   remains on its existing grant-protected routes. Bump persistent JSON cache versions when reader privacy changes.
+- `requestArtwork.mjs` adds a session-bound preview to reader metadata search results for supported artwork hosts.
+  Only URLs from the brokered search qualify. Recheck the session before every cache read, reject redirects and
+  keep preview handles out of saved metadata. Handles expire after 30 minutes or a Moon restart.
 
 - `SavedTitles.jsx` uses bounded same-origin saved-title pages and the shared engagement state on title pages. Keep
   saves independent of follows, read progress and bookmarks. Profile and title actions reach Sage only through Moon.

@@ -83,9 +83,9 @@ Moon's request and admin add-title flows now share the same metadata-first intak
 and Scriptarr saves that metadata snapshot with the request so moderators can review the upstream metadata site and
 choose the exact Raven source later. Admin add-title uses the same intake base but lets staff pick a concrete source
 and queue immediately when one exists.
-Web request creation now lives only in `/myrequests`. That page runs an inline wizard: search raw metadata provider
-rows first, choose the exact metadata match, review its provider link if needed, then submit the request with optional
-notes. If no source exists yet, Moon saves the request as `unavailable` and still shows it in the same page's tabbed
+In `/myrequests`, choose **Request a title**, search for a series and select an edition. The form scrolls to
+the cover (when available), edition details and **Submit request**. Check the edition and add optional notes
+before submitting. If no source exists yet, Moon saves the request as `unavailable` and still shows it in the same page's tabbed
 cover gallery. Staff review new requests before download.
 Choose **Show timeline** to see recorded milestones, including retries. Active requests refresh every 30 seconds
 while the page is visible. Waiting for conversion means a download has finished and is waiting for a worker.
