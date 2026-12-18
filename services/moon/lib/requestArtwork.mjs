@@ -1,14 +1,31 @@
-/** Short-lived previews for editions that have no catalogue title ID yet. */
+/**
+ * @file Short-lived previews for editions that have no catalogue title ID yet.
+ * @typedef {import("express").Request} BrowserRequest
+ * @typedef {{results?: Array<{coverUrl?:string,coverThumbUrl?:string}>}} SearchPayload
+ */
 import {createHash, randomUUID} from "node:crypto";
 
 const hosts = new Set(["uploads.mangadex.org", "s4.anilist.co", "cdn.mangaupdates.com", "cdn.anime-planet.com"]);
+/** @param {string} token Session cookie. @returns {string} In-memory session binding without the raw cookie. */
 const fingerprint = token => createHash("sha256").update(token).digest("hex");
 
-/** Only issue previews from authenticated search results. Never take an upstream URL from a browser. */
+/**
+ * Issue previews only from authenticated search results. Never take an upstream URL from a browser.
+ * @param {object} options Request proxy dependencies.
+ * @param {(req:BrowserRequest)=>string} options.getSessionToken Read the current session cookie.
+ * @param {(req:BrowserRequest,path:string)=>Promise<{status:number,ok:boolean,payload:object|null}>} options.fetchSageJson Check access with the current session.
+ * @param {ReturnType<typeof import("./coverCache.mjs").createCoverCache>} options.ensureCoverCached Bounded WebP cache.
+ * @returns {{decorate:(req:BrowserRequest,payload:SearchPayload)=>SearchPayload,serve:import("express").RequestHandler}} Paired search and image handlers.
+ */
 export function createRequestArtwork({getSessionToken, fetchSageJson, ensureCoverCached}) {
   const previews = new Map();
   const checks = new Map();
 
+  /**
+   * @param {BrowserRequest} req Authenticated reader search.
+   * @param {SearchPayload} payload Successful broker search response.
+   * @returns {SearchPayload} Same response with session-bound thumbnail paths for eligible covers.
+   */
   function decorate(req, payload) {
     const token = getSessionToken(req);
     if (!token || !Array.isArray(payload?.results)) return payload;
@@ -25,6 +42,12 @@ export function createRequestArtwork({getSessionToken, fetchSageJson, ensureCove
     return payload;
   }
 
+  /**
+   * Reauthorize even cached previews. Missing, expired or foreign handles never contact the image host.
+   * @param {BrowserRequest} req Image GET or HEAD with an opaque key in the route.
+   * @param {import("express").Response} res Private WebP response or an HTTP error without upstream details.
+   * @returns {Promise<import("express").Response>} Completed image or error response.
+   */
   async function serve(req,res) {
     res.set("Cache-Control","private, no-store");
     const token = getSessionToken(req);
