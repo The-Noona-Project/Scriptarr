@@ -1,5 +1,14 @@
 # Raven AI Notes
 
+The [reference downloader](https://github.com/elboletaire/manga-downloader) informed the separation of site
+adapters. Scriptarr uses its own Java implementations. HTML providers own origin, series, chapter and CDN
+checks. Do not execute remote scripts, follow arbitrary redirects or include these adapters in bulk discovery.
+`SourceCoverage` bounds concurrent searches. Compare chapter numbers only after selecting metadata.
+`AlternatePages` binds approval to a recomputed ordered page list. Automatic substitution requires both
+neighbor rasters to match. Keep provenance inside the candidate archive in `scriptarr-page-repair.json`.
+Only the existing fenced repair publication path can replace an archived chapter. Sage owns staff permissions.
+An image failure on an otherwise clean chapter is still actionable until a later verified ingest supersedes it.
+
 `TitleTaskScheduler` owns priority-ordered pending title execution, global capacity and type admission. Bulk tasks
 start closed until `BulkRunService` restores the run and admits its approved batch IDs. `BulkBatchWindow` fences
 later letters and respects the remaining approval budget. All-type runs durably adopt `per-type-v2` (legacy `one-per-type-v1` is still readable) at creation

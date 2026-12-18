@@ -58,7 +58,9 @@ class RavenApplicationTests {
         assertTrue(providers.stream().anyMatch(entry -> "mangaupdates".equals(entry.get("id"))));
         assertTrue(providers.stream().anyMatch(entry -> "mal".equals(entry.get("id")) && Boolean.FALSE.equals(entry.get("enabled"))));
         List<Map<String, Object>> downloadProviders = (List<Map<String, Object>>) payload.get("downloadProviders");
-        assertEquals(2, downloadProviders.size());
+        assertEquals(6, downloadProviders.size());
+        assertEquals(List.of("mangapill","mangaread","manhuaplus","webtoons"), downloadProviders.stream()
+            .filter(entry -> Boolean.FALSE.equals(entry.get("enabled"))).map(entry -> entry.get("id")).toList());
         assertTrue(downloadProviders.stream().anyMatch(entry -> "weebcentral".equals(entry.get("id")) && Boolean.TRUE.equals(entry.get("enabled"))));
         assertTrue(downloadProviders.stream().anyMatch(entry -> "mangadex".equals(entry.get("id")) && Boolean.TRUE.equals(entry.get("enabled"))));
 

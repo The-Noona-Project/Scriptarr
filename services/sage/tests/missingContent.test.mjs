@@ -3,6 +3,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {loadMissingContentTitles} from "../lib/missingContent.mjs";
 
+test("failed image validation hydrates only its title even with legacy clean quality",async()=>{
+  const cards=[{id:"a",chapters:[]},{id:"b",chapters:[]}], reads=[];
+  const rows=await loadMissingContentTitles(async()=>({titles:cards}),x=>x,async id=>{
+    reads.push(id);return {id,chapters:[{chapterNumber:"5",qualityStatus:"clean",available:true}]};
+  },[{status:"failed",titleId:"a",details:{imageRepair:{code:"source_invalid_image",chapterNumber:"5",pageNumber:8}}}]);
+  assert.deepEqual(reads,["a"]);
+  assert.equal(rows[0].chapters[0].imageRepair.pageNumber,8);
+});
+
 test("compact pages retain fully downloaded partial titles and exact repair chapter identities", async () => {
   const calls = [], healthy = {id: "healthy", chapterCount: 1, chaptersDownloaded: 1, qualityStatus: "clean"};
   const partial = {id: "partial", chapterCount: 2, chaptersDownloaded: 2, partialChapterCount: 1};

@@ -16,6 +16,12 @@ public class DownloadProviderRegistry {
     private final List<DownloadProvider> providers;
     private final RavenSettingsService settingsService;
 
+    /** Select host restrictions for downloads even if the source was just disabled. */
+    public HtmlSource htmlForChapter(String url) {
+        return providers.stream().filter(HtmlSource.class::isInstance).map(HtmlSource.class::cast)
+            .filter(source -> source.supportsChapter(url)).findFirst().orElse(null);
+    }
+
     /**
      * Create the provider registry.
      *
@@ -65,8 +71,8 @@ public class DownloadProviderRegistry {
     public Optional<DownloadProvider> resolve(String providerId, String titleUrl) {
         Optional<DownloadProvider> explicit = getById(providerId)
             .filter((provider) -> settingsService.isDownloadProviderEnabled(provider.id()));
-        if (explicit.isPresent()) {
-            return explicit;
+        if (providerId != null && !providerId.isBlank()) {
+            return explicit.filter(source -> source.supportsUrl(titleUrl));
         }
 
         return enabledProviders().stream()

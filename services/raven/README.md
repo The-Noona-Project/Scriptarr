@@ -156,8 +156,13 @@ region. See [the server administration guide](../../ServerAdmin.md) for the manu
 
 Raven's request intake is now provider-based on the download side. Enabled metadata providers run first, Raven expands
 aliases from those results, then the enabled download-provider registry checks site-specific scrapers for a concrete
-match. WeebCentral stays first by default, MangaDex is now a second normal download-provider option, and the registry
-contract is in place for future sites after those two.
+match. WeebCentral and MangaDex remain enabled by default. Administrators can also enable MangaPill, MangaRead,
+ManhuaPlus and WEBTOON individually. Only accessible English chapters are eligible. Chapter counts are based
+on the available listing and can include partial runs. Series updates keep their saved source.
+
+After ordinary retries, a single damaged interior page can be recovered from an exact alternative with the same
+page count and identical images on both sides. Uncertain matches stay in Missing Content for staff review.
+Replacing an entire chapter requires an explicit selection. A failed repair leaves existing files available.
 Raven intake is also edition-aware and grouped by concrete provider target, so metadata variants that resolve to the
 same download URL collapse into one requestable result while plain vs colored editions stay separate when the provider
 exposes different series URLs.

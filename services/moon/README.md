@@ -1,5 +1,9 @@
 # Moon
 
+In **Admin → Settings**, use **Test search** to try an optional download source before enabling it.
+Request review shows chapter coverage and possible gaps. In **Wanted → Missing Content**, select a single
+damaged chapter and choose **Compare sources** to review alternatives before approving a replacement.
+
 **Admin → Discord** separates moderation staff roles from Appa administrator roles. Configured Mods and Helpers can approve cases in Discord; website access still follows existing admin grants. Penalty approval defaults to staff-only. The tuning summary shows assessed messages, confirmed false positives and the real-model benchmark gate. Limited automation can remove and privately warn after validation; every timeout requires staff approval. **False positive** records feedback without reopening a dismissed case or deleting its delivery history.
 
 **Admin → Discord** shows Appa case state, redacted evidence, strikes and delivery outcomes. Controls follow the current case state. Penalties require an expiring preview and explicit Apply; Cancel leaves the member unchanged. Check failures offer health rechecks instead of punishment controls. Discord staff membership is verified for decisions, and previews must be renewed after policy, role or case changes.

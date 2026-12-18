@@ -80,6 +80,8 @@ const SourceCard = ({entry, selected = false, kind = "source", onPick}) => (
     <RequestCover request={entry}/>
     <span><strong>{entry.titleName || entry.title}</strong>
       <small>{[entry.providerName || entry.providerId || entry.provider,entry.type || entry.requestType,entry.author,entry.releaseLabel || entry.year,entry.chapterCount && entry.chapterCount+" chapters"].filter(Boolean).join(" · ")}</small>
+      {entry.language && <small>{[entry.language,entry.editionLabel,entry.firstChapter && "Ch. "+entry.firstChapter+"–"+entry.lastChapter,
+        entry.possibleGaps?.length ? "Check gaps at "+entry.possibleGaps.join(", ") : "",entry.recommended && "Recommended"].filter(Boolean).join(" · ")}</small>}
       <small>{entry.confidenceBand} {entry.warnings?.join?.(" · ")}</small>
       <b>{selected?"✓ Selected":"Select "+kind}</b>
     </span>

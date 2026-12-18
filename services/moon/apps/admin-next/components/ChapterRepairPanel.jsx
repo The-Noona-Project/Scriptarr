@@ -23,12 +23,24 @@ export const ChapterRepairPanel = ({title, canRead, canRepair, actorId}) => {
   useAdminEventStaleness({domains: ["wanted", "library", "activity"], enabled: canRead, locked: busy,
     onStale: () => {}, onRefresh: refresh});
   const chapters = selectableRepairChapters(title.damagedChapters);
+  const [comparison,setComparison] = useState(null);
+  const [candidate,setCandidate] = useState("");
+  const compare = async () => {
+    setBusy(true);
+    setCandidate("");
+    try {
+      const result = await requestJson(path+"/"+encodeURIComponent(selected[0])+"/candidates");
+      if (!result.ok) throw new Error();
+      setComparison(result.payload.candidates);
+    } catch { setComparison(null); setMessage({tone:"bad",text:"Comparison unavailable. Try again later."}); }
+    finally { setBusy(false); }
+  };
   const queue = async () => {
     setBusy(true);
     let storage = null;
     try { storage = window.sessionStorage; } catch { /* Storage may be disabled. */ }
     try {
-      receipt.current = repairRequest(receipt.current || readPendingRepair(storage, actorId, title.id), title.id, selected);
+      receipt.current = repairRequest(receipt.current || readPendingRepair(storage, actorId, title.id), title.id, selected, undefined, candidate);
       savePendingRepair(storage, actorId, title.id, receipt.current);
       const result = await requestJson(path, {method: "POST", json: receipt.current.body});
       setMessage({tone: result.ok ? "good" : "bad", text: result.ok
@@ -51,14 +63,23 @@ export const ChapterRepairPanel = ({title, canRead, canRepair, actorId}) => {
     <div className="admin-chapter-repair-list">
       {chapters.map(chapter => <label className="admin-chapter-repair-choice" key={chapter.id}>
         <input type="checkbox" checked={selected.includes(chapter.id)} disabled={!canRepair || busy || (!selected.includes(chapter.id) && selected.length >= 50)}
-          onChange={event => setSelected(current => event.target.checked ? [...current, chapter.id] : current.filter(id => id !== chapter.id))} />
+          onChange={event => {setCandidate(""); setComparison(null); setSelected(current => event.target.checked ? [...current, chapter.id] : current.filter(id => id !== chapter.id));}} />
         <strong>{chapter.chapterNumber ? `Chapter ${chapter.chapterNumber}` : chapter.label || "Chapter ?"}</strong>
-        <span>{chapter.qualityStatus || "missing content"} · {chapter.missingPageCount || 0} known missing pages</span>
+        <span>{chapter.imageRepair ? "Invalid image on page "+chapter.imageRepair.pageNumber : chapter.qualityStatus || "missing content"} · {chapter.missingPageCount || 0} known missing pages</span>
       </label>)}
     </div>
     {!chapters.length ? <p className="admin-muted">No damaged chapters with verified source identities are available for selected repair.</p> : null}
+    {selected.length===1 && <button className="admin-button ghost" type="button" disabled={busy || !canRead} onClick={compare}>Compare sources</button>}
+    {comparison && <fieldset disabled={busy || !canRepair}>
+      <legend>Choose a repair for this chapter</legend>
+      <label><input type="radio" checked={!candidate} onChange={()=>setCandidate("")}/> Repair only damaged pages when verified</label>
+      {!comparison.length && <p>No verified alternative found.</p>}
+      {comparison.map(row=><label key={row.candidateId}><input type="radio" checked={candidate===row.candidateId}
+        onChange={()=>setCandidate(row.candidateId)}/> {row.providerId} · {row.edition} · {row.language} · Ch. {row.chapterNumber} · {row.pages} pages</label>)}
+      {candidate && <p>Replace this entire chapter after validation. The series stays on its original source.</p>}
+    </fieldset>}
     <button className="admin-button solid" type="button" disabled={!canRepair || busy || !selected.length} onClick={() => void queue()}>
-      {busy ? "Queueing repair..." : `Repair ${selected.length} selected chapter${selected.length === 1 ? "" : "s"}`}
+      {busy ? "Queueing repair..." : candidate ? "Approve chapter replacement" : `Repair ${selected.length} selected chapter${selected.length === 1 ? "" : "s"}`}
     </button>
     <a className="admin-button ghost" href="/admin/activity/queue">Open queue and retry controls</a>
     {(data?.tasks || []).map(task => <article className="admin-chapter-repair-record" key={task.taskId}>

@@ -208,6 +208,10 @@ public class RavenSettingsService {
         List<Map<String, Object>> normalized = new ArrayList<>();
         normalized.add(normalizeDownloadProvider("weebcentral", "WeebCentral", List.of("manga", "webtoon", "comic"), true, 10, configuredById.get("weebcentral")));
         normalized.add(normalizeDownloadProvider("mangadex", "MangaDex", List.of("manga", "webtoon"), true, 20, configuredById.get("mangadex")));
+        normalized.add(normalizeDownloadProvider("mangapill", "MangaPill", List.of("manga"), false, 30, configuredById.get("mangapill")));
+        normalized.add(normalizeDownloadProvider("mangaread", "MangaRead", List.of("manga","webtoon","comic"), false, 40, configuredById.get("mangaread")));
+        normalized.add(normalizeDownloadProvider("manhuaplus", "ManhuaPlus", List.of("webtoon","comic"), false, 50, configuredById.get("manhuaplus")));
+        normalized.add(normalizeDownloadProvider("webtoons", "WEBTOON", List.of("webtoon","comic"), false, 60, configuredById.get("webtoons")));
         normalized.sort(
             Comparator
                 .comparingInt((Map<String, Object> entry) -> (Integer) entry.get("priority"))

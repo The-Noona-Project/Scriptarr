@@ -2,7 +2,7 @@
 
 /** @param {any[]} chapters catalog damage rows @returns {any[]} source-bound repair choices */
 export const selectableRepairChapters = chapters => (Array.isArray(chapters) ? chapters : [])
-  .filter(chapter => chapter?.id && chapter.sourceUrl && (!chapter.available || chapter.qualityStatus !== "clean" || Number(chapter.missingPageCount) > 0));
+  .filter(chapter => chapter?.id && chapter.sourceUrl && (chapter.imageRepair || !chapter.available || chapter.qualityStatus !== "clean" || Number(chapter.missingPageCount) > 0));
 
 /**
  * Reuse an interrupted request for the same exact selection without relying on render timing.
@@ -12,11 +12,11 @@ export const selectableRepairChapters = chapters => (Array.isArray(chapters) ? c
  * @param {() => string} [newId] injectable identity factory
  * @returns {{scope: string, body: {chapterIds: string[], requestId: string}}} stable intake request
  */
-export const repairRequest = (previous, titleId, chapterIds, newId = () => crypto.randomUUID()) => {
+export const repairRequest = (previous, titleId, chapterIds, newId = () => crypto.randomUUID(), candidateId = "") => {
   const ids = [...new Set(chapterIds)].sort();
   if (!ids.length || ids.length > 50) throw new Error("Select 1–50 chapters.");
-  const scope = JSON.stringify([titleId, ids]);
-  return previous?.scope === scope ? previous : {scope, body: {chapterIds: ids, requestId: `chapter-repair:${newId()}`}};
+  const scope = JSON.stringify([titleId, ids, ...(candidateId ? [candidateId] : [])]);
+  return previous?.scope === scope ? previous : {scope, body: {chapterIds: ids, ...(candidateId ? {candidateId} : {}), requestId: `chapter-repair:${newId()}`}};
 };
 
 
@@ -38,8 +38,9 @@ export const readPendingRepair = (storage, actorId, titleId) => {
     if (!Array.isArray(ids) || !ids.length || ids.length > 50 || new Set(ids).size !== ids.length
       || ids.some(id => typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,160}$/.test(id) || [".", ".."].includes(id))
       || !/^chapter-repair:[A-Za-z0-9:._-]{1,180}$/.test(saved?.body?.requestId || "")
-      || saved.scope !== JSON.stringify([titleId, [...ids].sort()])) return null;
-    return {scope: saved.scope, body: {chapterIds: [...ids], requestId: saved.body.requestId}};
+      || (saved.body.candidateId && !/^[0-9a-f]{64}$/.test(saved.body.candidateId))
+      || saved.scope !== JSON.stringify([titleId, [...ids].sort(), ...(saved.body.candidateId ? [saved.body.candidateId] : [])])) return null;
+    return {scope: saved.scope, body: {chapterIds: [...ids], ...(saved.body.candidateId ? {candidateId:saved.body.candidateId} : {}), requestId: saved.body.requestId}};
   } catch { return null; }
 };
 

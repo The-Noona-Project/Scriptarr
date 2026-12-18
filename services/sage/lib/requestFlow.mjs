@@ -136,7 +136,7 @@ export const normalizeDownloadOption = (entry = {}) => {
  */
 export const isHighConfidenceDownloadOption = (entry = {}) => {
   const option = normalizeDownloadOption(entry);
-  if (!option.titleUrl) {
+  if (!option.titleUrl || option.nsfw === true || option.verifiedCoverage === false) {
     return false;
   }
   if (!HIGH_CONFIDENCE_BANDS.has(option.confidenceBand)) {

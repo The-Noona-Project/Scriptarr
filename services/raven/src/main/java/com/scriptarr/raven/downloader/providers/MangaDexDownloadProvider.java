@@ -57,7 +57,7 @@ public class MangaDexDownloadProvider implements DownloadProvider {
         }
         try {
             String host = URI.create(titleUrl.trim()).getHost();
-            return host != null && host.toLowerCase(Locale.ROOT).contains("mangadex.org");
+            return "mangadex.org".equalsIgnoreCase(host) && titleUrl.matches("https://mangadex[.]org/title/[a-zA-Z0-9-]+(?:/[^/?#]+)?/?");
         } catch (Exception ignored) {
             return false;
         }

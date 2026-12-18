@@ -576,7 +576,10 @@ chat even if an admin enabled them on the AI page.
 - configure Raven VPN credentials and region for PIA/OpenVPN-backed downloads
 - review Raven metadata providers, with MangaDex enabled by default, Anime-Planet enabled ahead of MangaUpdates, and
   AniList, MyAnimeList, or ComicVine available for wider coverage
-- review Raven download providers, with WeebCentral first by default and MangaDex available as a second normal source
+- review download providers and priority. WeebCentral and MangaDex retain their defaults. MangaPill, MangaRead,
+  ManhuaPlus and WEBTOON start disabled. Use **Test search** before enabling each one. The test checks search
+  without saving changes or queueing a title. Last success and cooldown are local to the current coordinator.
+  Check a specific edition and chapter separately, especially on series with restricted or removed episodes.
 - set Raven's active title-download limit from `/admin/settings`; the value defaults to `2`, accepts `1` through `6`,
   applies live when Raven can reload it, and otherwise persists for the next Raven restart
 - import existing CBZ files into a library from `/admin/import`, then track the required reader-page ingest pass from
@@ -1263,6 +1266,15 @@ the replacement archive, WebP manifest and catalogue receipt before continuing t
 chapter repair consumes a source slot and uses the worker pool without reserving a waiting-title slot.
 For a paused coordinator upgrade, verify every waiting handoff against durable task, attempt, worker and
 archive records before and after the change. Keep the run paused if restoration differs.
+
+**Alternative sources** are available for requests and manual adds. Existing titles keep their original binding.
+Review exact edition, language, chapter range and possible gaps before approving. A recommendation favors
+verified coverage and leaves staff approval in place. Bulk discovery remains WeebCentral-only.
+After retries, automatic repair requires a single interior failure, matching title and chapter, identical page
+count and two pixel-identical neighbors. Under **Wanted → Missing Content**, select one chapter and choose
+**Compare sources** to inspect whole-chapter alternatives. Approval binds to the ordered page list. Review
+again if the candidate changes. A count mismatch blocks replacement. Keep sources enabled until active jobs
+finish. Disable individual providers to stop new selections without removing existing media.
  Preserve damaged CBZs as diagnostic evidence before repairing affected chapters; valid archives continue to be reused. A successful ZIP checksum alone does not establish readable image content.
 
 Local Node.js installations require version 22.19.0 or newer. Pause-summary edits use the bot that originally sent the message, including after switching between the single-bot fallback and split-bot configuration.

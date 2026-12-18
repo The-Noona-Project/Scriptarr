@@ -37,6 +37,16 @@ public interface DownloadProvider {
      */
     boolean supportsUrl(String titleUrl);
 
+    /** @return whether this is a valid chapter address for this provider */
+    default boolean supportsChapter(String url) {
+        if (url == null) return false;
+        return switch (id()) {
+            case "weebcentral" -> url.matches("https://weebcentral[.]com/chapters/[A-Za-z0-9_-]+/?");
+            case "mangadex" -> url.matches("https://mangadex[.]org/chapter/[a-fA-F0-9-]{36}");
+            default -> false;
+        };
+    }
+
     /**
      * Search the provider for candidate titles.
      *

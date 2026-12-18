@@ -31,8 +31,16 @@ export const registerChapterRepairRoutes = (app, {
           totalChapters: task.details.ingestTotalChapters}}));
     return res.json({titleId: title.id, tasks});
   }));
+  app.get(path + "/:chapterId/candidates", read(async (req,res) => {
+    const {titleId,chapterId} = req.params;
+    if (![titleId,chapterId].every(id => /^[A-Za-z0-9_:-][A-Za-z0-9_.:-]{0,159}$/.test(id))) return res.sendStatus(400);
+    const result = await serviceJson(ravenBaseUrl, `/v1/library/${encodeURIComponent(titleId)}/repair-chapters/${encodeURIComponent(chapterId)}/candidates`, {timeoutMs:60000});
+    return result.ok ? res.json(result.payload) : res.status(503).json({error:"Source comparison unavailable."});
+  }));
   app.post(path, root(async (req, res) => {
     const body = req.body || {};
+    if (body.candidateId !== undefined && (!/^[0-9a-f]{64}$/.test(body.candidateId) || body.chapterIds?.length !== 1))
+      return res.status(400).json({error:"Choose one chapter and a valid comparison."});
     if (!Array.isArray(body.chapterIds) || body.chapterIds.length < 1 || body.chapterIds.length > 50
       || body.chapterIds.some(id => typeof id !== "string" || [".", ".."].includes(id) || !/^[A-Za-z0-9_.:-]{1,160}$/.test(id))
       || typeof body.requestId !== "string" || !/^[A-Za-z0-9:._-]{1,200}$/.test(body.requestId)) {
@@ -40,7 +48,7 @@ export const registerChapterRepairRoutes = (app, {
     }
     if (new Set(body.chapterIds).size !== body.chapterIds.length) return res.status(400).json({error: "Chapter IDs must be unique."});
     const response = await serviceJson(ravenBaseUrl, `/v1/library/${encodeURIComponent(req.params.titleId)}/repair-chapters`, {
-      method: "POST", body: {chapterIds: body.chapterIds, requestId: body.requestId, requestedBy: req.user.discordUserId}
+      method: "POST", body: {chapterIds: body.chapterIds, requestId: body.requestId, ...(body.candidateId ? {candidateId:body.candidateId} : {}), requestedBy: req.user.discordUserId}
     });
     if (!response.ok) return res.status(response.status || 502).json(response.payload || {error: "Chapter repair could not be queued."});
     if (!response.payload?.replayed) await recordQueued(req, response.payload);

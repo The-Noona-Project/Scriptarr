@@ -1,5 +1,9 @@
 # Sage
 
+Request review includes chapter coverage for the selected edition. An alternate source recommendation leaves
+the normal moderation policy in effect. Library read access permits chapter comparisons. Applying a replacement
+requires library root access. Testing a download provider requires settings write access.
+
 Distributed conversion supports separately authenticated worker hosts. A worker can claim and transfer only jobs
 leased to its assigned identity. The verified HTTPS worker listener also permits Warden's authenticated durable
 update-job operations; conversion credentials cannot use those operations or access catalogue/settings routes.

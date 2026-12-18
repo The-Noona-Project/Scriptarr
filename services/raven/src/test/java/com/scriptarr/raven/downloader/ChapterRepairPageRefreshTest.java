@@ -24,7 +24,9 @@ import static org.mockito.Mockito.*;
 /** Real image HTTP requests prove expired repair page lists refresh without discarding partial evidence. */
 class ChapterRepairPageRefreshTest {
     /** Exercise the 21-page failure with a valid JPEG named PNG and HTML in slot eight. */
-    @Test void repairsOnlyBadPage(@TempDir Path root) throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false,true})
+    void repairsOnlyBadPage(boolean alternate, @TempDir Path root) throws Exception {
         var picture = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, 1), "jpg", picture);
         byte[] good = picture.toByteArray();
@@ -47,8 +49,9 @@ class ChapterRepairPageRefreshTest {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             requests.add(exchange.getRequestURI().getPath());
-            exchange.sendResponseHeaders(200, good.length);
-            exchange.getResponseBody().write(good);
+            byte[] body = alternate && "/008.png".equals(exchange.getRequestURI().getPath()) ? "<html>error</html>".getBytes() : good;
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
             exchange.close();
         });
         server.start();
@@ -56,23 +59,39 @@ class ChapterRepairPageRefreshTest {
         var logger = mock(ScriptarrLogger.class);
         when(logger.getDownloadsRoot()).thenReturn(root);
         var settings = new RavenSettingsService(broker, logger, List.of());
-        var service = new DownloaderService(new DownloadProviderRegistry(List.of(), settings), null, mock(LibraryService.class),
+        var registry = mock(DownloadProviderRegistry.class);
+        var service = new DownloaderService(registry, null, mock(LibraryService.class),
             mock(DownloadIntakeService.class), mock(MetadataService.class), broker, settings, logger);
         try {
             DownloadProvider provider = mock(DownloadProvider.class);
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             when(provider.resolvePages(source)).thenReturn(java.util.stream.IntStream.rangeClosed(1, 21)
                 .mapToObj(i -> base + "/%03d.png".formatted(i)).toList());
+            var secondary = mock(com.scriptarr.raven.downloader.providers.MangaPillProvider.class);
+            TitleDetails facts = new TitleDetails("", "manga", List.of(),"","",false,null,null,List.of(),List.of(),"QA",List.of(),"");
+            when(registry.enabledProviders()).thenReturn(List.of(provider, secondary));
+            when(registry.resolve("weebcentral",title.sourceUrl())).thenReturn(java.util.Optional.of(provider));
+            when(provider.id()).thenReturn("weebcentral");
+            when(provider.supportsUrl(title.sourceUrl())).thenReturn(true);
+            when(provider.getTitleDetails(title.sourceUrl())).thenReturn(facts);
+            when(secondary.id()).thenReturn("mangapill");
+            when(secondary.searchTitles("QA")).thenReturn(List.of(Map.of("title","QA","href","alt")));
+            when(secondary.getTitleDetails("alt")).thenReturn(facts);
+            when(secondary.getChapters("alt")).thenReturn(List.of(Map.of("chapter_number","5","href","alt5")));
+            when(secondary.resolvePages("alt5")).thenReturn(java.util.stream.IntStream.rangeClosed(1,21)
+                .mapToObj(i->base+"/alt"+i+".jpg").toList());
             var request = new DownloadRequest("QA", title.sourceUrl(), "Manga", "owner", "weebcentral", "", Map.of(), Map.of(), "", "normal");
             DownloaderService.ChapterDownloadResult result = ReflectionTestUtils.invokeMethod(service, "downloadRepairCandidate", provider,
                 request, Map.of("chapter_number", "5", "chapter_title", "Chapter 5", "href", source, "expectedPageCount", 21,
                     "reuseArchive", damaged), root.resolve("private"));
             assertNotNull(result);
-            assertEquals(List.of("/008.png"), List.copyOf(requests));
+            if (alternate) assertEquals(List.of("/alt7.jpg","/alt9.jpg","/alt8.jpg"),requests.stream().filter(p->!p.equals("/008.png")).toList());
+            else assertEquals(List.of("/008.png"), List.copyOf(requests));
             assertArrayEquals(original, Files.readAllBytes(damaged));
             try (var zip = new java.util.zip.ZipFile(result.archivePath().toFile())) {
-                assertEquals(21, zip.size());
-                for (var e : zip.stream().toList()) assertArrayEquals(good, zip.getInputStream(e).readAllBytes());
+                assertEquals(alternate ? 22 : 21, zip.size());
+                if (alternate) assertNotNull(zip.getEntry("scriptarr-page-repair.json"));
+                for (var e : zip.stream().filter(entry->!entry.getName().endsWith(".json")).toList()) assertArrayEquals(good, zip.getInputStream(e).readAllBytes());
             }
         } finally { service.shutdown(); server.stop(0); }
     }
