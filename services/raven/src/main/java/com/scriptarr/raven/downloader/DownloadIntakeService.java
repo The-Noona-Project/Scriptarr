@@ -1,6 +1,7 @@
 package com.scriptarr.raven.downloader;
 
 import com.scriptarr.raven.downloader.providers.DownloadProvider;
+import com.scriptarr.raven.downloader.providers.HtmlSource;
 import com.scriptarr.raven.downloader.providers.DownloadProviderRegistry;
 import com.scriptarr.raven.library.LibraryNaming;
 import com.scriptarr.raven.library.LibraryTitle;
@@ -51,9 +52,25 @@ public class DownloadIntakeService {
         }
 
         Map<String, GroupedIntakeResult> groupedResults = new LinkedHashMap<>();
-        for (Map<String, Object> metadataResult : metadataService.search(query, null)) {
+        var rows = metadataService.search(query, null);
+        if (rows.isEmpty()) return List.of();
+        // Share the query and its plain-title variant across all metadata matches.
+        Set<String> previewTerms = new LinkedHashSet<>();
+        addSearchTerm(previewTerms,query);
+        var preview = new java.util.concurrent.ConcurrentHashMap<String,List<Map<String,String>>>();
+        SourceCoverage.lookup(downloadProviderRegistry.enabledProviders(), (provider, rank) -> {
+            var matches = new ArrayList<Map<String,String>>();
+            for (String term : previewTerms) {
+                if (Thread.currentThread().isInterrupted()) break;
+                matches.addAll(provider.searchTitles(term));
+                preview.put(provider.id(), List.copyOf(matches));
+            }
+            return List.of();
+        });
+        for (Map<String, Object> metadataResult : rows) {
             Map<String, Object> metadataSnapshot = buildMetadataSnapshot(metadataResult);
-            Map<String, Object> downloadSnapshot = resolveDownloadSnapshot(query, metadataSnapshot);
+            Map<String, Object> downloadSnapshot = resolveConcreteDownloadOptions(query, metadataSnapshot, preview).stream()
+                .filter(o -> Boolean.FALSE.equals(o.get("nsfw"))).findFirst().orElse(null);
             String groupKey = buildWorkKey(metadataSnapshot, downloadSnapshot);
             groupedResults.computeIfAbsent(groupKey, (ignored) -> new GroupedIntakeResult(groupKey, downloadSnapshot))
                 .add(metadataSnapshot, downloadSnapshot);
@@ -125,7 +142,7 @@ public class DownloadIntakeService {
             );
         }
 
-        List<Map<String, Object>> results = resolveConcreteDownloadOptions(query, metadataSnapshot);
+        List<Map<String, Object>> results = resolveConcreteDownloadOptions(query, metadataSnapshot, null);
         return Map.of(
             "query", stringValue(query),
             "selectedMetadata", metadataSnapshot,
@@ -163,7 +180,7 @@ public class DownloadIntakeService {
         for (Map<String, Object> metadataResult : metadataService.search(normalizedTitleName, null)) {
             Map<String, Object> metadataSnapshot = buildMetadataSnapshot(metadataResult);
             if (!BulkMetadataAnchor.matches(normalizedTitleName, sourceAliases, metadataSnapshot)) { unanchored = true; continue; }
-            Map<String, Object> downloadSnapshot = resolveDownloadSnapshot(normalizedTitleName, metadataSnapshot);
+            Map<String, Object> downloadSnapshot = resolveDownloadSnapshot(normalizedTitleName, metadataSnapshot, normalizedProviderId);
             if (!sameDownloadTarget(normalizedProviderId, normalizedTitleUrl, downloadSnapshot)) {
                 continue;
             }
@@ -332,7 +349,7 @@ public class DownloadIntakeService {
                 recordRepairCandidate(candidates, provider, metadataSnapshot, metadataEdition, currentSnapshot, 999, true, title);
             }
 
-            for (String term : searchTerms) {
+            for (String term : searchTerms.stream().limit(provider instanceof HtmlSource ? 3 : Long.MAX_VALUE).toList()) {
                 for (Map<String, String> candidate : provider.searchTitles(term)) {
                     int score = scoreCandidate(metadataSnapshot, candidate, searchTerms, metadataEdition);
                     if (score < 45) {
@@ -380,6 +397,18 @@ public class DownloadIntakeService {
             return;
         }
 
+        if (provider instanceof HtmlSource html) {
+            if (!normalizeTitle(title.title()).equals(normalizeTitle(candidate.get("title")))) return;
+            TitleDetails facts = html.getTitleDetails(titleUrl);
+            if (facts == null || Boolean.TRUE.equals(facts.adultContent())
+                || !normalizeTitle(title.title()).equals(normalizeTitle(facts.sourceTitle()))
+                || !facts.type().isBlank() && !LibraryNaming.normalizeTypeSlug(facts.type()).equals(LibraryNaming.normalizeTypeSlug(title.libraryTypeLabel()))) return;
+            if (!Boolean.FALSE.equals(facts.adultContent())) {
+                var saved = downloadProviderRegistry.resolve("", title.sourceUrl()).orElse(null);
+                var original = saved == null ? null : saved.getTitleDetails(title.sourceUrl());
+                if (original == null || !Boolean.FALSE.equals(original.adultContent())) return;
+            }
+        }
         String candidateType = LibraryNaming.normalizeTypeLabel(firstNonBlank(candidate.get("type"), title.libraryTypeLabel(), "manga"));
         List<Map<String, String>> chapters = provider.getChapters(titleUrl);
         int chapterCount = chapters.size();
@@ -547,7 +576,7 @@ public class DownloadIntakeService {
         return snapshot;
     }
 
-    private Map<String, Object> resolveDownloadSnapshot(String query, Map<String, Object> metadataSnapshot) {
+    private Map<String, Object> resolveDownloadSnapshot(String query, Map<String, Object> metadataSnapshot, String providerId) {
         Set<String> dedupedTerms = new LinkedHashSet<>();
         addSearchTerm(dedupedTerms, stringValue(metadataSnapshot.get("title")));
         Object rawAliases = metadataSnapshot.get("aliases");
@@ -564,6 +593,7 @@ public class DownloadIntakeService {
             metadataSnapshot.get("aliases")
         );
         for (DownloadProvider provider : downloadProviderRegistry.enabledProviders()) {
+            if (!provider.id().equals(providerId)) continue;
             Map<String, String> bestCandidate = null;
             int bestScore = Integer.MIN_VALUE;
             String matchedQuery = "";
@@ -622,7 +652,8 @@ public class DownloadIntakeService {
         return null;
     }
 
-    private List<Map<String, Object>> resolveConcreteDownloadOptions(String query, Map<String, Object> metadataSnapshot) {
+    private List<Map<String, Object>> resolveConcreteDownloadOptions(String query, Map<String, Object> metadataSnapshot,
+            Map<String,List<Map<String,String>>> preview) {
         Set<String> dedupedTerms = new LinkedHashSet<>();
         addSearchTerm(dedupedTerms, stringValue(metadataSnapshot.get("title")));
         Object rawAliases = metadataSnapshot.get("aliases");
@@ -638,10 +669,20 @@ public class DownloadIntakeService {
             stringValue(metadataSnapshot.get("editionLabel")),
             metadataSnapshot.get("aliases")
         );
-        Map<String, Map<String, Object>> groupedResults = new LinkedHashMap<>();
-        for (DownloadProvider provider : downloadProviderRegistry.enabledProviders()) {
-            for (String term : dedupedTerms) {
-                for (Map<String, String> candidate : provider.searchTitles(term)) {
+        Set<String> exactNames = new java.util.HashSet<>();
+        exactNames.add(normalizeTitle(stringValue(metadataSnapshot.get("title"))));
+        if (metadataSnapshot.get("details") instanceof Map<?,?> details)
+            objectToStringList(details.get("aliases")).forEach(name -> exactNames.add(normalizeTitle(name)));
+        exactNames.remove("");
+        var choices = SourceCoverage.lookup(downloadProviderRegistry.enabledProviders(), (provider, priority) -> {
+            Map<String, Map<String, Object>> groupedResults = new LinkedHashMap<>();
+            int checked = 0;
+            for (String term : preview == null ? dedupedTerms.stream().limit(3).toList() : List.of(query)) {
+                if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+                var hits = new ArrayList<>(preview == null ? provider.searchTitles(term) : preview.getOrDefault(provider.id(),List.of()));
+                hits.sort(java.util.Comparator.comparingInt((Map<String,String> row) ->
+                    scoreCandidate(metadataSnapshot,row,dedupedTerms,metadataEdition)).reversed());
+                for (Map<String, String> candidate : hits) {
                     int score = scoreCandidate(metadataSnapshot, candidate, dedupedTerms, metadataEdition);
                     if (score < 60) {
                         continue;
@@ -656,7 +697,12 @@ public class DownloadIntakeService {
                         continue;
                     }
 
+                    boolean exact = exactNames.contains(normalizeTitle(candidate.get("title")));
+                    if (provider instanceof HtmlSource && (!exact || score < 100)) continue;
+                    if (++checked > 3 || Thread.currentThread().isInterrupted()) break;
                     TitleDetails providerDetails = provider.getTitleDetails(titleUrl);
+                    if (provider instanceof HtmlSource && (providerDetails == null
+                        || !normalizeTitle(candidate.get("title")).equals(normalizeTitle(providerDetails.sourceTitle())))) continue;
                     String typeLabel = LibraryNaming.normalizeTypeLabel(firstNonBlank(
                         providerDetails != null ? providerDetails.type() : "",
                         candidate.get("type"),
@@ -683,7 +729,15 @@ public class DownloadIntakeService {
                     snapshot.put("editionLabel", firstNonBlank(metadataEdition.label(), candidateEdition.label()));
                     snapshot.put("editionClass", firstNonBlank(candidateEdition.key(), metadataEdition.key()));
                     snapshot.put("providerEditionLabel", candidateEdition.label());
-                    snapshot.put("nsfw", providerDetails != null && Boolean.TRUE.equals(providerDetails.adultContent()));
+                    boolean verified = providerDetails != null && Boolean.FALSE.equals(providerDetails.adultContent());
+                    Object facts = metadataSnapshot.get("details");
+                    boolean safeMetadata = facts instanceof Map<?,?> map && Boolean.FALSE.equals(map.get("adultContent"));
+                    boolean adult = facts instanceof Map<?,?> map && Boolean.TRUE.equals(map.get("adultContent"))
+                        || providerDetails != null && Boolean.TRUE.equals(providerDetails.adultContent());
+                    if (provider instanceof HtmlSource && (adult || !verified && !(safeMetadata && score >= 120))) continue;
+                    snapshot.put("nsfw", adult);
+                    snapshot.put("priorityRank", priority);
+                    snapshot.put("language","English");
                     snapshot.put("matchedQuery", term);
                     snapshot.put("matchScore", score);
                     snapshot.put("confidenceBand", resolveConfidenceBand(score));
@@ -691,25 +745,59 @@ public class DownloadIntakeService {
                     snapshot.put("tags", providerDetails != null && providerDetails.tags() != null ? providerDetails.tags() : List.of());
                     snapshot.put("sourceUrl", titleUrl);
                     snapshot.put("metadataUrl", stringValue(metadataSnapshot.get("url")));
+                    if (preview == null && score >= 100 && !adult) {
+                        var listing = provider.discoverChapters(titleUrl);
+                        if (listing.error().isBlank() && !listing.unavailable()) {
+                            var numbers = listing.chapters().stream().map(c -> normalizeChapterNumber(c.get("chapter_number")))
+                                .filter(n -> !n.isBlank()).distinct().sorted(this::compareChapterNumbers).toList();
+                            snapshot.put("chapterCount",numbers.size());
+                            if (!numbers.isEmpty()) {
+                                snapshot.put("firstChapter",numbers.getFirst());
+                                snapshot.put("lastChapter",numbers.getLast());
+                                snapshot.put("possibleGaps", SourceCoverage.gaps(numbers));
+                            }
+                        }
+                    }
+                    if (preview != null) {
+                        if (provider instanceof HtmlSource && !((List<?>)snapshot.get("warnings")).isEmpty()) continue;
+                        groupedResults.put(key,snapshot);
+                        continue;
+                    }
+                    if (provider instanceof HtmlSource && (parseInt(snapshot.get("chapterCount")) == 0
+                        || !((List<?>)snapshot.get("warnings")).isEmpty())) continue;
+                    snapshot.put("verifiedCoverage", exact && (verified || safeMetadata) && score >= 120 && !adult
+                        && ((List<?>)snapshot.get("warnings")).isEmpty() && parseInt(snapshot.get("chapterCount")) > 0);
                     groupedResults.put(key, snapshot);
                 }
+                if (groupedResults.values().stream().anyMatch(o -> provider.id().equals(o.get("providerId"))
+                    && Boolean.TRUE.equals(o.get("verifiedCoverage")))) break;
             }
-        }
+            return List.copyOf(groupedResults.values());
+        });
 
-        return groupedResults.values().stream()
+        var ranked = choices.stream()
             .sorted((left, right) -> {
+                int coverage = SourceCoverage.compare(left,right);
+                if (coverage != 0) return coverage;
                 int scoreDelta = Integer.compare(parseInt(right.get("matchScore")), parseInt(left.get("matchScore")));
                 if (scoreDelta != 0) {
                     return scoreDelta;
                 }
-                int providerDelta = stringValue(left.get("providerName")).compareToIgnoreCase(stringValue(right.get("providerName")));
+                int providerDelta = Integer.compare(parseInt(left.get("priorityRank")),parseInt(right.get("priorityRank")));
                 if (providerDelta != 0) {
                     return providerDelta;
                 }
                 return stringValue(left.get("titleName")).compareToIgnoreCase(stringValue(right.get("titleName")));
             })
-            .map(Map::copyOf)
             .toList();
+        if (!ranked.isEmpty() && Boolean.TRUE.equals(ranked.getFirst().get("verifiedCoverage"))) {
+            var first = ranked.getFirst();
+            var exact = ranked.stream().filter(row -> Boolean.TRUE.equals(row.get("verifiedCoverage"))).toList();
+            if (exact.stream().map(row -> row.get("providerId")).distinct().count() == exact.size()
+                && exact.stream().allMatch(row -> first.get("editionClass").equals(row.get("editionClass"))))
+                first.put("recommended", true);
+        }
+        return ranked.stream().map(Map::copyOf).toList();
     }
 
     private int scoreCandidate(

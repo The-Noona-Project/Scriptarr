@@ -85,7 +85,11 @@ const knownMetadataProviders = Object.freeze([
 ]);
 const knownDownloadProviders = Object.freeze([
   {id: "weebcentral", name: "WeebCentral", scopes: ["manga", "webtoon", "comic"], enabled: true, priority: 10},
-  {id: "mangadex", name: "MangaDex", scopes: ["manga", "webtoon"], enabled: true, priority: 20}
+  {id: "mangadex", name: "MangaDex", scopes: ["manga", "webtoon"], enabled: true, priority: 20},
+  {id: "mangapill", name: "MangaPill", scopes: ["manga"], enabled: false, priority: 30},
+  {id: "mangaread", name: "MangaRead", scopes: ["manga","webtoon","comic"], enabled: false, priority: 40},
+  {id: "manhuaplus", name: "ManhuaPlus", scopes: ["webtoon","comic"], enabled: false, priority: 50},
+  {id: "webtoons", name: "WEBTOON", scopes: ["webtoon","comic"], enabled: false, priority: 60}
 ]);
 const knownNamingProfileTypes = Object.freeze([
   {id: "manga", name: "Manga"},

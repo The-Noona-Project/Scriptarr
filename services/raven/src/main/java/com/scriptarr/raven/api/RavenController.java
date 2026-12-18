@@ -406,6 +406,20 @@ public class RavenController {
         }
     }
 
+    /** Return prior provider checks without contacting any sites. */
+    @GetMapping("/v1/providers/checks")
+    public Object sourceChecks() { return downloaderService.sourceChecks(); }
+
+    /** Test the provider search response. */
+    @PostMapping("/v1/providers/{id}/test")
+    public Object probeSource(@PathVariable("id") String id) { return downloaderService.probeSource(id); }
+
+    /** Compare chapters before an owner approves an alternate. */
+    @GetMapping("/v1/library/{titleId}/repair-chapters/{chapterId}/candidates")
+    public Object compareChapter(@PathVariable("titleId") String titleId, @PathVariable("chapterId") String chapterId) {
+        return Map.of("candidates",downloaderService.compareRepair(titleId, chapterId));
+    }
+
     /**
      * Queue selected chapter repairs through the existing durable download task path.
      * @param titleId canonical title @param body owner, selected chapter IDs and stable request key

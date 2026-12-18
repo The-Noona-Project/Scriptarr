@@ -8,10 +8,15 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 
 /** Cap even chunked responses before materializing a page, preserving the HTTP exchange deadline. */
-final class PageBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+public final class PageBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
     private final HttpResponse.BodySubscriber<byte[]> body = HttpResponse.BodySubscribers.ofByteArray();
     private Flow.Subscription subscription;
-    private long remaining = SourcePageValidator.MAX_BYTES;
+    private long remaining;
+
+    PageBodySubscriber() { this(SourcePageValidator.MAX_BYTES); }
+
+    /** Bound the complete exchange for discovery documents as well as images. */
+    public PageBodySubscriber(long limit) { remaining = limit; }
 
     @Override public CompletionStage<byte[]> getBody() { return body.getBody(); }
     @Override public void onSubscribe(Flow.Subscription incoming) {

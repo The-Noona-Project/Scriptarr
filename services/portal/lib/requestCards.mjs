@@ -26,7 +26,7 @@ const clean = (value, limit) => typeof value === "string" ? value
 const noteFor = (row, event) => {
   if (!["approved", "denied", "expired"].includes(event)) return "";
   const note = clean(row.moderatorNote || row.note || row.comment, 350);
-  if (/\b(?:moon admin|sage|vault|raven|portal|localai|warden|oracle|weebcentral|mangadex)\b|[{}]|^approved[.!]?$/i.test(note)) return "";
+  if (/\b(?:moon admin|sage|vault|raven|portal|localai|warden|oracle|weebcentral|mangadex|mangapill|mangaread|manhuaplus|webtoons?)\b|[{}]|^approved[.!]?$/i.test(note)) return "";
   return note.replace(/([\\*_~`|[\]])/g, "\\$1");
 };
 

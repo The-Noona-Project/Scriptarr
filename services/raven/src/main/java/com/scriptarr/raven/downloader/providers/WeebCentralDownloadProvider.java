@@ -50,7 +50,7 @@ public class WeebCentralDownloadProvider implements DownloadProvider {
         }
         try {
             String host = URI.create(titleUrl.trim()).getHost();
-            return host != null && host.toLowerCase(Locale.ROOT).contains("weebcentral");
+            return "weebcentral.com".equalsIgnoreCase(host) && titleUrl.matches("https://weebcentral[.]com/series/[A-Za-z0-9_-]+(?:/[^/?#]+)?/?");
         } catch (Exception ignored) {
             return false;
         }

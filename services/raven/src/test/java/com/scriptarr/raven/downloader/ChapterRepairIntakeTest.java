@@ -77,6 +77,8 @@ class ChapterRepairIntakeTest {
             when(title.libraryTypeLabel()).thenReturn("Manhua"); when(title.chapters()).thenReturn(List.of(new LibraryChapter("chapter", "Chapter 197", "197", 0, "", false, "", "https://weebcentral.com/chapters/ABC", null)));
             when(library.findTitle("title")).thenReturn(title);
             DownloadProviderRegistry providers = mock(DownloadProviderRegistry.class); DownloadProvider provider = mock(DownloadProvider.class);
+            when(provider.supportsUrl(title.sourceUrl())).thenReturn(true);
+            when(provider.supportsChapter("https://weebcentral.com/chapters/ABC")).thenReturn(true);
             when(provider.id()).thenReturn("weebcentral"); when(providers.resolve(any(), any())).thenReturn(Optional.of(provider));
             when(provider.discoverChapters(any())).thenReturn(new ChapterDiscoveryResult(List.of(), true, ""));
             service = new DownloaderService(providers, null, library, mock(DownloadIntakeService.class), mock(MetadataService.class), broker, settings, logger);

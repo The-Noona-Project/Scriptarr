@@ -1,5 +1,9 @@
 # Portal
 
+Discord requests use the same enabled download sources and review process as website requests. A source
+recommendation does not send a second request. Public decision cards omit provider-specific staff notes.
+The owner bulk command continues to discover titles on WeebCentral only.
+
 Appa staff reports show evidence, case state, strikes, and actual delivery results. Penalties use **Review & apply** followed by an expiring **Apply these actions** preview; Cancel leaves the member unchanged. Owner/configured staff messages require human approval. Failed checks produce a grouped health alert, never a violation or strike. Existing reports update in place, and dismissed cards lose penalty controls. Undo strike and Remove Appa timeout are separate actions.
 
 Editing a source during removal stops remaining warnings and timeouts. Queued staff actions pause if their reviewed policy or member roles change before Discord delivery.

@@ -134,6 +134,7 @@ public class DownloaderService {
 
     private final DownloadProviderRegistry downloadProviderRegistry;
     private final VpnService vpnService;
+    private final HttpClient sourceImages = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(8)).build();
     private DownloadConnectivity connectivity;
 
     /** @param value protected network recovery coordinator */
@@ -768,7 +769,10 @@ public class DownloaderService {
         String requestKey = ChapterRepairSelection.requestId(body.get("requestId"));
         String owner = normalizeString(body.get("requestedBy"));
         if (owner.isBlank()) throw new IllegalArgumentException("An authenticated repair owner is required.");
-        String taskId = ChapterRepairSelection.taskId(owner, requestKey), fingerprint = ChapterRepairSelection.fingerprint(titleId, owner, ids);
+        String choice = normalizeString(body.get("candidateId"));
+        if (!choice.isEmpty() && (ids.size()!=1 || !choice.matches("[0-9a-f]{64}"))) throw new IllegalArgumentException("Invalid alternative selection.");
+        String taskId = ChapterRepairSelection.taskId(owner, requestKey), fingerprint = ChapterRepairSelection.fingerprint(titleId, owner, ids)
+            + (choice.isEmpty() ? "" : ":" + choice);
         try {
             JsonNode rows = brokerClient.listDownloadTasks();
             if (rows == null || !rows.isArray()) throw new IllegalStateException("Durable repair history is unavailable.");
@@ -792,11 +796,17 @@ public class DownloaderService {
         catch (Exception unavailable) { throw new IllegalStateException("Durable repair intake is unavailable.", unavailable); }
         LibraryTitle title = libraryService.findTitle(titleId);
         if (title == null || normalizeString(title.sourceUrl()).isBlank()) throw new IllegalArgumentException("A source-bound library title is required.");
-        List<Map<String, Object>> frozen = ChapterRepairSelection.freeze(title, ids);
+        var savedProvider = downloadProviderRegistry.resolve("", title.sourceUrl()).orElseThrow(() -> new IllegalArgumentException("Source disabled."));
+        List<Map<String, Object>> frozen = ChapterRepairSelection.freeze(title, ids, savedProvider);
         Map<String, Object> selection = new LinkedHashMap<>(); selection.put("appendTitleId", title.id()); selection.put("coverUrl", normalizeString(title.coverUrl()));
         DownloadRequest request = new DownloadRequest(title.title(), title.sourceUrl(), title.libraryTypeLabel(), owner, "", "", Map.of(), selection, "", "normal");
         DownloadProvider provider = resolveProvider(request);
         request = new DownloadRequest(request.titleName(), request.titleUrl(), request.requestType(), owner, provider.id(), "", Map.of(), selection, "", "normal");
+        if (!choice.isEmpty()) {
+            var item = new LinkedHashMap<>(frozen.getFirst());
+            item.put("candidateId",choice);
+            frozen = List.of(item);
+        }
         return queueDownload(request, taskId, Map.of("titleId", title.id(), "requestId", requestKey, "fingerprint", fingerprint, "chapters", frozen));
     }
 
@@ -1524,11 +1534,56 @@ public class DownloaderService {
         }
     }
 
+    private final Map<String,Map<String,Object>> sourceChecks = new ConcurrentHashMap<>();
+
+    /** Last explicit diagnostics, without issuing network requests. */
+    public Map<String,Map<String,Object>> sourceChecks() { return Map.copyOf(sourceChecks); }
+
+    /** Test a registered provider without enabling it or queueing work. */
+    public Map<String,Object> probeSource(String id) {
+        var provider = downloadProviderRegistry.getById(id).orElseThrow(() -> new IllegalArgumentException("Unknown source"));
+        var previous = sourceChecks.getOrDefault(id,Map.of());
+        long start = System.nanoTime();
+        boolean healthy = false;
+        try {
+            ensureVpnProtectedIfEnabled();
+            String query = switch (id) {
+                case "webtoons" -> "Tower of God";
+                case "manhuaplus", "mangaread" -> "Martial Peak";
+                default -> "One Piece";
+            };
+            var result = provider.searchTitles(query);
+            healthy = result.stream().anyMatch(row -> provider.supportsUrl(row.get("href")));
+        } catch (RuntimeException unavailable) { healthy = false; }
+        var check = new LinkedHashMap<String,Object>();
+        check.put("ok",healthy);
+        check.put("latencyMs",(System.nanoTime()-start)/1_000_000);
+        check.put("lastSuccess",healthy ? java.time.Instant.now().toString() : previous.getOrDefault("lastSuccess",""));
+        check.put("consecutiveFailures",healthy ? 0 : toInt(previous.get("consecutiveFailures")) + 1);
+        check.put("cooldownSeconds",provider instanceof com.scriptarr.raven.downloader.providers.HtmlSource h ? h.cooldownSeconds() : 0);
+        check.put("checkedAt",java.time.Instant.now().toString());
+        sourceChecks.put(id,Map.copyOf(check));
+        return check;
+    }
+
+    /** Compare replacement chapters without publishing or accepting client URLs. */
+    public List<Map<String,Object>> compareRepair(String titleId, String chapterId) {
+        var title = libraryService.findTitle(titleId);
+        if (title == null) throw new IllegalArgumentException("Unknown title.");
+        var chapter = title.chapters().stream().filter(c -> c.id().equals(chapterId)).findFirst().orElseThrow();
+        var provider = downloadProviderRegistry.resolve("", title.sourceUrl()).orElseThrow();
+        ensureVpnProtectedIfEnabled();
+        var request = new DownloadRequest(title.title(),title.sourceUrl(),title.libraryTypeLabel(),"",provider.id(),"",Map.of(),Map.of(),"","normal");
+        return AlternatePages.candidates(downloadProviderRegistry, request, chapter.chapterNumber()).stream()
+            .map(m -> Map.<String,Object>of("candidateId", m.id(), "providerId",m.provider(),"chapterNumber",chapter.chapterNumber(),
+                "pages",m.images().size(),"language","English","edition",title.title())).toList();
+    }
+
     private ChapterDownloadResult downloadRepairCandidate(DownloadProvider provider, DownloadRequest request, Map<String, Object> scope, Path root) throws Exception {
         ChapterDownloadResult result = null;
         for (int attempt = 1; attempt <= CHAPTER_DOWNLOAD_RETRY_ATTEMPTS; attempt++) {
             try {
-                result = downloadRepairCandidateOnce(provider, request, scope, root);
+                result = downloadRepairCandidateOnce(provider, request, scope, root, attempt == CHAPTER_DOWNLOAD_RETRY_ATTEMPTS);
             } catch (SourceImageDataException invalid) {
                 if (attempt == CHAPTER_DOWNLOAD_RETRY_ATTEMPTS || !sleepBeforeRetry("repair image refresh",
                     request.titleName(), normalizeString(scope.get("chapter_number")), attempt, invalid)) throw invalid;
@@ -1540,11 +1595,19 @@ public class DownloaderService {
         return result;
     }
 
-    private ChapterDownloadResult downloadRepairCandidateOnce(DownloadProvider provider, DownloadRequest request, Map<String, Object> scope, Path root) throws Exception {
+    private ChapterDownloadResult downloadRepairCandidateOnce(DownloadProvider provider, DownloadRequest request, Map<String, Object> scope, Path root, boolean last) throws Exception {
         ensureVpnProtectedIfEnabled();
         Map<String, String> chapter = new LinkedHashMap<>();
         for (String field : List.of("chapter_number", "chapter_title", "href")) chapter.put(field, normalizeString(scope.get(field)));
-        List<String> images = findChapterPagesWithRetries(provider, request.titleName(), chapter.get("chapter_number"), chapter.get("chapter_title"), chapter.get("href"));
+        String choice = normalizeString(scope.get("candidateId"));
+        AlternatePages.Match selected = choice.isEmpty() ? null : AlternatePages.candidates(downloadProviderRegistry,request,chapter.get("chapter_number"))
+            .stream().filter(m -> m.id().equals(choice)).findFirst().orElseThrow(() -> new IllegalStateException("Source comparison changed. Review again."));
+        if (selected != null) {
+            chapter.put("alternateProvider",selected.provider());
+            chapter.put("alternateRef",selected.chapter());
+            chapter.put("candidateId",selected.id());
+        }
+        List<String> images = selected != null ? selected.images() : findChapterPagesWithRetries(provider, request.titleName(), chapter.get("chapter_number"), chapter.get("chapter_title"), chapter.get("href"));
         if (images.isEmpty()) throw new IllegalStateException("Repair page discovery did not finish.");
         int expected = toInt(scope.get("expectedPageCount"));
         if (expected > 0 && expected != images.size()) throw new IllegalStateException("The selected source page count changed; review is required.");
@@ -1566,14 +1629,14 @@ public class DownloaderService {
         // Retain that private staging rather than treating those bytes as successful source downloads.
         Path staged = resolveChapterStageRoot(isolated, archiveName).resolve(ArchiveDownloadEvidence.pageListId(images));
         if (Files.exists(staged)) Files.move(staged, isolated.resolve("retained-stage-" + UUID.randomUUID()));
-        if (scope.get("reuseArchive") instanceof Path original) {
+        if (selected == null && scope.get("reuseArchive") instanceof Path original) {
             Files.createDirectories(staged);
             var naming = settingsService.getNamingSettings();
             ArchivePageRepair.inspect(original, images.size(), naming, request.requestType(), staged,
                 n -> LibraryNaming.buildPageFileName(naming, request.titleName(), request.requestType(),
                     chapter.get("chapter_number"), "", n, resolveExtension(images.get(n - 1), ".jpg")));
         }
-        return writeChapterArchive(isolated, request, request.requestType(), chapter, settingsService.getNamingSettings(), chapter.get("chapter_number"), images, false);
+        return writeChapterArchive(isolated, request, request.requestType(), chapter, settingsService.getNamingSettings(), chapter.get("chapter_number"), images, false, last && selected == null);
     }
 
     private ChapterDownloadResult downloadChapterWithRetries(
@@ -1607,7 +1670,7 @@ public class DownloaderService {
             }
 
             try {
-                ChapterDownloadResult result = writeChapterArchive(titleRoot, request, typeLabel, chapter, namingSettings, chapterNumber, images, attempt > 1);
+                ChapterDownloadResult result = writeChapterArchive(titleRoot, request, typeLabel, chapter, namingSettings, chapterNumber, images, attempt > 1, attempt == CHAPTER_DOWNLOAD_RETRY_ATTEMPTS);
                 if (hasSourceImageNotFoundNote(result.qualityNotes()) && attempt < CHAPTER_DOWNLOAD_RETRY_ATTEMPTS
                     && !result.retained()) {
                     lastFailureMessage = "Source image returned 404; refreshing chapter pages.";
@@ -1694,7 +1757,7 @@ public class DownloaderService {
         Map<String, String> chapter,
         RavenNamingSettings namingSettings,
         String chapterNumber,
-        List<String> images, boolean refresh
+        List<String> images, boolean refresh, boolean fallback
     ) throws IOException, InterruptedException {
         String volumeNumber = normalizeStoredVolumeNumber(chapter.get("volume_number"));
         String archiveName = LibraryNaming.buildChapterArchiveName(
@@ -1742,7 +1805,7 @@ public class DownloaderService {
                 try {
                     com.scriptarr.raven.support.StorageBudget.require(logger.getDownloadsRoot());
                     Files.createDirectories(stagedPage.getParent());
-                    byte[] body = downloadImageWithRetries(imageUrl, chapter.get("href"), request.titleName(), chapterNumber);
+                    byte[] body = downloadImageWithRetries(imageUrl, chapter.getOrDefault("alternateRef",chapter.get("href")), request.titleName(), chapterNumber);
                     Path temporary = Files.createTempFile(stagedPage.getParent(), ".page-", ".part");
                     try {
                         Files.write(temporary, body);
@@ -1756,7 +1819,10 @@ public class DownloaderService {
                     Thread.currentThread().interrupt();
                     throw error;
                 } catch (IOException error) {
-                    if (error instanceof SourceImageDataException) throw new SourceImageDataException(chapterNumber, pageNumber);
+                    if (error instanceof SourceImageDataException) {
+                        if (fallback) return PageDownloadResult.failure(pageNumber,stagedPage,imageUrl,"source_invalid_image");
+                        throw new SourceImageDataException(chapterNumber, pageNumber);
+                    }
                     if (!isSourceImageNotFound(error)) throw error;
                     return PageDownloadResult.failure(pageNumber, stagedPage, imageUrl, normalizeString(error.getMessage(), "Image download failed."));
                 }
@@ -1764,7 +1830,31 @@ public class DownloaderService {
         }
 
         List<PageDownloadResult> pages = awaitDownloadedPages(pageDownloads);
+        List<PageDownloadResult> bad = pages.stream().filter(page -> !page.success()).toList();
+        Map<String,Object> evidence = new LinkedHashMap<>();
+        if (chapter.containsKey("candidateId")) evidence.putAll(Map.of("candidate",chapter.get("candidateId"),
+            "provider",chapter.get("alternateProvider"),"validation","staff-selected"));
+        if (fallback && bad.size()==1) {
+            PageDownloadResult gap = bad.getFirst();
+            int n = gap.pageNumber();
+            if (n>1 && n<pages.size()) {
+                for (var match : AlternatePages.candidates(downloadProviderRegistry,request,chapterNumber)) {
+                    try {
+                        byte[] bytes = AlternatePages.verified(match,pages.size(),n,pages.get(n-2).path(),pages.get(n).path(),
+                            (url,ref) -> downloadImageWithRetries(url,ref,request.titleName(),chapterNumber));
+                        if (bytes==null) continue;
+                        Path alternate = Files.createTempDirectory(stagedPagesRoot,"verified-").resolve(gap.path().getFileName());
+                        Files.write(alternate,bytes);
+                        pages.set(n-1, PageDownloadResult.success(n,alternate,gap.imageUrl()));
+                        evidence.putAll(Map.of("candidate",match.id(),"provider",match.provider(),"page",n,"validation","both-neighbors-pixel-identical"));
+                        break;
+                    } catch (IOException unavailable) { /* retain original failure on an unavailable alternate */ }
+                }
+            }
+        }
         List<PageDownloadResult> missingPages = pages.stream().filter((page) -> !page.success()).toList();
+        for (var gap : missingPages) if ("source_invalid_image".equals(gap.failureReason()))
+            throw new SourceImageDataException(chapterNumber,gap.pageNumber());
         List<PageDownloadResult> downloadedPages = pages.stream().filter(PageDownloadResult::success).toList();
         String qualityStatus = chapterQualityStatus(images.size(), missingPages.size(), downloadedPages.size());
         if (downloadedPages.isEmpty()) {
@@ -1787,6 +1877,13 @@ public class DownloaderService {
                     if (page.success()) Files.copy(page.path(), zip);
                     else zip.write(placeholderImageBytes(request.titleName(), chapterNumber, page.pageNumber(),
                         resolveExtension(page.imageUrl(), ".jpg")));
+                    zip.closeEntry();
+                }
+                if (!evidence.isEmpty()) {
+                    evidence.put("originalProvider",request.providerId());
+                    evidence.put("chapter",chapterNumber);
+                    zip.putNextEntry(new ZipEntry("scriptarr-page-repair.json"));
+                    zip.write(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(evidence));
                     zip.closeEntry();
                 }
                 ArchiveDownloadEvidence.write(zip, chapter.get("href"), images.size(),
@@ -1912,7 +2009,9 @@ public class DownloaderService {
             .header("Referer", normalizeString(chapterUrl, WEBCENTRAL_REFERER))
             .GET()
             .build();
-        HttpResponse<byte[]> response = httpClient.send(request, info -> new PageBodySubscriber());
+        var origin = downloadProviderRegistry == null ? null : downloadProviderRegistry.htmlForChapter(chapterUrl);
+        if (origin != null && !origin.permitsImage(imageUrl)) throw new IOException("Rejected image origin.");
+        HttpResponse<byte[]> response = (origin == null ? httpClient : sourceImages).send(request, info -> new PageBodySubscriber());
         if (response.statusCode() == 404) {
             throw new SourceImageNotFoundException(imageUrl);
         }

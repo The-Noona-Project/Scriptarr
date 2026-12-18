@@ -79,7 +79,27 @@ const ToggleRow = ({checked, disabled = false, label, onChange}) => (
   </label>
 );
 
-const ProviderList = ({providers, disabled, onChange}) => (
+const SourceHealth = ({id, disabled, initial}) => {
+  const [result,setResult] = useState(null);
+  const [busy,setBusy] = useState(false);
+  const check = result || initial;
+  const test = async () => {
+    setBusy(true);
+    try {
+      const response = await requestJson("/api/moon/v3/admin/settings/raven/download-providers/"+encodeURIComponent(id)+"/test",{method:"POST",json:{}});
+      setResult(response.ok ? response.payload : {ok:false});
+    } catch { setResult({ok:false}); } finally { setBusy(false); }
+  };
+  const wait = Math.max(0, Math.ceil((Date.parse(check?.checkedAt || "") + (check?.cooldownSeconds || 0)*1000 - Date.now()) / 1000));
+  return <div className="admin-record-head">
+    <small aria-live="polite">{check ? [check.ok ? "Search available" : "Check failed",check.latencyMs != null && check.latencyMs+" ms",
+      check.lastSuccess && "Last success "+formatDate(check.lastSuccess),check.consecutiveFailures > 0 && check.consecutiveFailures+" failed checks",
+      wait > 0 && "Cooling down for "+wait+"s"].filter(Boolean).join(" · ") : "No check this session"}</small>
+    <button type="button" className="admin-button ghost" disabled={disabled || busy} onClick={test}>{busy ? "Testing…" : "Test search"}</button>
+  </div>;
+};
+
+const ProviderList = ({providers, disabled, onChange, checks}) => (
   <div className="admin-settings-provider-list">
     {providers.map((provider) => (
       <article className="admin-update-card" key={provider.id}>
@@ -106,6 +126,7 @@ const ProviderList = ({providers, disabled, onChange}) => (
           </label>
         </div>
         <p className="admin-muted">{normalizeArray(provider.scopes).join(", ") || "All scopes"}</p>
+        {checks && <SourceHealth id={provider.id} disabled={disabled} initial={checks[provider.id]}/>}
       </article>
     ))}
   </div>
@@ -137,6 +158,7 @@ const ToastPreferenceForm = ({draft, disabled, onChange}) => (
  */
 export const SettingsPage = ({user}) => {
   const canSave = hasAdminGrant(user, "settings", "write");
+  const {data:sourceChecks} = useAdminJson("/api/moon/v3/admin/settings/raven/download-providers/checks",{fallback:{}});
   const canRoot = hasAdminGrant(user, "settings", "root");
   const canDatabase = hasAdminGrant(user, "database", "read");
   const {refreshChrome} = useAdminChrome();
@@ -665,7 +687,7 @@ export const SettingsPage = ({user}) => {
             <span>Applies live: {payload.ravenDownloadRuntimeApplied === false ? "pending restart" : "yes"}</span>
             {payload.ravenDownloadRuntimeWarning ? <span>{payload.ravenDownloadRuntimeWarning}</span> : null}
           </div>
-          <ProviderList providers={draft.downloadProviders} disabled={!canSave} onChange={(id, patch) => patchProvider("downloadProviders", id, patch)} />
+          <ProviderList checks={sourceChecks || {}} providers={draft.downloadProviders} disabled={!canSave} onChange={(id, patch) => patchProvider("downloadProviders", id, patch)} />
           <button className="admin-button solid" type="button" disabled={!canSave || busy === "Download providers"} onClick={() => void saveRequest("Download providers", "/api/moon/v3/admin/settings/raven/download-providers", {method: "PUT", json: {providers: draft.downloadProviders}}, (providers) => setData((current) => ({...current, downloadProviders: providers})), "downloadProviders")}>Save download providers</button>
         </article>
       </section>

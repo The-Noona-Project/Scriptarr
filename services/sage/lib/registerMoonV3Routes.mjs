@@ -1036,13 +1036,13 @@ export const registerMoonV3Routes = (app, {
           .filter((chapter) => ["missing_content", "bad_source"].includes(normalizeString(chapter?.qualityStatus))).length,
         cleanChapterCount: Number.parseInt(String(title.cleanChapterCount || 0), 10) || normalizeArray(title.chapters)
           .filter((chapter) => !normalizeString(chapter?.qualityStatus) || normalizeString(chapter?.qualityStatus) === "clean").length,
-        damagedChapters: normalizeArray(title.chapters).filter((chapter) =>
+        damagedChapters: normalizeArray(title.chapters).filter((chapter) => chapter?.imageRepair || chapter?.available === false ||
           Number.parseInt(String(chapter?.missingPageCount || 0), 10) > 0
           || ["missing_content", "possible_missing_page", "bad_source"].includes(normalizeString(chapter?.qualityStatus))
         )
       }));
     const entries = rows.filter((title) =>
-      title.missingCount > 0
+      title.damagedChapters.length > 0 || title.missingCount > 0
       || title.missingPageCount > 0
       || title.partialChapterCount > 0
       || title.badChapterCount > 0
@@ -2763,12 +2763,12 @@ export const registerMoonV3Routes = (app, {
   }));
 
   app.get("/api/moon-v3/admin/wanted/missing-chapters", requireWantedRead(async (_req, res) => {
-    const titles = await loadMissingContentTitles(fetchRavenJson, toTitleSummary, id => vaultClient.getRavenTitle(id));
+    const titles = await loadMissingContentTitles(fetchRavenJson, toTitleSummary, id => vaultClient.getRavenTitle(id), await vaultClient.listRavenDownloadTasks());
     res.json(buildMissingChapterPayload(titles));
   }));
 
   app.get("/api/moon-v3/admin/wanted/missing-content", requireWantedRead(async (_req, res) => {
-    const titles = await loadMissingContentTitles(fetchRavenJson, toTitleSummary, id => vaultClient.getRavenTitle(id));
+    const titles = await loadMissingContentTitles(fetchRavenJson, toTitleSummary, id => vaultClient.getRavenTitle(id), await vaultClient.listRavenDownloadTasks());
     res.json(buildMissingChapterPayload(titles));
   }));
 
@@ -4216,6 +4216,17 @@ export const registerMoonV3Routes = (app, {
     res.json(saved);
   }));
 
+  app.get("/api/moon-v3/admin/settings/raven/download-providers/checks", requireSettingsRead(async (_req,res) => {
+    const result = await serviceJson(config.ravenBaseUrl,"/v1/providers/checks",{method:"GET"});
+    res.status(result.ok ? 200 : 503).json(result.ok ? result.payload : {});
+  }));
+  app.post("/api/moon-v3/admin/settings/raven/download-providers/:id/test", requireSettingsWrite(async (req,res) => {
+    const {providers} = await readDownloadProviderSettings();
+    if (!providers.some(p => p.id === req.params.id)) return res.sendStatus(404);
+    const result = await serviceJson(config.ravenBaseUrl,`/v1/providers/${encodeURIComponent(req.params.id)}/test`,{method:"POST",body:{},timeoutMs:30000});
+    res.status(result.ok ? 200 : 503).json(result.ok ? result.payload : {error:"Source check unavailable."});
+  }));
+
   app.put("/api/moon-v3/admin/settings/raven/download-providers", requireSettingsWrite(async (req, res) => {
     const existing = await readDownloadProviderSettings();
     const nextSettings = {
@@ -4928,7 +4939,7 @@ export const registerMoonV3Routes = (app, {
     }
     if (tool.id === "missing_content") {
       await markToolUsed(vaultClient, tool.id);
-      return {message: "Missing content loaded.", data: buildMissingChapterPayload(await loadMissingContentTitles(fetchRavenJson, toTitleSummary, id => vaultClient.getRavenTitle(id)))};
+      return {message: "Missing content loaded.", data: buildMissingChapterPayload(await loadMissingContentTitles(fetchRavenJson, toTitleSummary, id => vaultClient.getRavenTitle(id), await vaultClient.listRavenDownloadTasks()))};
     }
     if (tool.id === "discord_runtime") {
       await markToolUsed(vaultClient, tool.id);

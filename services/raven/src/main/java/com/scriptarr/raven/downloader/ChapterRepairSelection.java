@@ -37,6 +37,11 @@ final class ChapterRepairSelection {
 
     /** @param title current catalog @param ids exact selection @return frozen chapter scopes whose URLs belong to this saved title */
     static List<Map<String, Object>> freeze(LibraryTitle title, List<String> ids) {
+        return freeze(title, ids, null);
+    }
+
+    /** Only accept links recognized by the saved series provider. */
+    static List<Map<String,Object>> freeze(LibraryTitle title, List<String> ids, com.scriptarr.raven.downloader.providers.DownloadProvider provider) {
         List<Map<String, Object>> chapters = new ArrayList<>();
         for (String id : ids) {
             LibraryChapter chapter = title.chapters().stream().filter(c -> id.equals(c.id())).findFirst()
@@ -46,7 +51,7 @@ final class ChapterRepairSelection {
             String source = chapter.sourceUrl();
             if (source == null || source.isBlank()) throw new IllegalArgumentException("The selected chapter has no verified source URL.");
             java.net.URI series = java.net.URI.create(title.sourceUrl()), url = java.net.URI.create(source);
-            if (!"https".equals(url.getScheme()) || url.getUserInfo() != null || url.getPort() != -1 || !java.util.Objects.equals(series.getHost(), url.getHost())
+            if (provider != null ? !provider.supportsUrl(title.sourceUrl()) || !provider.supportsChapter(source) : !"https".equals(url.getScheme()) || url.getUserInfo() != null || url.getPort() != -1 || !java.util.Objects.equals(series.getHost(), url.getHost())
                 || !url.getPath().matches("/chapters/[A-Za-z0-9_-]+/?") || url.getQuery() != null || url.getFragment() != null) throw new IllegalArgumentException("The selected chapter source is invalid.");
             chapters.add(Map.of("id", id, "chapter_number", chapter.chapterNumber(), "href", source, "chapter_title", chapter.label() == null ? "Chapter " + chapter.chapterNumber() : chapter.label(),
                 "reuseValidPages", verifyArchive,
