@@ -63,7 +63,17 @@ final class ChapterRepairRunner {
                 if (currentSource.stream().noneMatch(row -> String.valueOf(scope.get("href")).equals(row.get("href"))
                     && DownloadCompletionVerifier.number(number).equals(DownloadCompletionVerifier.number(row.get("chapter_number"))))) throw new IllegalStateException("The selected source chapter changed; review its identity.");
                 Path destination = downloads.resolve(".chapter-repairs").resolve(taskId).resolve(chapterId).resolve("source");
-                DownloaderService.ChapterDownloadResult candidate = source.download(scope, destination);
+                Map<String, Object> input = new java.util.LinkedHashMap<>(scope);
+                if (Boolean.TRUE.equals(scope.get("reuseValidPages"))) {
+                    Path root = Path.of(title.downloadRoot()).toRealPath();
+                    Path file = Path.of(old.archivePath()).toRealPath();
+                    if (!root.startsWith(downloads.resolve("downloaded").toRealPath()) || !root.equals(file.getParent())
+                        || !old.available() || !"clean".equals(old.qualityStatus()) || old.missingPageCount() != 0) {
+                        throw new IllegalStateException("The stored chapter changed before repair.");
+                    }
+                    input.put("reuseArchive", file);
+                }
+                DownloaderService.ChapterDownloadResult candidate = source.download(input, destination);
                 check(cancelled);
                 if (candidate.archivePath() == null || candidate.missingPageCount() != 0 || !"clean".equals(candidate.qualityStatus())) {
                     library.recordChapterRepairGap(titleId, chapterId, String.valueOf(scope.get("href")), candidate.expectedPageCount(), candidate.missingPages(), candidate.qualityNotes());
@@ -74,7 +84,7 @@ final class ChapterRepairRunner {
                         page -> progress.accept(new IngestProgress(page.stage(), page.completedPages(), page.totalPages(), before, scopes.size(), page.advanced(), page.completedSegments(), page.totalSegments())));
                     completed++; progress.accept(new IngestProgress("ingesting", candidate.expectedPageCount(), candidate.expectedPageCount(), completed, scopes.size(), true));
                 }
-            } catch (InterruptedException | CancellationException stop) { throw stop; }
+            } catch (InterruptedException | CancellationException | SourceImageDataException stop) { throw stop; }
             catch (Exception failure) {
                 String reason = failure.getMessage() == null ? "" : failure.getMessage();
                 boolean ownerConflict = reason.contains("repair_owner_conflict");

@@ -68,6 +68,12 @@ final class CanonicalArchiveRecovery {
             LibraryChapter previous = chapters.get(number);
             if (source == null || verifier.archiveHealthy(previous)) continue;
             int pages = DownloadCompletionVerifier.archiveImageCount(archive.toString());
+            if (pages < 0 && byPath != null && byPath.available() && byPath.expectedPageCount() > 0) {
+                // Never overwrite a damaged canonical CBZ with an unverified re-download.
+                int badPage = ArchivePageRepair.inspect(archive, byPath.expectedPageCount(), naming, request.requestType(), null, null);
+                if (badPage > 0) throw new SourceImageDataException(byPath.chapterNumber(), badPage);
+                throw new java.io.IOException("Canonical archive failed integrity checks.");
+            }
             if (pages <= 0) continue;
             chapters.put(number, recoveredChapter(previous, source, archive, number, pages));
             changed = true;

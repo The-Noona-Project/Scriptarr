@@ -41,13 +41,15 @@ final class ChapterRepairSelection {
         for (String id : ids) {
             LibraryChapter chapter = title.chapters().stream().filter(c -> id.equals(c.id())).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Selected chapter does not belong to this title."));
-            if (chapter.available() && "clean".equals(chapter.qualityStatus()) && chapter.missingPageCount() == 0) throw new IllegalArgumentException("Select damaged or unavailable chapters only.");
+            boolean verifyArchive = chapter.available() && "clean".equals(chapter.qualityStatus()) && chapter.missingPageCount() == 0;
+            if (verifyArchive && !ArchivePageRepair.damaged(chapter)) throw new IllegalArgumentException("Select damaged or unavailable chapters only.");
             String source = chapter.sourceUrl();
             if (source == null || source.isBlank()) throw new IllegalArgumentException("The selected chapter has no verified source URL.");
             java.net.URI series = java.net.URI.create(title.sourceUrl()), url = java.net.URI.create(source);
             if (!"https".equals(url.getScheme()) || url.getUserInfo() != null || url.getPort() != -1 || !java.util.Objects.equals(series.getHost(), url.getHost())
                 || !url.getPath().matches("/chapters/[A-Za-z0-9_-]+/?") || url.getQuery() != null || url.getFragment() != null) throw new IllegalArgumentException("The selected chapter source is invalid.");
             chapters.add(Map.of("id", id, "chapter_number", chapter.chapterNumber(), "href", source, "chapter_title", chapter.label() == null ? "Chapter " + chapter.chapterNumber() : chapter.label(),
+                "reuseValidPages", verifyArchive,
                 "expectedPageCount", chapter.sourcePageCount() != null && chapter.sourcePageCount() > 0 ? chapter.sourcePageCount() : chapter.expectedPageCount()));
         }
         return List.copyOf(chapters);

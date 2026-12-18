@@ -23,6 +23,60 @@ import static org.mockito.Mockito.*;
 
 /** Real image HTTP requests prove expired repair page lists refresh without discarding partial evidence. */
 class ChapterRepairPageRefreshTest {
+    /** Exercise the 21-page failure with a valid JPEG named PNG and HTML in slot eight. */
+    @Test void repairsOnlyBadPage(@TempDir Path root) throws Exception {
+        var picture = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, 1), "jpg", picture);
+        byte[] good = picture.toByteArray();
+        var damaged = root.resolve("old.cbz");
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(damaged))) {
+            for (int i = 1; i <= 21; i++) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("%03d.png".formatted(i)));
+                zip.write(i == 8 ? "<!DOCTYPE html><title>Error</title>".getBytes(java.nio.charset.StandardCharsets.UTF_8) : good);
+            }
+        }
+        byte[] original = Files.readAllBytes(damaged);
+        String source = "https://weebcentral.com/chapters/ABC";
+        var title = mock(com.scriptarr.raven.library.LibraryTitle.class);
+        when(title.sourceUrl()).thenReturn("https://weebcentral.com/series/ABC/QA");
+        var chapter = new com.scriptarr.raven.library.LibraryChapter("c5", "Chapter 5", "5", 21, "", true,
+            damaged.toString(), source, "clean", 21, 0, List.of(), List.of(), null);
+        when(title.chapters()).thenReturn(List.of(chapter));
+        assertEquals(true, ChapterRepairSelection.freeze(title, List.of("c5")).getFirst().get("reuseValidPages"));
+        var requests = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requests.add(exchange.getRequestURI().getPath());
+            exchange.sendResponseHeaders(200, good.length);
+            exchange.getResponseBody().write(good);
+            exchange.close();
+        });
+        server.start();
+        var broker = new FakeRavenBrokerClient();
+        var logger = mock(ScriptarrLogger.class);
+        when(logger.getDownloadsRoot()).thenReturn(root);
+        var settings = new RavenSettingsService(broker, logger, List.of());
+        var service = new DownloaderService(new DownloadProviderRegistry(List.of(), settings), null, mock(LibraryService.class),
+            mock(DownloadIntakeService.class), mock(MetadataService.class), broker, settings, logger);
+        try {
+            DownloadProvider provider = mock(DownloadProvider.class);
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            when(provider.resolvePages(source)).thenReturn(java.util.stream.IntStream.rangeClosed(1, 21)
+                .mapToObj(i -> base + "/%03d.png".formatted(i)).toList());
+            var request = new DownloadRequest("QA", title.sourceUrl(), "Manga", "owner", "weebcentral", "", Map.of(), Map.of(), "", "normal");
+            DownloaderService.ChapterDownloadResult result = ReflectionTestUtils.invokeMethod(service, "downloadRepairCandidate", provider,
+                request, Map.of("chapter_number", "5", "chapter_title", "Chapter 5", "href", source, "expectedPageCount", 21,
+                    "reuseArchive", damaged), root.resolve("private"));
+            assertNotNull(result);
+            assertEquals(List.of("/008.png"), List.copyOf(requests));
+            assertArrayEquals(original, Files.readAllBytes(damaged));
+            try (var zip = new java.util.zip.ZipFile(result.archivePath().toFile())) {
+                assertEquals(21, zip.size());
+                for (var e : zip.stream().toList()) assertArrayEquals(good, zip.getInputStream(e).readAllBytes());
+            }
+        } finally { service.shutdown(); server.stop(0); }
+    }
+
     /** A refreshed source list replaces expired URLs while the failed private CBZ stays retained. */
     @Test void expiredUrlsRefreshToCompleteCandidate(@TempDir Path root) throws Exception {
         var image = new java.io.ByteArrayOutputStream(); javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8,8,java.awt.image.BufferedImage.TYPE_INT_RGB), "png", image);

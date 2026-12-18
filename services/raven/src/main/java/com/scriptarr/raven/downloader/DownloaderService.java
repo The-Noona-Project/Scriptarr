@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import com.scriptarr.raven.library.LibraryChapter;
 import com.scriptarr.raven.library.ArchiveImageEntries;
+import com.scriptarr.raven.library.SourcePageValidator;
 import com.scriptarr.raven.library.ArchiveDownloadEvidence;
 import com.scriptarr.raven.library.LibraryNaming;
 import com.scriptarr.raven.library.LibraryService;
@@ -1565,6 +1566,13 @@ public class DownloaderService {
         // Retain that private staging rather than treating those bytes as successful source downloads.
         Path staged = resolveChapterStageRoot(isolated, archiveName).resolve(ArchiveDownloadEvidence.pageListId(images));
         if (Files.exists(staged)) Files.move(staged, isolated.resolve("retained-stage-" + UUID.randomUUID()));
+        if (scope.get("reuseArchive") instanceof Path original) {
+            Files.createDirectories(staged);
+            var naming = settingsService.getNamingSettings();
+            ArchivePageRepair.inspect(original, images.size(), naming, request.requestType(), staged,
+                n -> LibraryNaming.buildPageFileName(naming, request.titleName(), request.requestType(),
+                    chapter.get("chapter_number"), "", n, resolveExtension(images.get(n - 1), ".jpg")));
+        }
         return writeChapterArchive(isolated, request, request.requestType(), chapter, settingsService.getNamingSettings(), chapter.get("chapter_number"), images, false);
     }
 
@@ -1725,7 +1733,7 @@ public class DownloaderService {
                 extension
             );
             final Path stagedPage = stagedPagesRoot.resolve(pageFileName);
-            if (Files.exists(stagedPage) && ArchiveImageEntries.hasUsableHeader(stagedPage)) {
+            if (Files.exists(stagedPage) && SourcePageValidator.valid(stagedPage)) {
                 pageDownloads.add(CompletableFuture.completedFuture(PageDownloadResult.success(pageNumber, stagedPage, imageUrl)));
                 continue;
             }
@@ -1904,14 +1912,14 @@ public class DownloaderService {
             .header("Referer", normalizeString(chapterUrl, WEBCENTRAL_REFERER))
             .GET()
             .build();
-        HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> response = httpClient.send(request, info -> new PageBodySubscriber());
         if (response.statusCode() == 404) {
             throw new SourceImageNotFoundException(imageUrl);
         }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("Image download failed with status " + response.statusCode() + " for " + imageUrl);
         }
-        if (!ArchiveImageEntries.hasUsableHeader(response.body())) throw new SourceImageDataException("", 0);
+        if (!SourcePageValidator.valid(response.body())) throw new SourceImageDataException("", 0);
         return response.body();
     }
 
@@ -2739,7 +2747,7 @@ public class DownloaderService {
             normalizeString(task.get("bulkRunId")),
             normalizeString(task.get("bulkBatchId")),
             () -> process(taskId, request),
-            DownloadPipeline.conversionReady(task)
+            DownloadPipeline.conversionReady(task), task.containsKey("chapterRepair")
         );
         boolean owned = !normalizeString(task.get("bulkRunId")).isBlank() || task.containsKey("chapterRepair");
         String dispatchIdentity = normalizeString(normalizeMap(task.get("bulkRetryAttempt")).get("attemptId"), "initial");
@@ -3177,6 +3185,7 @@ public class DownloaderService {
         private final String batchId;
         private final Runnable delegate;
         private final boolean conversionReady;
+        private final boolean chapterRepair;
 
         private PrioritizedTask(
             String taskId,
@@ -3187,7 +3196,7 @@ public class DownloaderService {
             String runId,
             String batchId,
             Runnable delegate,
-            boolean conversionReady
+            boolean conversionReady, boolean chapterRepair
         ) {
             this.taskId = taskId;
             this.priorityRank = priorityRank;
@@ -3198,6 +3207,7 @@ public class DownloaderService {
             this.batchId = batchId;
             this.delegate = delegate;
             this.conversionReady = conversionReady;
+            this.chapterRepair = chapterRepair;
         }
 
         @Override
@@ -3222,6 +3232,7 @@ public class DownloaderService {
         @Override public String taskId() { return taskId; }
         @Override public int priority() { return priorityRank; }
         @Override public boolean conversionReady() { return conversionReady; }
+        @Override public boolean chapterRepair() { return chapterRepair; }
         @Override public String runId() { return runId; }
         @Override public String batchId() { return batchId; }
         @Override public String type() { return LibraryNaming.normalizeTypeSlug(request.requestType()); }

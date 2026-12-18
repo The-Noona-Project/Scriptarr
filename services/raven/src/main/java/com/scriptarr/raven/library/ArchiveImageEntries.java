@@ -90,7 +90,7 @@ public final class ArchiveImageEntries {
     public static boolean validPage(ZipFile zip, String name) throws IOException {
         ZipEntry entry = zip.getEntry(name);
         try (var input = zip.getInputStream(entry)) {
-            return supported(input.readNBytes(HEADER_BYTES), entry.getSize());
+            return SourcePageValidator.valid(SourcePageValidator.read(input));
         }
     }
 
@@ -114,7 +114,7 @@ public final class ArchiveImageEntries {
     /**
      * Verify the ZIP directory and stream every entry to validate its CRC and size.
      * Metadata entries do not count as pages, and supported images must be nonempty.
-     * This checks archive integrity rather than decoding image contents.
+     * Reuse content-addressed decode checks across recovery, handoff and ingest.
      *
      * @param archive canonical CBZ archive
      * @return positive supported image count, or -1 for invalid or image-free archives
@@ -134,15 +134,10 @@ public final class ArchiveImageEntries {
                 ZipEntry entry;
                 while ((entry = zip.getNextEntry()) != null) {
                     boolean image = !entry.isDirectory() && isImage(entry.getName());
-                    byte[] header = image ? zip.readNBytes(HEADER_BYTES) : new byte[0];
-                    long bytes = header.length + zip.transferTo(OutputStream.nullOutputStream());
+                    if (image && !SourcePageValidator.valid(SourcePageValidator.read(zip))) return -1;
+                    if (!image) zip.transferTo(OutputStream.nullOutputStream());
                     zip.closeEntry();
-                    if (image) {
-                        if (bytes == 0L || !supported(header, bytes)) {
-                            return -1;
-                        }
-                        count += 1;
-                    }
+                    if (image) count++;
                 }
             }
             return count == expectedCount ? count : -1;
