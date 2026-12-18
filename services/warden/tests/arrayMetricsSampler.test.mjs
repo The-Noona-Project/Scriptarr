@@ -4,6 +4,27 @@ import {createArrayMetricsSampler} from "../core/arrayMetricsSampler.mjs";
 
 const md = "mdState=STARTED\nrdevName.0=sdf\nrdevName.1=sdk\nrdevStatus.0=DISK_OK\nrdevStatus.1=DISK_OK\nrdevNumErrors.0=0\nrdevNumErrors.1=0\n";
 const disk = (name, values) => `8 0 ${name} ${values.join(" ")}`;
+
+test("sparse parity reads after a check do not mask data pressure, busy parity, stalls or ongoing checks", async () => {
+  const measured = async ({slot=0, wait=162, depth=1.45, busy=18, rate=7, data=2, checking=0}={}) => {
+    const f = fixture();
+    await f.sample();
+    const metadata = md.replaceAll(".0=", "."+slot+"=") + "mdResync="+checking+"\nmdResyncPos="+checking+"\n";
+    f.set([disk("sdf", [rate*30,0,120,rate*30*wait,150,0,120,3000,0,300*busy,depth*30000]),
+      disk("sdk", [7500,0,1500000,7500*data,0,0,0,0,0,14000,25000])].join("\n"),30000,metadata);
+    return f.sample();
+  };
+  for (const slot of [0,29]) {
+    const sample = await measured({slot});
+    assert.equal(sample.arrayReadAwaitMs,2);
+    assert.equal(sample.arrayWriteAwaitMs,20);
+    assert.equal(sample.arrayQueueDepth,1.45);
+  }
+  for (const options of [{depth:4},{busy:50},{rate:20},{checking:1},{slot:2}])
+    assert.equal((await measured(options)).arrayReadAwaitMs,162);
+  assert.equal((await measured({wait:500})).arrayReadAwaitMs,500);
+  assert.equal((await measured({data:138})).arrayReadAwaitMs,138);
+});
 const fixture = () => {
   let clock = 0, listing = [disk("sdf", Array(11).fill(0)), disk("sdk", Array(11).fill(0))].join("\n"), state = md;
   const sample = createArrayMetricsSampler({now: () => clock, read: async path => path.endsWith("mdstat") ? state : listing});

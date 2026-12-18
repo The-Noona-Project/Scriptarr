@@ -1,5 +1,8 @@
 # Warden
 
+Storage protection keeps data-disk read latency in view when a finished parity check leaves occasional slow
+parity reads. Active parity checks, sustained congestion, write stalls and array faults remain monitored.
+
 Warden bootstraps Scriptarr, owns the shared internal `scriptarr-network`, parses the URL-first MySQL contract, derives
 the Discord callback URL, and selects the appropriate LocalAI AIO image profile for the host hardware.
 

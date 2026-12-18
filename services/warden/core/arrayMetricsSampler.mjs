@@ -29,10 +29,19 @@ export const createArrayMetricsSampler = ({read = path => readFile(path, "utf8")
       if (errors.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
       const degraded = ["mdNumDisabled", "mdNumMissing", "mdNumInvalid", "mdNumWrong"].map(key => Number(md[key] ?? 0));
       if (degraded.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
+      // Unraid slots 0 and 29 hold parity. Sparse read-modify-write traffic can
+      // have high latency even when reader disks have ample headroom.
+      const parity = new Set([md["rdevName.0"], md["rdevName.29"]]);
+      const idleParity = md.mdResync === "0" && md.mdResyncPos === "0" && names.some(name => !parity.has(name));
+      const readLatency = deltas.map((d, index) => {
+        const awaitMs = d[0] ? d[3] / d[0] : 0;
+        const sparse = d[0] * 1000 / ms < 20 && d[10] / ms < 4 && d[9] / ms < 0.5;
+        return idleParity && parity.has(names[index]) && sparse && awaitMs < 500 ? 0 : awaitMs;
+      });
       return {
         arrayDeviceCount: names.length, arrayDeviceErrors: Math.max(errors.reduce((a, b) => a + b, 0) + ids.filter(id => md["rdevStatus." + id] !== "DISK_OK").length,
           ...degraded, Math.max(0, Number(md.mdNumDisks || names.length) - names.length)),
-        arrayReadAwaitMs: Math.max(...deltas.map(d => d[0] ? d[3] / d[0] : 0)),
+        arrayReadAwaitMs: Math.max(...readLatency),
         arrayWriteAwaitMs: Math.max(...deltas.map(d => d[4] ? d[7] / d[4] : 0)),
         arrayQueueDepth: Math.max(...deltas.map(d => d[10] / ms)),
         arrayBusyPercent: Math.min(100, Math.max(...deltas.map(d => 100 * d[9] / ms))),

@@ -1,5 +1,9 @@
 # Multiple WebP workers
 
+Warden computes admission read latency in `arrayMetricsSampler.mjs`. On Unraid slots 0 and 29, only sparse
+post-check reads can be excluded. Unknown resync state keeps both parity disks in the maximum. All devices
+always contribute error, write, queue, busy and throughput measurements.
+
 Worker-only stewards may also run a public embedding worker. Keep its token separate from conversion credentials.
 GPU measurements are consumed by Sage after host verification and stripped from the Vault conversion sample.
 Admit a new game-server host at one WebP lane within the pool limit. Require a healthy trial and explicit owner

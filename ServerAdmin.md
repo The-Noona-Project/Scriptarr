@@ -1,5 +1,12 @@
 # Scriptarr Server Admin Guide
 
+### Storage pressure after parity checks
+
+On Unraid, the read safeguard uses the slowest data or busy parity device. When both resync counters are zero,
+it excludes parity reads only below 20 reads/s, queue depth 4, 50% busy and 500 ms average read latency on that
+parity disk. All four conditions must hold. Writes, aggregate throughput, queue depth, errors and reader timing
+still cover the full array. Allow ten healthy minutes before acknowledging a previous reduction.
+
 ## Optional knowledge workers
 
 Leave the AI topology entries absent to run without vector search. For a private index, assign
