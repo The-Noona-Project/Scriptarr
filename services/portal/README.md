@@ -229,7 +229,8 @@ Use `/help` for requests, saved titles, follows and DM help. Notification roles 
 
 Trivia supports summary guesses, progressively clearer cover clues, and four-choice rounds. Defaults are three minutes, hints after one and two minutes, and a random 30–60 minute break. Only the owner or configured trivia administrator can start/stop games. Players may view status and private leaderboards without alert roles. Scheduled leaderboards use Pacific time.
 
-In **#roles**, choose **Guess the Title**, **Guess the Cover** or **Multiple Choice** to be notified when that game starts.
+After accepting the rules in **#roles**, use the buttons above Noona’s private welcome reply to pick optional alerts.
+Choose **Guess the Title**, **Guess the Cover** or **Multiple Choice** to be notified when that game starts.
 **All games** adds any missing game roles, or removes all three if you already have them. Hints and answers are quiet.
 
 Reader `/help` is registered in the configured guild and requires no notification role.

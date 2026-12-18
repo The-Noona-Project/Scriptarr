@@ -19,6 +19,14 @@
 .request-steps li {color:#bcb8b4;padding:10px 0;border-bottom:2px solid #ffffff22;font-weight:600}
 .request-steps li[aria-current] {border-color:#ffbe6e;color:#ffca82}
 .moon-request-builder .moon-request-review {border-left:3px solid #f4b764;padding:16px;background:#ffbe6e08;border-radius:8px}
+.moon-request-review {scroll-margin-bottom:16px;min-width:0;overflow-wrap:anywhere}
+.request-edition {display:grid;grid-template-columns:clamp(68px,13vw,96px) minmax(0,1fr);align-items:center;gap:16px}
+.request-edition .moon-tracking-cover {display:grid;place-items:center;text-align:center}
+.request-edition .moon-tracking-cover img {object-fit:contain}
+.request-edition h3 {margin:0 0 6px;font-size:1.2rem}
+.request-edition p {color:#cbc5bd;font-size:.9rem}
+.moon-request-review textarea {min-width:0;width:100%;resize:vertical}
+.moon-request-review .is-primary {min-height:46px;width:100%}
 .moon-request-builder .moon-metadata-result.is-selected {border-color:#f4b764;background:#ffbe6e14}
 @media(max-width:720px) {
  .request-hub .moon-tracking-tabs button {font-size:.85rem;padding:7px 9px}

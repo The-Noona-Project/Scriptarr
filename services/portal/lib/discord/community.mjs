@@ -101,7 +101,7 @@ export function createCommunity({sage,getClient,logger,publicBaseUrl}){
       if(!m.roles.cache.has(p.reader))await m.roles.add(p.reader,"Accepted community rules "+p.rules);
       await restoreGrants(g,m,true);
       await sync();
-      await i.editReply("Welcome! You have Reader access. Choose your optional alerts below.");return true;
+      await i.editReply("Welcome! You have Reader access. Use the buttons above to choose your optional alerts.");return true;
     }
     const all=[...libraries,...games],has=k=>m.roles.cache.has(p.roles[k]);
     const keys=key==="clear"?all:key==="games"?games:key==="libraries"?libraries:all.includes(key)?[key]:[];

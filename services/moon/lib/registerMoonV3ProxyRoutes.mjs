@@ -6,6 +6,7 @@ import express from "express";
 import sharp from "sharp";
 import {proxyRequest, proxyStream} from "./proxy.mjs";
 import {createCoverCache} from "./coverCache.mjs";
+import {createRequestArtwork} from "./requestArtwork.mjs";
 import {readerImageSelector, readerProbeMatchesSelector, readerResponseMatchesSelector} from "./readerImageIdentity.mjs";
 
 const DEFAULT_JSON_PROXY_TIMEOUT_MS = 15_000;
@@ -648,6 +649,10 @@ export const registerMoonV3ProxyRoutes = (app, {config, getSessionToken, logger}
     }
 
     const contentType = response.headers["content-type"] || "application/json; charset=utf-8";
+    if (targetPath === "user/requests/metadata-search" && req.method === "GET" && response.status === 200) {
+      const payload = JSON.parse(response.body.toString("utf8"));
+      return res.set("Cache-Control","private, no-store").json(artwork.decorate(req,payload));
+    }
     res.status(response.status);
     forwardResponseHeaders(res, response.headers);
     if (!res.hasHeader("Content-Type")) {
@@ -899,6 +904,8 @@ export const registerMoonV3ProxyRoutes = (app, {config, getSessionToken, logger}
     }
   });
 
+  const artwork = createRequestArtwork({getSessionToken,fetchSageJson,ensureCoverCached});
+  app.get("/api/moon-v3/user/requests/artwork/:key.webp",artwork.serve);
   app.get("/api/moon/v3/user/covers/:titleId.webp", handleCoverCache);
   app.get("/api/moon-v3/user/covers/:titleId.webp", handleCoverCache);
   app.post("/api/moon/v3/admin/system/tasks/cover-cache/optimize", handleCoverCacheOptimize);
