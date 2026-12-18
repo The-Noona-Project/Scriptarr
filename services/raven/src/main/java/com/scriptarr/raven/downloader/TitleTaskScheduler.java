@@ -27,6 +27,8 @@ final class TitleTaskScheduler {
         default int priority() { return 0; }
         /** @return whether durable archive handoff already completed before restoration */
         default boolean conversionReady() { return false; }
+        /** @return whether this source slot publishes directly without joining the title buffer */
+        default boolean chapterRepair() { return false; }
     }
 
     /** Admission is ephemeral and rebuilt only after durable restoration and approval checks. */
@@ -160,7 +162,7 @@ final class TitleTaskScheduler {
                 if (!eligible(task)) continue;
                 if (task.conversionReady()) {
                     if (executions.size() >= bufferLimit + conversionCapacity) continue;
-                } else if (active >= limit || reserved >= bufferLimit || !typeAvailable(task)) continue;
+                } else if (active >= limit || (reserved >= bufferLimit && !task.chapterRepair()) || !typeAvailable(task)) continue;
                 if (next == null || fairer(task, next)) next = task;
             }
             if (next == null) return;

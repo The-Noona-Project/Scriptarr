@@ -10,6 +10,35 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Real execution barriers prove independent resource limits, bounded buffering and cancellation. */
 class DownloadPipelineSchedulerTest {
+    /** A paused, full buffer must not prevent an isolated repair or admit ordinary downloads. */
+    @Test void repairWhileTwelveHandoffsArePaused() throws Exception {
+        var scheduler = new TitleTaskScheduler(1);
+        var repair = new CountDownLatch(1);
+        var released = new CountDownLatch(12);
+        var download = new CountDownLatch(1);
+        var hold = new CountDownLatch(1);
+        try {
+            scheduler.resizeConversions(4, Map.of("ai", 2, "pc", 2), 12);
+            for (int i = 0; i < 12; i++) {
+                scheduler.execute(new Work(i, true, "manga", () -> { released.countDown(); await(hold); }) {
+                    @Override public String runId() { return "B"; }
+                    @Override public String batchId() { return "B-manga"; }
+                });
+            }
+            scheduler.execute(new Work(12, false, "manga", download::countDown));
+            scheduler.execute(new Work(13, false, "manga", repair::countDown) {
+                @Override public boolean chapterRepair() { return true; }
+            });
+            assertTrue(repair.await(3, TimeUnit.SECONDS));
+            assertEquals(12, released.getCount());
+            assertEquals(1, download.getCount());
+            scheduler.admit("B", false, Set.of("B-manga"));
+            assertTrue(released.await(3, TimeUnit.SECONDS));
+            hold.countDown();
+            assertTrue(download.await(3, TimeUnit.SECONDS));
+        } finally { hold.countDown(); scheduler.shutdownNow(); }
+    }
+
     /** Six converters coexist with four source titles, without spreading a canonical title.
      * @throws Exception on a missed barrier */
     @Test void sixConvertersDoNotOccupyFourSourceSlots() throws Exception {

@@ -389,8 +389,13 @@ unavailability from a validated full source page can produce category `unavailab
 and source evidence in the title plan. Count it in `skippedUnavailableCount`, never as successful owned title work.
 Legacy list consumers retain their derived-list fallback for a missing preflight page; bulk discovery stays strict.
 
-Check up to 64 header bytes and length for supported images across HTTP, staging, CRC verification and
-remote job creation. Keep full decoding in the worker. Publish verified temporary archives with an atomic move.
+Check source signatures and bounded image decode across HTTP, staging, CRC verification and remote job creation.
+SourcePageValidator serializes cold probes and caches successful SHA-256 identities only. Keep full-resolution
+WebP conversion in the worker. Publish verified temporary archives with an atomic move. For damaged, otherwise
+clean canonical inputs, preserve the archive and attribute the chapter and page before bulk retries can overwrite it.
+ArchivePageRepair seeds private repair staging by unique one-based page positions after source and count verification.
+Selected chapter repairs use a source slot and publish directly through ChapterRepairPublication, so they do not
+require space in the whole-title waiting buffer.
 A terminal source_invalid_image carries imageRepair diagnostics. Only owned, checkpointed image failures may
 automatically wait for explicit recovery within the approval window. Keep infrastructure errors outside this path.
 Persist verifiedDownloads for the current source plan independently of library totals.

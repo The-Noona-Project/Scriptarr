@@ -17,6 +17,9 @@ Completing a selected sample does not mean the entire source series has been dow
 Interrupted intake stays recoverable by its task identity; unaccepted preparation does not start after a restart.
 
 Selected chapter repair is available in admin Missing Content for chapters with saved source identities.
+If a chapter was marked clean but contains an error page or a broken image, repair can reuse its good pages.
+The source chapter, page count and order must still match. The original archive is retained for recovery.
+Repairs can run while the bulk queue is paused and full, subject to available download and conversion capacity.
 It retries only the selected damaged chapters and requires the configured WebP worker. Unsupported local AVIF
 repair is rejected before conversion, preserving existing reader revisions. The current readable version stays published until the complete
 source archive, WebP output, and catalog acknowledgement are verified. Unavailable source pages remain unresolved;

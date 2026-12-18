@@ -21,6 +21,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ArchiveImageEntriesTest {
     private static final byte[] PNG = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
 
+    /** A believable header or a successful check on the old bytes must never validate damaged replacement bytes. */
+    @Test void rejectsTruncatedAndUndecodableBodies(@TempDir Path root) throws IOException {
+        Path file = Files.write(root.resolve("page.jpg"), PNG);
+        assertTrue(SourcePageValidator.valid(file));
+        for (int n : new int[]{34, PNG.length - 1}) {
+            assertFalse(SourcePageValidator.valid(Files.write(file, Arrays.copyOf(PNG, n))));
+        }
+        byte[] broken = PNG.clone();
+        Arrays.fill(broken, 41, 52, (byte) 0);
+        assertTrue(ArchiveImageEntries.hasUsableHeader(broken));
+        assertFalse(SourcePageValidator.valid(broken));
+        assertEquals(-1, ArchiveImageEntries.verifiedCount(writeArchive(root.resolve("damaged.cbz"), Map.of("008.jpg", broken))));
+    }
+
     /** Reject a successful HTTP error document even when stored with a valid ZIP checksum. */
     @Test void rejectsDisguisedErrorDocuments(@TempDir Path root) throws IOException {
         for (String reply : new String[]{"<!DOCTYPE html><title>Error 500 (Server Error)!!1</title>", "\ufeff  <html>challenge", "{\"error\":503}", "not a page"}) {

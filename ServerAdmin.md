@@ -1255,6 +1255,14 @@ pause for an explicit continue. They do not count these titles as completed. Inf
 normal recovery. Deploy the coordinator only in an idle window with no running downloads, conversion leases or
 pending publication. Preserve worker pins. The request gallery supports older tasks without chapter counters.
 Readers see **Needs repair**, a chapter number when known and reassurance that their request is saved.
+
+If conversion failed on a chapter marked clean, submit the exact chapter ID to the existing owner-only
+chapter repair action. The coordinator checks the stored image bytes, uses the saved provider and reuses
+verified pages in a private candidate. An ambiguous page order or changed count stops the repair. Confirm
+the replacement archive, WebP manifest and catalogue receipt before continuing the original run. A direct
+chapter repair consumes a source slot and uses the worker pool without reserving a waiting-title slot.
+For a paused coordinator upgrade, verify every waiting handoff against durable task, attempt, worker and
+archive records before and after the change. Keep the run paused if restoration differs.
  Preserve damaged CBZs as diagnostic evidence before repairing affected chapters; valid archives continue to be reused. A successful ZIP checksum alone does not establish readable image content.
 
 Local Node.js installations require version 22.19.0 or newer. Pause-summary edits use the bot that originally sent the message, including after switching between the single-bot fallback and split-bot configuration.
