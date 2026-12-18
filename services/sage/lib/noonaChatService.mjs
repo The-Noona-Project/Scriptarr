@@ -3,6 +3,7 @@
  */
 
 import {isNoonaChatAllowed} from "./noonaChatAccess.mjs";
+import {knowledgeFor,publicCard} from "./aiKnowledge.mjs";
 import {noonaReadingGuideReply} from "./noonaReadingGuide.mjs";
 import {createNoonaConversation} from "./noonaConversation.mjs";
 import {isRecommendationPrompt, recommendNoonaTitles, setNoonaPersonalization} from "./noonaRecommendations.mjs";
@@ -204,7 +205,7 @@ const buildLibraryContext = async ({vaultClient, message}) => {
   }).catch(() => null);
   return {
     query,
-    results: normalizeArray(payload?.items || payload?.results || payload).slice(0, 5).map((title) => ({
+    results: normalizeArray(payload?.titles || payload?.items || payload?.results || payload).filter(publicCard).slice(0, 5).map((title) => ({
       id: normalizeString(title.id || title.titleId),
       title: normalizeString(title.title || title.name),
       type: normalizeString(title.libraryTypeSlug || title.mediaType || title.type),
@@ -380,7 +381,8 @@ export const createNoonaChatService = ({
       return {ok: true, reply: "I’ll use your reading interests for recommendations again."};
     }
     if (isRecommendationPrompt(message)) {
-      const recommendations = await recommendNoonaTitles({vault: vaultClient, discordUserId, query: message, excludeIds: payload.excludeIds || []});
+      const hits = await knowledgeFor(config,vaultClient).search("catalogue",message).catch(()=>[]);
+      const recommendations = await recommendNoonaTitles({vault: vaultClient, discordUserId, query: message, excludeIds: payload.excludeIds || [],hits});
       const reply = recommendations.cards.length ? "Here are a few ready-to-read picks for you. Want a different mood?" : "I couldn’t find a fresh, readable match right now. Try a different genre?";
       conversation.append(payload, message, reply);
       return {ok: true, reply, recommendations};
@@ -469,7 +471,7 @@ export const createNoonaChatService = ({
       }
     }
 
-    const readContext = await buildReadContext({
+    let readContext = await buildReadContext({
       config,
       serviceJson,
       vaultClient,
@@ -477,6 +479,8 @@ export const createNoonaChatService = ({
       readPortalDiscordSettings,
       message
     });
+    const sources = await knowledgeFor(config,vaultClient).guidance("help",message);
+    if (sources.length) readContext = {...readContext, approvedReferenceData:sources};
     const oracle = await serviceJson(config.oracleBaseUrl, "/api/chat", {
       method: "POST",
       body: {

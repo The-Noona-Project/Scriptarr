@@ -1,5 +1,9 @@
 # Sage
 
+Optional semantic search augments recommendations with live availability and reading preferences.
+The public indexing workers receive only catalogue descriptions. Reading history, moderation queries and personal
+preferences stay off those workers. Keyword search remains available during worker outages.
+
 Request review includes chapter coverage for the selected edition. An alternate source recommendation leaves
 the normal moderation policy in effect. Library read access permits chapter comparisons. Applying a replacement
 requires library root access. Testing a download provider requires settings write access.

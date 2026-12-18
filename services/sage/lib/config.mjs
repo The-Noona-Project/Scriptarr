@@ -68,6 +68,8 @@ export const resolveSageConfig = () => {
   return {
     port: Number.parseInt(process.env.SCRIPTARR_SAGE_PORT || "3004", 10),
     workerTlsPort: Number(process.env.SCRIPTARR_SAGE_WORKER_TLS_PORT || "0"),
+    aiWorkers: {primary: process.env.SCRIPTARR_AI_PRIMARY_TOKEN, desktop: process.env.SCRIPTARR_AI_DESKTOP_TOKEN,
+      publicGpu:process.env.SCRIPTARR_AI_PUBLIC_TOKEN, host: process.env.SCRIPTARR_AI_DESKTOP_HOST},
     workerTlsHost: process.env.SCRIPTARR_SAGE_WORKER_TLS_HOST || "0.0.0.0",
     workerTlsCertFile: process.env.SCRIPTARR_SAGE_WORKER_TLS_CERT_FILE || "",
     workerTlsKeyFile: process.env.SCRIPTARR_SAGE_WORKER_TLS_KEY_FILE || "",

@@ -2,6 +2,10 @@
 
 # Oracle
 
+Optional local embeddings support catalogue recommendations and approved guidance. The private worker handles
+queries and reviewed examples. A separate GPU can process public catalogue batches. See
+[worker setup](../../ServerAdmin.md#optional-knowledge-workers) for the deployment and privacy controls.
+
 Local moderation distinguishes check failures from content needing review. The total assessment deadline is 15 seconds including queued work; local text calls have a 12-second timeout and no hidden retries. Moderation status reports recent text and image checks separately. Process health or installed weights alone do not prove classification is ready. No external provider receives moderation content.
 
 Oracle provides Scriptarr's read-only AI replies for Noona and Appa.

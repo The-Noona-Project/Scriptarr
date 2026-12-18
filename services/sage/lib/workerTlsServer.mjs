@@ -20,6 +20,7 @@ export const createWorkerTlsServer = ({app, config}) => {
   const authorizeTelemetry = authenticate(["scriptarr-host-metrics", "scriptarr-warden"]);
   worker.get("/health", (_req, res) => res.json({ok: true, service: "sage-worker-broker"}));
   worker.use((req, res, next) => {
+    if (config.aiWorkers?.primary && req.method === "POST" && req.path === "/api/internal/ai-worker/poll") return next();
     const conversion = /^\/api\/internal\/raven-ingest\/(?:claims|workers\/(?:heartbeat|status)|jobs\/[A-Za-z0-9_.:-]{1,160}\/(?:heartbeat|fail|input|artifact|timings))$/.test(req.path);
     const stewardJobs = /^\/api\/internal\/jobs(?:\/[A-Za-z0-9_.:-]{1,160}(?:\/tasks(?:\/[A-Za-z0-9_.:-]{1,160})?)?)?$/.test(req.path);
     const telemetry = req.method === "POST" && req.path === "/api/internal/raven-ingest/telemetry";

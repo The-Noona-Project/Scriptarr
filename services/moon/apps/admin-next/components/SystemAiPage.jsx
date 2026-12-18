@@ -6,6 +6,7 @@
 
 import {useCallback, useEffect, useRef, useState} from "react";
 import {hasAdminGrant} from "../lib/access.js";
+import {KnowledgePanel} from "./KnowledgePanel.jsx";
 import {requestJson, useAdminEventStaleness, useAdminJson} from "../lib/api.js";
 import {formatDate, formatDisplayValue, normalizeString} from "../lib/format.js";
 import {AdminActionBanner, AdminDenseTable, AdminStatusBadge} from "./AdminUi.jsx";
@@ -761,6 +762,7 @@ export const SystemAiPage = ({user}) => {
           <span>Runtime: {runtimeLoading ? "hydrating" : runtimeError ? "degraded" : "loaded"}</span>
         </div>
       </section>
+      <KnowledgePanel runtime={data?.oracleStatus?.oracle} />
       <section className="admin-ai-grid">
         <article className="admin-panel">
           <div className="admin-section-heading">

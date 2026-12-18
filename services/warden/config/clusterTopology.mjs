@@ -6,7 +6,8 @@ import {isRavenWorkerService, ravenWorkerServices} from "./workerIdentity.mjs";
 
 const normalize = (value) => String(value ?? "").trim();
 const REQUIRED_SERVICES = ["scriptarr-vault", "scriptarr-sage", "scriptarr-moon", "scriptarr-raven", "scriptarr-portal", "scriptarr-oracle"];
-const ALL_SERVICES = new Set(["scriptarr-mysql", ...REQUIRED_SERVICES, "scriptarr-raven-worker"]);
+const ALL_SERVICES = new Set(["scriptarr-mysql", ...REQUIRED_SERVICES, "scriptarr-raven-worker",
+  "scriptarr-ai-primary","scriptarr-ai-public","scriptarr-ai-desktop","scriptarr-qdrant"]);
 
 /**
  * Parse the shared placement map, rejecting ambiguous ownership before Docker is touched.

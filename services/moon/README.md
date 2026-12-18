@@ -1,5 +1,8 @@
 # Moon
 
+Under **System → AI**, check model and worker readiness, index progress and moderation observations.
+Owners can rebuild the index, switch retrieval on or off and pause desktop AI independently of conversions.
+
 In **Admin → Settings**, use **Test search** to try an optional download source before enabling it.
 Request review shows chapter coverage and possible gaps. In **Wanted → Missing Content**, select a single
 damaged chapter and choose **Compare sources** to review alternatives before approving a replacement.

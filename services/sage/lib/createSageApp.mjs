@@ -42,6 +42,7 @@ import {registerSageLiveWebSocketServer} from "./registerLiveWebSocketServer.mjs
 import {createServiceAuth} from "./serviceAuth.mjs";
 import {createDownloadAllBroker} from "./downloadAllBroker.mjs";
 import {registerInternalBrokerRoutes} from "./registerInternalBrokerRoutes.mjs";
+import {knowledgeFor} from "./aiKnowledge.mjs";
 import {buildIntakeSelection, evaluateSelectionAgainstGuardState} from "./requestSelectionGuards.mjs";
 import {buildRequestWorkConflictPayload, isRequestWorkConflictError} from "./requestConflict.mjs";
 import {createSystemTaskRuntime} from "./systemTaskRuntime.mjs";
@@ -595,6 +596,12 @@ export const createSageApp = async ({logger = createLogger("SAGE")} = {}) => {
 
   app.use(express.json({limit: INTERNAL_JSON_BODY_LIMIT}));
   app.use(readerSourcePrivacy(config.publicBaseUrl));
+  if (config.aiWorkers?.primary) {
+    const knowledge = knowledgeFor(config,vaultClient);
+    app.post("/api/internal/ai-worker/poll",knowledge.handle);
+    app.locals.aiMetrics = knowledge.metrics;
+    knowledge.tick();
+  }
 
   const purgeExpiredPublicSelectionTokens = () => {
     const now = Date.now();

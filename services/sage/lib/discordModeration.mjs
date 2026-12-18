@@ -5,6 +5,7 @@ import {failedModerationCheck, moderationRevision, moderationPolicyVersion, mode
 import {isDiscordModerator} from "@scriptarr/access";
 import {MODERATION_POLICY_VERSION, moderationContext, groundedModerationDecision, automaticModerationCandidate} from "./moderationAssessment.mjs";
 import {createModerationRollout} from "./moderationRollout.mjs";
+import {knowledgeFor} from "./aiKnowledge.mjs";
 const instances = new WeakMap();
 const text = v => typeof v === "string" ? v.trim() : "";
 const hash = v => createHash("sha256").update(v).digest("hex");
@@ -20,7 +21,8 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
   if (instances.has(vault)) return instances.get(vault);
   const locks = new Map(), cache = new Map(), recent = new Map(); let inFlight = 0;
   const rollout = createModerationRollout({vault, clock});
-  const canAutomate = async (job, settings) => settings.appa?.moderation?.approvalPolicy === "limited-auto" && !(await communityState(vault)).enabled
+  const knowledge = knowledgeFor(config || {},vault);
+  const canAutomate = async (job, settings) => !config?.aiWorkers?.primary && settings.appa?.moderation?.approvalPolicy === "limited-auto" && !(await communityState(vault)).enabled
     && automaticModerationCandidate(job.result.decision) && await rollout.status().then(s => s.eligible && s.model === job.result.assessmentModel).catch(() => false);
   const serial = (key, fn) => {const p = (locks.get(key) || Promise.resolve()).catch(() => {}).then(fn); locks.set(key, p);
     void p.finally(() => {if (locks.get(key) === p) locks.delete(key);}).catch(() => {}); return p;};
@@ -84,7 +86,8 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
         while (recent.size > 500) recent.delete(recent.keys().next().value);
       }
     }
-    const cacheKey = hash(JSON.stringify([MODERATION_POLICY_VERSION, p.guildId, p.channelId, p.messageId, p.direction, p.message, context, (p.images || []).map(i => hash(i.data || "")), p.unsupportedMedia]));
+    const knowledgeRevision = knowledge.version();
+    const cacheKey = hash(JSON.stringify([MODERATION_POLICY_VERSION, knowledgeRevision, p.guildId, p.channelId, p.messageId, p.direction, p.message, context, (p.images || []).map(i => hash(i.data || "")), p.unsupportedMedia]));
     for (const [key, row] of cache) if (clock() - row.at > 30000) cache.delete(key);
     // Edits must recheck durable ownership: an older content version may be cached.
     const cached = cache.get(cacheKey)?.result;
@@ -95,8 +98,9 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       return {ok: true, decision, healthCaseId: await health(settings, decision), degraded: true};
     }
     let result; inFlight++;
+    const examples = knowledgeRevision ? await knowledge.guidance("examples",text(p.message)) : [];
     try {result = repeatedFlood ? {payload: {decision: {verdict: "block", category: "repeated-flood", confidence: 1, reason: "Six identical messages within ten seconds.", evidence: text(p.message).slice(0, 240), policyVersion: MODERATION_POLICY_VERSION}}} : await serviceJson(config.oracleBaseUrl, "/api/moderate", {method: "POST", body: {message: text(p.message).slice(0, 4000),
-      direction: p.direction === "output" ? "output" : "input", images: (p.images || []).slice(0, 4), context, unsupportedMedia: p.unsupportedMedia === true}, timeoutMs: 20000}).catch(() => null);} finally {inFlight--;}
+      direction: p.direction === "output" ? "output" : "input", images: (p.images || []).slice(0, 4), context, examples, unsupportedMedia: p.unsupportedMedia === true}, timeoutMs: 14500}).catch(() => null);} finally {inFlight--;}
     const d = result?.ok === false ? null : result?.payload?.decision;
     const decision = d && ["allow", "review", "block"].includes(d.verdict) ? {verdict: d.verdict, category: text(d.category).slice(0, 60),
       confidence: Number.isFinite(Number(d.confidence)) ? Math.max(0, Math.min(1, Number(d.confidence))) : 0, reason: excerpt(d.reason),
@@ -110,7 +114,7 @@ export const createDiscordModeration = ({vault, serviceJson, config, readSetting
       cache.set(cacheKey, {at: clock(), result: outcome}); while (cache.size > 500) cache.delete(cache.keys().next().value); return outcome;
     }
     if (!repeatedFlood) await health(settings);
-    if (p.direction !== "output") await rollout.observe(cacheKey, result?.payload?.assessment).catch(() => {});
+    if (p.direction !== "output") await rollout.observe(cacheKey, {...result?.payload?.assessment, knowledgeRevision}).catch(() => {});
     const assessmentModel = result?.payload?.assessment?.model || (repeatedFlood ? (await rollout.status().catch(() => ({}))).model : "");
     if (!/^\d{5,25}$/.test(text(p.messageId)) || !/^\d{5,25}$/.test(text(p.user?.discordUserId))) return {ok: true, decision};
     const id = `appa_case_${hash([p.guildId, p.messageId, p.direction || "input"].join(":")).slice(0, 40)}`;

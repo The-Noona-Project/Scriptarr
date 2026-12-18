@@ -1,0 +1,6 @@
+ARG LLAMA_BASE=ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:f332d5c5c4e4372fdd5c9fa44e8de2f8fc26a238e0ac6129c4d1080a8cfeccc4
+FROM ${LLAMA_BASE}
+COPY services/oracle/knowledge_worker.py /app/knowledge_worker.py
+HEALTHCHECK --start-period=90s --interval=30s CMD python3 -c "import os,time; assert time.time()-os.path.getmtime('/tmp/poll')<60"
+ENTRYPOINT ["python3","-u","/app/knowledge_worker.py"]
+CMD []

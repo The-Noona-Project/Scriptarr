@@ -34,6 +34,40 @@ const multiWorkerEnvironment = (hostId = "core") => {
     SCRIPTARR_RAVEN_WORKERS: JSON.stringify({"scriptarr-raven-worker-local-pc": {serviceToken: "isolated-local-credential", chapterConcurrency: 1, sageBaseUrl: "https://192.168.50.6:3444", caFile: "/isolated/tls/ca.crt", scratchVolume: "scriptarr-local-worker-scratch"}})};
 };
 
+test("three conversion hosts and restricted GPU workers have independent slots, tokens and mounts",()=>{
+  const env=multiWorkerEnvironment(), placement=JSON.parse(env.SCRIPTARR_WARDEN_TOPOLOGY);
+  placement.hosts[1].services.push("scriptarr-qdrant","scriptarr-ai-primary");
+  placement.hosts[2].services.push("scriptarr-ai-desktop");
+  placement.hosts.push({id:"na-west-2",address:"192.168.50.14",agentUrl:"https://192.168.50.14:4401",
+    services:["scriptarr-raven-worker-na-west-2","scriptarr-ai-public"]});
+  env.SCRIPTARR_WARDEN_TOPOLOGY=JSON.stringify(placement);
+  const extra=JSON.parse(env.SCRIPTARR_RAVEN_WORKERS);
+  extra["scriptarr-raven-worker-local-pc"].chapterConcurrency=3;
+  extra["scriptarr-raven-worker-na-west-2"]={...extra["scriptarr-raven-worker-local-pc"],chapterConcurrency:1,
+    serviceToken:"separate-webp",scratchVolume:"scriptarr-west-2"};
+  env.SCRIPTARR_RAVEN_WORKERS=JSON.stringify(extra);
+  env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY="3";
+  env.SCRIPTARR_AI_WORKER_IMAGE="repo/worker@sha256:"+"a".repeat(64);
+  env.SCRIPTARR_AI_VULKAN_IMAGE="repo/vulkan@sha256:"+"b".repeat(64);
+  env.SCRIPTARR_VECTOR_KEY="z".repeat(48);
+  for(const role of ["PRIMARY","DESKTOP","PUBLIC"]) {
+    env["SCRIPTARR_AI_"+role+"_MODELS"]="/isolated/models";
+    env["SCRIPTARR_AI_"+role+"_CA"]="/isolated/tls/ca.crt";
+    env["SCRIPTARR_AI_"+role+"_TOKEN"]=role.repeat(8);
+  }
+  const plan=resolveServicePlan({env});
+  assert.equal(find(plan,"scriptarr-vault").env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY,"7");
+  for(const service of ["scriptarr-ai-desktop","scriptarr-ai-public","scriptarr-ai-primary","scriptarr-qdrant"])
+    assert.deepEqual(find(plan,service).publishedPorts,[]);
+  const child=resolveServicePlan({env:{...env,SCRIPTARR_WARDEN_HOST_ID:"na-west-2"}});
+  assert.equal(child.services.length,2);
+  assert.equal(child.installMode,"worker-only");
+  assert.equal(find(child,"scriptarr-ai-public").env.VECTOR_KEY,undefined);
+  assert.ok(find(child,"scriptarr-ai-public").extraArgs.includes("/dev/dri/renderD128:/dev/dri/renderD128"));
+  assert.equal(find(child,"scriptarr-raven-worker-na-west-2").env.SCRIPTARR_RAVEN_WORKER_CHAPTER_CONCURRENCY,"1");
+  assert.throws(()=>resolveServicePlan({env:{...env,SCRIPTARR_AI_PUBLIC_TOKEN:env.SCRIPTARR_AI_PRIMARY_TOKEN}}));
+});
+
 test("multiple workers retain legacy identity, separate quotas and credentials, and three global lanes", () => {
   const plan = resolveServicePlan({env: multiWorkerEnvironment()}), vault = find(plan, "scriptarr-vault"), sage = find(plan, "scriptarr-sage");
   assert.equal(vault.env.SCRIPTARR_RAVEN_WEBP_POOL_CAPACITY, "3");

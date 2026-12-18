@@ -55,9 +55,13 @@ export const registerRavenIngestBroker = (app, {config, vaultClient, requireServ
   route("post", "/control/action", ["scriptarr-warden"], (req, res) => send(res, call("POST", "/control/action", req.body)));
   route("post", "/control/evaluate", ["scriptarr-warden"], (_req, res) => send(res, call("POST", "/control/evaluate", {})));
   route("get", "/reader-metrics", ["scriptarr-warden"], (_req, res) => res.json(app.locals.conversionReaderMetrics?.read() || {sampleCount: 0}));
-  route("post", "/telemetry", ["scriptarr-warden", "scriptarr-host-metrics"], (req, res) => {
+  route("post", "/telemetry", ["scriptarr-warden", "scriptarr-host-metrics"], async (req, res) => {
     if (req.serviceName === "scriptarr-host-metrics" && (!secureWorkerTransport(req) || req.body.hostId !== req.telemetryHostId)) throw fail(403, "CONVERSION_TELEMETRY_IDENTITY", "Metrics require the assigned host and verified HTTPS.");
-    return send(res, call("POST", "/telemetry", req.body));
+    const {gpuPercent,gpuFreeMiB,...metrics} = req.body.metrics || {};
+    const result = await call("POST", "/telemetry", {...req.body,metrics});
+    if (result.status < 300 && req.telemetryHostId && req.telemetryHostId === config.aiWorkers?.host)
+      app.locals?.aiMetrics?.({gpuPercent,gpuFreeMiB,availableMemoryBytes:metrics.availableMemoryBytes});
+    return send(res,Promise.resolve(result));
   });
   route("get", "/titles/:titleId/worker", [...COORDINATOR, "scriptarr-warden"], (req, res) => send(res, call("GET", `/titles/${encodeURIComponent(req.params.titleId)}/worker`)));
   route("put", "/titles/:titleId/reservation", COORDINATOR, (req, res) => send(res, call("PUT", `/titles/${encodeURIComponent(req.params.titleId)}/reservation`, req.body)));

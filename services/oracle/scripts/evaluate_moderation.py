@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import time
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,13 +29,22 @@ async def main():
     parser.add_argument("--candidate-dir", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=200)
+    parser.add_argument("--loopback-port", type=int, help="Isolated local model benchmark. Does not contact Sage.")
+    parser.add_argument("--model", help="Local candidate identity for isolated benchmarks")
     parser.add_argument("--ids", default="", help="Optional comma-separated fixture IDs for diagnostic probes only")
     args = parser.parse_args()
     from oracle_service.config import resolve_oracle_config
     from oracle_service.runtime_settings import resolve_oracle_runtime_settings
     from oracle_service.sage_client import SageClient
-    config = resolve_oracle_config()
-    runtime = await resolve_oracle_runtime_settings(config=config, sage_client=SageClient(config.sage_base_url, config.service_token))
+    if args.loopback_port is not None:
+        if not args.model or not 1024 <= args.loopback_port <= 65535:
+            parser.error("Isolated evaluation requires a valid local port and model name.")
+        runtime = SimpleNamespace(enabled=True, provider="localai", model=args.model,
+                                  local_ai_base_url=f"http://127.0.0.1:{args.loopback_port}/v1",
+                                  local_ai_api_key="isolated")
+    else:
+        config = resolve_oracle_config()
+        runtime = await resolve_oracle_runtime_settings(config=config, sage_client=SageClient(config.sage_base_url, config.service_token))
     if runtime.provider != "localai" or not runtime.enabled:
         raise RuntimeError("Local inference must be enabled; external providers are not used.")
     candidate = args.candidate_dir or ROOT

@@ -1,5 +1,10 @@
 # Multiple WebP workers
 
+Worker-only stewards may also run a public embedding worker. Keep its token separate from conversion credentials.
+GPU measurements are consumed by Sage after host verification and stripped from the Vault conversion sample.
+Admit a new game-server host at one WebP lane within the pool limit. Require a healthy trial and explicit owner
+approval before adding another. An AI pause must never pause conversion jobs.
+
 Raven on the canonical-storage host owns downloads, deterministic chapter specs, archive reuse, validation and atomic
 publication. Sage brokers all worker traffic; Vault owns transactional leases and epoch fences. Workers convert only
 leased chapter input in disposable scratch. Warden owns placement and resource limits. No worker mounts canonical

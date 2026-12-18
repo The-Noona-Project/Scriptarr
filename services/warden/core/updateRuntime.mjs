@@ -15,6 +15,10 @@ const UPDATABLE_SERVICE_ORDER = Object.freeze([
   "scriptarr-raven-worker",
   "scriptarr-portal",
   "scriptarr-oracle",
+  "scriptarr-qdrant",
+  "scriptarr-ai-primary",
+  "scriptarr-ai-public",
+  "scriptarr-ai-desktop",
   "scriptarr-moon"
 ]);
 

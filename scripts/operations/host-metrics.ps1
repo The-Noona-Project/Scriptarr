@@ -61,6 +61,15 @@ try {
         $memoryPercent = [double]::Parse(($stats | ConvertFrom-Json).MemPerc.TrimEnd('%'), [Globalization.CultureInfo]::InvariantCulture); $metrics.workerMemoryRatio = $memoryPercent / 100
       }
       $sequence++
+      if ($configuration.aiGpuCounters -eq $true) {
+        try {
+          $sample = & nvidia-smi --id=0 --query-gpu=utilization.gpu,memory.free --format=csv,noheader,nounits 2>$null
+          if ($LASTEXITCODE -eq 0 -and $sample -match '^\s*(\d+)\s*,\s*(\d+)\s*$') {
+            $metrics.gpuPercent = [int]$Matches[1]
+            $metrics.gpuFreeMiB = [int]$Matches[2]
+          }
+        } catch { Write-Verbose 'GPU measurements unavailable.' }
+      }
       $body = @{hostId=$configuration.hostId;bootId=$bootId;sequence=$sequence;sampledAt=[DateTime]::UtcNow.ToString('o');metrics=$metrics} | ConvertTo-Json -Compress
       $content = [Net.Http.StringContent]::new($body, [Text.Encoding]::UTF8, 'application/json')
       try { $response = $client.PostAsync($endpoint,$content).GetAwaiter().GetResult(); try { if (-not $response.IsSuccessStatusCode) { throw 'Metrics delivery unavailable.' } } finally { $response.Dispose() } } finally { $content.Dispose() }

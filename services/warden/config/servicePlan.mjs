@@ -24,6 +24,7 @@ import {resolveMysqlConfig, toInternalMysqlEnv} from "./mysqlConfig.mjs";
 import {resolveClusterServiceUrl, resolveClusterTopology} from "./clusterTopology.mjs";
 import {resolveRavenWorkerPlans, resolveWebpPoolCapacity} from "./ravenWorkerPlan.mjs";
 import {resolveWorkerOnlyPlan} from "./workerOnlyPlan.mjs";
+import {aiWorkerPlan} from "./aiWorkerPlan.mjs";
 import path from "node:path";
 import {buildScriptarrStorageLayout, resolveScriptarrDataRoot, isWindowsAbsolutePath} from "../filesystem/storageLayout.mjs";
 
@@ -273,6 +274,10 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
   const metricsTokens = JSON.parse(env.SCRIPTARR_HOST_METRICS_TOKENS || "{}"), metricsIdentities = JSON.parse(env.SCRIPTARR_HOST_METRICS_IDENTITIES || "{}");
   if (!metricsTokens || typeof metricsTokens !== "object" || Array.isArray(metricsTokens) || Object.entries(metricsTokens).some(([name, token]) => !/^scriptarr-host-metrics-[a-z][a-z0-9-]{0,31}$/.test(name) || typeof token !== "string" || !token || /\s/.test(token) || !metricsIdentities[name] || Object.values(sageTokens).some(value => String(value).trim().split(/\s+/)[0] === token)) || new Set(Object.values(metricsTokens)).size !== Object.keys(metricsTokens).length) throw new Error("Host metrics tokens must be distinct, whitespace-free and host-bound.");
   Object.assign(sageTokens, metricsTokens);
+  const ai = aiWorkerPlan({env,topology,containerNameFor});
+  if (ai.services.length && (!worker || Object.values(sageTokens).some(value=>[ai.sage.SCRIPTARR_AI_PRIMARY_TOKEN,
+      ai.sage.SCRIPTARR_AI_DESKTOP_TOKEN,ai.sage.SCRIPTARR_AI_PUBLIC_TOKEN,env.SCRIPTARR_VECTOR_KEY].includes(value))))
+    throw new Error("AI workers require distinct credentials and the restricted worker TLS listener.");
   const managedConversionCapacity = env.SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY === "true";
   let sageWorkerTls = {};
   let sageWorkerMounts = [];
@@ -350,6 +355,7 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
       SCRIPTARR_PUBLIC_BASE_URL: publicBaseUrl,
       SCRIPTARR_SERVICE_TOKEN: serviceTokens["scriptarr-sage"],
       SCRIPTARR_SERVICE_TOKENS: JSON.stringify(sageTokens),
+      ...ai.sage,
       ...(managedConversionCapacity ? {SCRIPTARR_RAVEN_WEBP_MANAGED_CAPACITY: "true"} : {}),
       ...(Object.keys(metricsTokens).length ? {SCRIPTARR_HOST_METRICS_IDENTITIES: JSON.stringify(metricsIdentities)} : {}),
       ...(workers.length ? {SCRIPTARR_RAVEN_WORKER_IDENTITIES: JSON.stringify(Object.fromEntries(workers.map(item => [item.name, item.env.SCRIPTARR_RAVEN_WORKER_ID])))} : {}),
@@ -495,7 +501,7 @@ export const resolveServicePlan = ({env = process.env, containerNamePrefix = ""}
     containerPort: oraclePort
   });
 
-  services.push(...workers);
+  services.push(...workers,...ai.services);
 
   for (const service of services) {
     const dnsServers = resolveServiceDnsServers(service.name, env);

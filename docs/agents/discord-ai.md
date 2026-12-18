@@ -1,5 +1,16 @@
 # Discord AI ownership
 
+Sage owns transient leases in `aiWorkerBroker.mjs` and reconciles derived catalogue, help and example
+collections in `aiKnowledge.mjs`. Only `embed-public` can leave the primary. Do not put user histories, chat
+content or raw case records into the catalogue. Live preferences and reader targets are checked after retrieval.
+The private Python worker writes vectors, IDs and revisions to Qdrant. Only swap aliases after a complete count.
+Keep the previous generation for rollback. Never expose database or model ports on the host.
+
+Build `services/oracle/Dockerfile.worker` with the pinned CUDA base for private/desktop or a pinned
+Vulkan server base via `LLAMA_BASE` for the public worker. Verify the model digest at startup.
+Offline `evaluate_moderation.py --loopback-port` runs use synthetic fixtures and must never promote a candidate
+or overwrite production observation counters. The approval gate applies while AI workers are configured.
+
 Operational chat is a separate deterministic path: Portal verifies fresh guild membership and effective staff-channel
 visibility, then supplies `operationalRequest` and `operationalAccess` on the existing authenticated Noona/Appa chat
 routes. Sage independently checks guild, configured owner/admin/moderation roles and the approved location before any

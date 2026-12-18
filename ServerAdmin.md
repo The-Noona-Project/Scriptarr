@@ -1,5 +1,27 @@
 # Scriptarr Server Admin Guide
 
+## Optional knowledge workers
+
+Leave the AI topology entries absent to run without vector search. For a private index, assign
+`scriptarr-qdrant` and `scriptarr-ai-primary` to the Oracle host. Keep the Qdrant volume on persistent storage.
+Assign `scriptarr-ai-public` to a separate Vulkan host for public catalogue indexing. The optional
+`scriptarr-ai-desktop` NVIDIA worker is its fallback. The primary handles private queries and CPU fallback.
+
+Use the restricted Sage worker TLS listener and a separate high-entropy credential for each role.
+Configure `SCRIPTARR_VECTOR_KEY` and `SCRIPTARR_AI_{PRIMARY,PUBLIC,DESKTOP}_TOKEN` for the applicable services.
+Provide a dedicated read-only model directory and broker CA certificate in the corresponding
+`_MODELS` and `_CA` settings. Place `Qwen3-Embedding-0.6B-Q8_0.gguf` in each directory. Use immutable image
+digests in `SCRIPTARR_AI_WORKER_IMAGE` and `SCRIPTARR_AI_VULKAN_IMAGE`. Worker-only hosts receive only their
+own credentials. No public port is required for the database or model servers.
+
+Enable `aiGpuCounters` in the protected Windows metrics configuration for desktop fallback. This worker waits
+for five healthy minutes with at least 6 GiB available RAM, 2500 MiB free VRAM and GPU utilization below 70%.
+Stale measurements, manual pause or return of the public GPU unload the desktop model. WebP limits stay separate.
+
+In **System → AI**, verify worker readiness and the complete catalogue count before enabling retrieval.
+Disabling it returns recommendations to the existing search path. Review and anonymize any example before
+publishing. Keep staff approval enabled. A candidate model requires separate acceptance testing before use.
+
 ## Private operational chat
 
 Noona and Appa share read-only operational reports for the owner, Appa admin roles and moderation staff roles

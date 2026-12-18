@@ -5,7 +5,8 @@ import {resolveClusterTopology} from "../config/clusterTopology.mjs";
 import {createClusterAgentClient} from "./clusterAgentClient.mjs";
 import {isRavenWorkerService} from "../config/workerIdentity.mjs";
 
-const UPDATABLE = new Set(["scriptarr-vault", "scriptarr-sage", "scriptarr-moon", "scriptarr-raven", "scriptarr-portal", "scriptarr-oracle", "scriptarr-raven-worker"]);
+const UPDATABLE = new Set(["scriptarr-vault", "scriptarr-sage", "scriptarr-moon", "scriptarr-raven", "scriptarr-portal", "scriptarr-oracle", "scriptarr-raven-worker",
+  "scriptarr-ai-primary","scriptarr-ai-public","scriptarr-ai-desktop","scriptarr-qdrant"]);
 const errorMessage = (error) => error instanceof Error ? error.message : String(error);
 
 /**
@@ -18,7 +19,8 @@ export const createClusterRuntime = ({env = process.env, local, client = createC
   const topology = resolveClusterTopology({env});
   if (!topology.enabled) return local;
   const remoteHosts = topology.isPrimary ? topology.hosts.filter((host) => host.id !== topology.hostId) : [];
-  const workerOnlyHost = id => topology.hosts.find(host => host.id === id)?.services.every(isRavenWorkerService);
+  const workerOnlyHost = id => topology.hosts.find(host => host.id === id)?.services.every(name =>
+    isRavenWorkerService(name) || name === "scriptarr-ai-public" || name === "scriptarr-ai-desktop");
   const readyWorker = service => isRavenWorkerService(service.name) && service.running && service.health === "healthy"
     && service.managed && !service.conflict && !(service.driftReasons || []).length;
   let cachedHosts = [];

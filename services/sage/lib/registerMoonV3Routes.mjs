@@ -2,6 +2,7 @@
  * @file Scriptarr Sage module: services/sage/lib/registerMoonV3Routes.mjs.
  */
 import {isHighConfidenceDownloadOption} from "./requestFlow.mjs";
+import {registerKnowledgeRoutes} from "./knowledgeRoutes.mjs";
 import {createReviewBridge} from "./requestReviewBridge.mjs";
 import {requestCatalogue, existingEdition, localEditions, annotateWork, workNotice} from "./requestCatalogue.mjs";
 import {invitePatch} from "./readerAccessHelp.mjs";
@@ -1986,6 +1987,8 @@ export const registerMoonV3Routes = (app, {
   const requireAiRead = (handler) => withAdminAccess("ai", "read", handler);
   const requireAiWrite = (handler) => withAdminAccess("ai", "write", handler);
   const requireAiRoot = (handler) => withAdminAccess("ai", "root", handler);
+  registerKnowledgeRoutes(app, {config, vaultClient, requireAiRead, requireAiRoot, requireDiscordWrite,
+    appendEventForUser: event => appendEventForUser(event)});
   const requireMediaManagementRead = (handler) => withAdminAccess("mediamanagement", "read", handler);
   const requireSettingsRead = (handler) => withAdminAccess("settings", "read", handler);
   const requireSettingsWrite = (handler) => withAdminAccess("settings", "write", handler);

@@ -14,6 +14,7 @@ export const createModerationRollout = ({vault, clock = Date.now}) => {
   const status = async () => {
     const observation = (await vault.getJob(observationId))?.result || {}, benchmark = (await vault.getJob(benchmarkId))?.result || {};
     const benchmarkPassed = benchmark.passed === true && benchmark.policyVersion === MODERATION_POLICY_VERSION && benchmark.model === observation.model
+      && (benchmark.knowledgeRevision || "") === (observation.knowledgeRevision || "")
       && benchmark.benignCount === 100 && benchmark.falseBenign === 0 && benchmark.clearCount === 50 && benchmark.clearDetected >= 48
       && benchmark.contextualCount === 50 && benchmark.falseContextual === 0 && benchmark.degradedCount === 0 && /^[a-f0-9]{64}$/.test(benchmark.datasetSha256 || "");
     return {policyVersion: MODERATION_POLICY_VERSION, model: observation.model || "", startedAt: observation.startedAt || null,
@@ -25,8 +26,16 @@ export const createModerationRollout = ({vault, clock = Date.now}) => {
     observe: (identity, assessment) => serial(async () => {
       if (assessment?.policyVersion !== MODERATION_POLICY_VERSION || !assessment.model) return;
       const old = (await vault.getJob(observationId))?.result || {}, now = new Date(clock()).toISOString();
-      const row = old.model === assessment.model && old.policyVersion === MODERATION_POLICY_VERSION ? old
-        : {model: assessment.model, policyVersion: MODERATION_POLICY_VERSION, startedAt: now, assessedMessages: 0, falsePositives: 0, seen: []};
+      const revision = assessment.knowledgeRevision || "";
+      const same = old.model === assessment.model && old.policyVersion === MODERATION_POLICY_VERSION && (old.knowledgeRevision || "") === revision;
+      if (!same && old.model) {
+        const digest = createHash("sha256").update(JSON.stringify([old.model,old.policyVersion,old.knowledgeRevision,old.startedAt])).digest("hex");
+        const benchmark = (await vault.getJob(benchmarkId))?.result;
+        await vault.upsertJob("appa_history_"+digest,{kind:"discord-moderation-history",ownerService:"scriptarr-sage",
+          status:"completed",result:{observation:old,benchmark:benchmark?.model===old.model ? benchmark : null}});
+      }
+      const row = same ? old : {model: assessment.model, knowledgeRevision:revision, policyVersion: MODERATION_POLICY_VERSION,
+        startedAt: now, assessedMessages: 0, falsePositives: 0, seen: []};
       const key = createHash("sha256").update(identity).digest("hex").slice(0, 32);
       if ((row.seen || []).includes(key)) return;
       await save({...row, assessedMessages: row.assessedMessages + 1, lastAssessmentAt: now, seen: [...(row.seen || []), key].slice(-1000)});

@@ -13,9 +13,13 @@ The supported install shape is to run Warden as its own Docker container and let
 containers through the Docker socket. Outside test mode, Warden should not be published publicly; Moon remains the
 default public first-party surface.
 
-Distributed WebP conversion can use multiple worker hosts, with up to four conversion lanes in total and one or two
-lanes per worker. Each worker has its own restricted credential and CPU/memory limits. A desktop can contribute one
-or two bounded lanes after checking available resources; putting it to sleep leaves the other workers available and
+Optional embedding workers can share a conversion host while keeping their own credentials and resource limits.
+The desktop releases GPU memory when the public worker is available or desktop limits are reached.
+See [AI worker setup](../../ServerAdmin.md#optional-knowledge-workers).
+
+Distributed WebP conversion can use multiple worker hosts, with up to eight conversion lanes in total and one to four
+lanes per worker. Each worker has its own restricted credential and CPU/memory limits. Choose a bounded desktop
+allocation after checking available resources. Putting it to sleep leaves the other workers available and
 preserves downloaded content. Finish and publish active chapters before recreating a worker to change its lane count.
 See [ServerAdmin.md](../../ServerAdmin.md#webp-coordinator-and-ingestion-worker) for setup and recovery.
 
