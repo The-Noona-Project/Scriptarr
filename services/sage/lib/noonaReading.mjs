@@ -25,16 +25,17 @@ const safe = (x) =>
     .trim()
     .slice(0, 450);
 
+/** Match the canonical title or an alias after standard catalogue normalization. */
+export const matchesReadingTitle = (book, query) =>
+  [book.title, ...(Array.isArray(book.aliases) ? book.aliases : [])].some((x) => norm(x) === norm(query));
+
 /** Return only usable titles. Exact aliases may resolve, multiple editions always require clarification. */
 export async function findBooks(vault, query, exact = true) {
   if (typeof query !== "string" || !norm(query)) return [];
   const batch = await vault.listRavenTitleCards({q: query.slice(0, 150), pageSize: 25});
   const matches = batch.titles
     .filter(usable)
-    .filter(
-      (t) =>
-        !exact || [t.title, ...(Array.isArray(t.aliases) ? t.aliases : [])].some((x) => norm(x) === norm(query)),
-    );
+    .filter((t) => !exact || matchesReadingTitle(t, query));
   return exact && batch.pageInfo?.hasMore ? [] : matches;
 }
 

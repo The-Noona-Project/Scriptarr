@@ -85,6 +85,37 @@ test("suggestions resolve the exact original and require confirmation, even for 
   assert.equal(explicitIntent("I think I should read Solo Leveling"), null);
 });
 
+test("Discord chapter requests accept number words and verify pasted library links before confirmation", async () => {
+  const {vault, state} = fixture();
+  const original = {...book, title:"Solo Leveling", libraryTypeSlug:"manhwa", id:"542601cc-1901-404d-8df8-6d4db9189e53"};
+  const config = {publicBaseUrl:"https://pax-kun.com"};
+  const url = config.publicBaseUrl + "/title/manhwa/" + original.id;
+  vault.listRavenTitleCards = async ({q, ids}) => ({
+    titles: ids === original.id || q?.toLowerCase() === "solo leveling" ? [original] : [],
+  });
+  const companion = companionFor({config, vaultClient:vault});
+  const staff = {...policy, superuserId:p.user.discordUserId};
+  const service = createNoonaChatService({config, companion, vaultClient:vault,
+    operations:{handle:async()=>null}, readPortalDiscordSettings:async()=>staff});
+  for (const message of ["Read chapter one of solo leveling", "Read Chapter 1 of Solo Leveling\n" + url,
+    "Read chapter 1 of <" + url + ">", "Read " + url + " chapter one", "Read [Solo Leveling](" + url + ") ch. 1"]) {
+    const out = await service.handlePortalMention({...p, message, ambient:true, memoryEnabled:false});
+    assert.match(out.reply, /Solo Leveling\*\* · Chapter 1\?/, message);
+    assert.equal(out.confirmation.tool, "read");
+  }
+  for (const message of ["Read chapter one of Solo Leveling: Ragnarok " + url, "Read chapter 1 of " + url + " " + url,
+    "Read chapter 1 of " + url.replace("manhwa","manga"), "Read " + url.replace(".com", ".com.example"),
+    "Read chapter 1 of " + url + "missing", "Read chapter abc of " + url]) {
+    const out = await companion.turn({...p,message},staff,{},[]);
+    assert.equal(out.confirmation, undefined, message);
+  }
+  assert.equal(state().queue.length, 0);
+  assert.deepEqual(explicitIntent("Read chapter twenty-one of One Piece"), {tool:"read",title:"One Piece",chapter:"21"});
+  assert.deepEqual(explicitIntent("Read Solo Leveling chapter zero"), {tool:"read",title:"Solo Leveling",chapter:"0"});
+  assert.equal(explicitIntent("Read chapter #1 of Solo Leveling").chapter, "1");
+  assert.equal(explicitIntent("Read the first chapter of Solo Leveling").chapter, "1");
+});
+
 test("a numbered suggestion keeps its original edition through a fast chapter follow-up", async () => {
   const {vault, state} = fixture();
   const sequel = {...book, title:"Sky Blue", id:"two"};
@@ -105,7 +136,7 @@ test("a numbered suggestion keeps its original edition through a fast chapter fo
   assert.match(list.reply, /2\. \[Sky Blue\]/);
   books.reverse();
   assert.match((await send("The first one", "b")).reply, /Which chapter of \*\*Sky\*\*/);
-  const prompt = await send("Chapter 1", "c");
+  const prompt = await send("Chapter one", "c");
   assert.match(prompt.reply, /Sky\*\* · Chapter 1/);
   assert.equal(state().queue.length, 0);
   await companion.act({...p,id:prompt.confirmation.id},policy,{});

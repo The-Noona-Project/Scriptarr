@@ -2,12 +2,12 @@
 import {randomUUID, createHash} from "node:crypto";
 import {canReadDiscordOperations} from "@scriptarr/access";
 import {knowledgeFor} from "./aiKnowledge.mjs";
-import {findBooks, readingDesk, chaptersFor, usable, identity} from "./noonaReading.mjs";
+import {findBooks, matchesReadingTitle, readingDesk, chaptersFor, usable, identity} from "./noonaReading.mjs";
 import {getReaderEngagement} from "./readerEngagement.mjs";
 import {isNoonaChatAllowed} from "./noonaChatAccess.mjs";
 import {readPortalDiscordSettings} from "./portalDiscordSettings.mjs";
 import {recommendNoonaTitles} from "./noonaRecommendations.mjs";
-import {readingPrompt} from "./noonaReadingPrompt.mjs";
+import {readingLink, readingPrompt} from "./noonaReadingPrompt.mjs";
 
 const key = "ai.noona.companion.v1",
   instances = new WeakMap();
@@ -223,7 +223,8 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
     const text = p.message.trim(),
       uid = p.user.discordUserId;
     const tools = [...cfg.tools, "reply", ...(p.ambient ? ["react", "silent"] : [])];
-    let action = selection || explicitIntent(text);
+    const explicit = selection || explicitIntent(text);
+    let action = explicit;
     if (!action && /^(?:read )?(?:the )?(?:first|second|third|fourth) one[.!?]*$/i.test(text))
       return result("Which title do you mean? Try **Read chapter 1 of Solo Leveling**.");
     if (!action && /\b(?:spoilers?|plot twist|what happens|ending|who dies|summari[sz]e|recap)\b/i.test(text))
@@ -334,15 +335,26 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
       if (!item) return result("Which series should I check?");
       return result(await desk.recap(item, uid));
     }
-    if (!query) return result("Which title do you mean?");
-    const selected = selection && await desk.card(selection.selected);
+    if (tool === "read" && !cfg.reading) return result("My page reader is currently paused.");
+    if (explicit?.clarify) return result("Please send one title and a chapter number, like **Read chapter 1 of Solo Leveling**.");
+    let selected = selection && await desk.card(selection.selected);
+    if (tool === "read" && explicit?.link) {
+      const link = readingLink(explicit.link, config.publicBaseUrl);
+      selected = link && await desk.card(link.id);
+      if (!selected || selected.libraryTypeSlug !== link.type)
+        return result("I couldn’t verify that library link. Try **Read chapter 1 of Solo Leveling** with just the title.");
+      if (query && !matchesReadingTitle(selected, query))
+        return result("The title and link don’t match. Please send just the title or just its library link with the chapter number.");
+    }
+    if (!query && !selected) return result("Which title do you mean?");
     if (selection && selected?.title !== selection.title)
       return result("That edition has changed. Please ask me again with its title.");
     const books = selected ? [selected] : await findBooks(vault, query, tool !== "search");
-    if (tool === "read" && !cfg.reading) return result("My page reader is currently paused.");
     if (tool === "search" || (tool === "read" && books.length !== 1)) {
       const list = (tool === "search" || books.length ? books : await findBooks(vault, query, false)).slice(0, 4);
-      if (!list.length) return result("No readable match. Try the exact title.");
+      if (!list.length) return result(tool === "read"
+        ? "I couldn’t find that title. Try **Read chapter 1 of Solo Leveling** or paste a library title link after **Read chapter 1 of**."
+        : "No readable match. Try the exact title.");
       const picking = cfg.reading && tools.includes("read");
       return result(
         list.map((t, i) => (i + 1) + ". [" + compact(t.title).replace(/[\[\]\\]/g, "") + "](<" +

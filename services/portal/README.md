@@ -303,6 +303,6 @@ Authorized staff can inspect the configured server and preview a change. Only th
 
 When the owner opens Reader chat, use the designated chat room or mention or reply to Noona in an allowed channel. You can follow up in the same room for 90 seconds. Ask “Find Sky”, “Read chapter 1 of Sky” or “What are you reading?” Follow and save buttons are personal and expire after two minutes. A request opens the edition picker and still goes through staff review.
 
-Try “I think you should read Solo Leveling”. If Noona lists several matches, reply with a number or “the first one” in the same conversation within 90 seconds. Readers can reply “chapter 1” when asked. Staff can request the entire series. Tap **Add to Noona’s shelf** to confirm, then ask “What are you reading?” to check progress.
+Try “I think you should read Solo Leveling”. If Noona lists several matches, reply with a number or “the first one” in the same conversation within 90 seconds. Readers can reply “chapter 1” or “chapter one” when asked. You can also send “Read chapter one of Solo Leveling” and paste its library title link on the next line. Staff can request the entire series. Tap **Add to Noona’s shelf** to confirm, then ask “What are you reading?” to check progress.
 
 Ask for a recap in a DM. Noona checks finished chapters and may ask for an exact edition. Story discussion belongs in the matching chapter thread with spoiler tags. Voting buttons appear when the shortlist is ready. The optional book club has a vote, a weekly pick and a midweek prompt reviewed by staff.
