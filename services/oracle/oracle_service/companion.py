@@ -36,11 +36,20 @@ def format_turn(data):
     # previous user messages cannot look like the newest request.
     if not isinstance(data, dict) or not isinstance(data.get("message"), str) or not data["message"].strip():
         raise ValueError("Missing current message")
-    context = {k: v for k, v in data.items() if k != "message"}
+    context = {k: v for k, v in data.items() if k not in {"message", "conversation"} and v}
+    # The small local model tends to copy earlier answers on a topic switch.
+    # Keep the nearest exchange for references and short follow-ups only.
+    message = data["message"].strip()
+    history = data.get("conversation")
+    follow_up = re.search(
+        r"\b(it|its|they|them|their|those|that|these|this|he|she|his|her|another|previous|earlier|instead)\b"
+        r"|^(and|but|why|how about|what about|tell me more|go on|continue|more|also|yes|no)\b", message, re.I)
+    if isinstance(history, list) and history and (follow_up or len(message.split()) <= 3):
+        context["conversation"] = history[-2:]
     return ("Background only. Earlier conversation is already answered. Do not repeat prior actions.\n"
             + json.dumps(context, ensure_ascii=False)
             + "\nAnswer ONLY this new user message. Return a JSON object.\n"
-            + json.dumps(data["message"], ensure_ascii=False))
+            + json.dumps(message, ensure_ascii=False))
 
 
 async def run_turn(runtime, body):

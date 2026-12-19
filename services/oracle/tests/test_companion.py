@@ -9,7 +9,7 @@ from oracle_service.companion import format_turn, parse_turn, run_turn
 
 
 def test_current_question_follows_history_and_is_delimited():
-    message = "Favorite season?\nWhy?"
+    message = "Which of those?\nWhy?"
     text = format_turn({"message": message, "conversation": [
         {"role": "user", "content": "Compare Sky and Sea"},
         {"role": "assistant", "content": "Both are manga."},
@@ -18,6 +18,17 @@ def test_current_question_follows_history_and_is_delimited():
     assert json.loads(text.splitlines()[-1]) == message
     with pytest.raises(ValueError):
         format_turn({"conversation": []})
+
+
+def test_new_topic_drops_old_answers_but_retains_approved_help():
+    history = [{"role": "user", "content": "Compare Sky and Sea"},
+               {"role": "assistant", "content": "Both are manga."}]
+    data = {"message": "What is your favorite season and why?", "conversation": history,
+            "approvedHelp": ["Use the library search"]}
+    text = format_turn(data)
+    assert "Both are manga" not in text and "Compare Sky" not in text
+    assert "Use the library search" in text
+    assert "Both are manga" in format_turn({**data, "message": "What about those two?"})
 
 
 def test_allowlist_and_redaction():

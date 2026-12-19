@@ -83,4 +83,4 @@ Appa assesses content locally using temporary, speaker-aware conversation contex
 
 ## Local Noona conversations
 
-The optional Noona pilot uses the configured local model. A local agent can suggest an answer or a limited action. If it repeats its input instead of answering, Noona discards the response. Discord permissions, confirmations and request reviews still apply. When the local model is unavailable, basic catalogue commands and staff status checks remain independent of generation. Page reading requires the separate desktop vision model described in [ServerAdmin.md](../../ServerAdmin.md).
+The optional Noona pilot uses the configured local model. A local agent can suggest an answer or a limited action. Short follow-up questions can refer to the last exchange. If it repeats its input instead of answering, Noona discards the response. Discord permissions, confirmations and request reviews still apply. When the local model is unavailable, basic catalogue commands and staff status checks remain independent of generation. Page reading requires the separate desktop vision model described in [ServerAdmin.md](../../ServerAdmin.md).
