@@ -31,6 +31,18 @@ def parse_turn(output, allowed, *, turn_input=None):
             if isinstance(row.get(k), (str, int, float))}
 
 
+def format_turn(data):
+    # Single-turn LocalAGI receives one user string. Put history first so
+    # previous user messages cannot look like the newest request.
+    if not isinstance(data, dict) or not isinstance(data.get("message"), str) or not data["message"].strip():
+        raise ValueError("Missing current message")
+    context = {k: v for k, v in data.items() if k != "message"}
+    return ("Background only. Earlier conversation is already answered. Do not repeat prior actions.\n"
+            + json.dumps(context, ensure_ascii=False)
+            + "\nAnswer ONLY this new user message. Return a JSON object.\n"
+            + json.dumps(data["message"], ensure_ascii=False))
+
+
 async def run_turn(runtime, body):
     addr = urlsplit(runtime.local_ai_base_url)
     if runtime.provider != "localai" or not runtime.enabled or addr.hostname not in ("127.0.0.1", "localhost") or SLOT.locked():
@@ -38,7 +50,7 @@ async def run_turn(runtime, body):
     allowed = sorted(TOOLS.intersection(body["tools"]))
     payload = json.dumps({"model": runtime.model, "url": runtime.local_ai_base_url,
                           "key": runtime.api_key, "instructions": PROMPT + "\nAllowed only: " + ", ".join(allowed),
-                          "input": json.dumps(body["input"], ensure_ascii=False)}, ensure_ascii=False).encode()
+                          "input": format_turn(body["input"])}, ensure_ascii=False).encode()
     if len(payload) > 32000:
         raise ValueError("Oversize turn")
     async with SLOT:

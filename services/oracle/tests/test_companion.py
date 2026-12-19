@@ -5,7 +5,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from oracle_service.companion import parse_turn, run_turn
+from oracle_service.companion import format_turn, parse_turn, run_turn
+
+
+def test_current_question_follows_history_and_is_delimited():
+    message = "Favorite season?\nWhy?"
+    text = format_turn({"message": message, "conversation": [
+        {"role": "user", "content": "Compare Sky and Sea"},
+        {"role": "assistant", "content": "Both are manga."},
+    ]})
+    assert "Compare Sky and Sea" in text
+    assert json.loads(text.splitlines()[-1]) == message
+    with pytest.raises(ValueError):
+        format_turn({"conversation": []})
 
 
 def test_allowlist_and_redaction():
