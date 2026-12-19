@@ -91,9 +91,11 @@ export const createNoonaMentionHandler = ({
   isPeerMentionAllowed,
   allowBotAuthoredMessage,
   preparePrompt,
+  companion,
   publicBaseUrl = "",
   aiQueue = defaultNoonaAiQueue
 }) => {
+  const followups=new Map(),bursts=new Map(),seen=new Map();
   const operationalChat = createOperationalChatHandler({getSettings, sage, persona: "Noona", onRuntimeEvent});
   return async (message, {operationsOnly = false} = {}) => {
   if (operationsOnly && message?.author?.bot) return false;
@@ -109,8 +111,12 @@ export const createNoonaMentionHandler = ({
   if (message.reference?.messageId && !message.author?.bot) {
     try {const referenced = await message.fetchReference?.(); repliesToBot = referenced?.author?.id === botUserId;} catch { /* Missing references do not broaden access. */ }
   }
-  const activeChannel = (noonaChat.activeChannelIds || []).includes(message.channelId) || (noonaChat.activeChannelIds || []).includes(message.channel?.parentId);
-  if (!guildId || (message?.author?.bot && !botAuthoredAllowed) || noonaChat.enabled !== true || !hasMention(message, botUserId) && !repliesToBot && !activeChannel) {
+  const pilot=companion?.policy?.(message);
+  const key=[guildId,message.channelId,message.author?.id].join(":");
+  for(const [id,until] of followups)if(until<Date.now())followups.delete(id);
+  const followup=pilot&&followups.has(key)&&!message.reference&&!peerBotMentioned&&!message.mentions?.users?.size;
+  const activeChannel = companion?.active?.(message) || (noonaChat.activeChannelIds || []).includes(message.channelId) || (noonaChat.activeChannelIds || []).includes(message.channel?.parentId);
+  if (!guildId || (message?.author?.bot && !botAuthoredAllowed) || noonaChat.enabled !== true || !hasMention(message, botUserId) && !repliesToBot && !activeChannel && !followup) {
     return false;
   }
 
@@ -125,13 +131,25 @@ export const createNoonaMentionHandler = ({
   const peerChannelAllowed = peerBotMentioned && isPeerMentionAllowed?.({message, guildId, channelId, peerBotUserIds}) === true;
 
   const strippedPrompt = stripMentions(message?.content, [botUserId, ...peerBotUserIds]);
-  const prompt = normalizeString(preparePrompt?.({prompt: strippedPrompt, message}) ?? strippedPrompt);
+  let prompt = normalizeString(preparePrompt?.({prompt: strippedPrompt, message}) ?? strippedPrompt);
   if (!prompt) {
     return false;
   }
   if (await operationalChat(message, prompt)) return true;
   if (operationsOnly) return false;
   if (!noonaChannelAllowed && !peerChannelAllowed) return false;
+  const ambient=Boolean(pilot&&activeChannel&&!repliesToBot&&!hasMention(message,botUserId)&&!followup);
+  if(pilot&&!message.author.bot){
+    for(const [id,until] of seen)if(until<Date.now()||seen.size>1500)seen.delete(id);
+    if(seen.has(message.id))return true;
+    seen.set(message.id,Date.now()+300000);
+    const pending=bursts.get(key);
+    if(pending){pending.push(prompt);return true;}
+    const batch=[prompt];bursts.set(key,batch);
+    await new Promise(resolve=>setTimeout(resolve,950));
+    bursts.delete(key);
+    prompt=batch.slice(0,5).join("\n").slice(0,1600);
+  }
   const userId = normalizeString(message?.author?.id);
 
   const buildCandidate = ({
@@ -192,11 +210,13 @@ export const createNoonaMentionHandler = ({
 
   let placeholder = null;
   try {
+    let typing;
     const response = await aiQueue.run(async ({signal}) => {
+      if(pilot)typing=setInterval(()=>message.channel.sendTyping().catch(()=>{}),8000);
       await message?.channel?.sendTyping?.();
       const member = message.guild?.members?.fetch ? await message.guild.members.fetch({user: message.author.id, force: true}) : message.member;
       return sage.noonaChat?.({
-        message: prompt,
+        message: prompt, ambient,
         rawMessage: normalizeString(message?.content),
         guildId,
         channelId,
@@ -208,13 +228,14 @@ export const createNoonaMentionHandler = ({
       }, {signal});
     }, {
       onQueued: async ({ahead}) => {
+        if(pilot)return;
         [placeholder] = await sendPublicAiReply(message, queueStatusText(ahead), {
           userId,
           fallback: "Thinking..."
         });
       },
       onStart: async ({ahead}) => {
-        if (ahead > 0) {
+        if (!pilot && ahead > 0) {
           [placeholder] = await editPublicAiReply({
             message,
             placeholder,
@@ -224,8 +245,12 @@ export const createNoonaMentionHandler = ({
           });
         }
       }
-    });
+    }).finally(()=>clearInterval(typing));
     const payload = response?.payload || {};
+    if(payload.quiet || ambient && !response?.ok){
+      if(payload.react)await message.react?.("💛").catch(()=>{});
+      return true;
+    }
     const permissionDenied = response?.status === 403 || payload.status === 403;
     const reply = payload.reply || (response?.ok
       ? "Noona is here."
@@ -239,6 +264,8 @@ export const createNoonaMentionHandler = ({
       userId,
       fallback: "Noona is here, but she could not find the words that time."
     });
+    if(pilot&&response?.ok)followups.set(key,Date.now()+90000);
+    if(payload.confirmation)await companion?.buttons?.(replies[0],payload.confirmation);
     if (payload.action === "forget-user") clearNoonaCardNotes(userId);
     if (payload.recommendations || payload.privateNotes) await sendNoonaCards({message, recommendations: payload.recommendations, privateNotes: payload.privateNotes, publicBaseUrl, sage});
     if (replies?.placeholderEditFailed) {

@@ -463,6 +463,7 @@ export const createSageClient = (config) => {
         signal: options.signal
       });
     },
+    companion(body) {return requestJson(config.sageBaseUrl,jsonHeaders,"/api/internal/portal/noona-companion",{method:"POST",body,timeoutMs:14000});},
     noonaAccess(body) {return requestJson(config.sageBaseUrl, jsonHeaders, "/api/internal/portal/ai/access", {method: "POST", body, timeoutMs: 5000});},
     moderation(action, body) {return requestJson(config.sageBaseUrl, jsonHeaders, `/api/internal/portal/ai/${action}`, {method: "POST", body, timeoutMs: 25000});},
     async getNoonaArtwork(id) {

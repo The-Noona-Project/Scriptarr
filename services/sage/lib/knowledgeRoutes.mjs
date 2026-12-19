@@ -1,4 +1,5 @@
 /** @file Session-bound knowledge controls and reviewed, anonymized guidance. */
+import {companionFor} from "./noonaCompanion.mjs";
 import {knowledgeFor} from "./aiKnowledge.mjs";
 import {hasDomainAccess} from "./auth.mjs";
 
@@ -6,8 +7,23 @@ import {hasDomainAccess} from "./auth.mjs";
  * @param {object} app Sage server.
  * @param {{config:object,vaultClient:object,requireAiRead:Function,requireAiRoot:Function,requireDiscordWrite:Function,appendEventForUser:Function}} options Authenticated route wrappers, clients and audit logger.
  */
-export function registerKnowledgeRoutes(app, {config, vaultClient, requireAiRead, requireAiRoot, requireDiscordWrite, appendEventForUser}) {
+export function registerKnowledgeRoutes(app, {config, vaultClient, serviceJson, requireAiRead, requireAiRoot, requireDiscordWrite, appendEventForUser}) {
   const knowledge = knowledgeFor(config,vaultClient);
+  const companion=companionFor({config,vaultClient,serviceJson});
+  const owner=req=>req.authMethod!=="api-key" && Boolean(req.user?.isOwner||req.user?.role==="owner");
+  app.get("/api/moon-v3/admin/system/ai/companion",requireAiRead(async(req,res)=>{
+    if(!owner(req))return res.status(403).json({error:"Owner session required."});
+    res.set?.("Cache-Control","private, no-store");
+    res.json(await companion.status());
+  }));
+  app.post("/api/moon-v3/admin/system/ai/companion",requireAiRoot(async(req,res)=>{
+    if(!owner(req))return res.status(403).json({error:"Owner session required."});
+    try{
+      const outcome=await companion.control(req.body);
+      if(req.body.action!=="preview")await appendEventForUser({domain:"ai",user:req.user,eventType:"noona-control",targetType:"setting",targetId:"ai.noona",message:"Noona "+req.body.action});
+      res.json(outcome);
+    }catch{res.status(409).json({error:"Refresh Noona's controls and check the settings."});}
+  }));
   app.get("/api/moon-v3/admin/system/ai/knowledge",requireAiRead(async(req,res)=>{
     const result = await knowledge.status();
     const owner = req.authMethod !== "api-key" && Boolean(req.user?.isOwner || req.user?.role === "owner");

@@ -189,7 +189,7 @@ test("Noona chat memory stores, recalls, forgets, and rejects secrets", async ()
   assert.equal(memoryAfterUser.users["user-1"], undefined);
 });
 
-test("Noona chat sends curated memory and read context to Oracle without mutating directly", async () => {
+test("Noona public chat omits private notes and sends read context without mutations", async () => {
   const calls = [];
   const {service} = createService({calls});
 
@@ -202,7 +202,7 @@ test("Noona chat sends curated memory and read context to Oracle without mutatin
   assert.equal(oracleCall.options.method, "POST");
   assert.equal(oracleCall.options.body.context.source, "discord-mention");
   assert.match(oracleCall.options.body.context.personaStyle, /specific|support ticket|raw commit rows/i);
-  assert.deepEqual(oracleCall.options.body.context.memory.userFacts, ["I read late at night"]);
+  assert.deepEqual(oracleCall.options.body.context.memory.userFacts, []);
   assert.equal(oracleCall.options.body.context.readContext.serviceHealth.oracle.ok, true);
   assert.equal(oracleCall.options.body.context.readContext.discordRuntime.appa.connected, true);
   assert.equal(oracleCall.options.body.context.readContext.library.results[0].title, "Yotsuba&!");

@@ -1,0 +1,204 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {companionFor, explicitIntent} from "../lib/noonaCompanion.mjs";
+import {readingDesk, identity, findBooks} from "../lib/noonaReading.mjs";
+import {createAiWorkerBroker} from "../lib/aiWorkerBroker.mjs";
+
+const guildId = "123456789123456789",
+  channelId = "111111111111111111",
+  role = "222222222222222222";
+const policy = {guildId, noonaChat: {enabled: true, readerRoleIds: [role], allowedChannelIds: [channelId]}};
+const p = {
+  guildId,
+  channelId,
+  user: {discordUserId: "333333333333333333", roleIds: [role]},
+  message: "read chapter 1 of Sky",
+};
+const book = {title: "Sky", id: "sky", ingestStatus: "ready", ingestedChapterCount: 1, libraryTypeSlug: "manga"};
+const chapter = {
+  id: "one",
+  chapterNumber: "1",
+  qualityStatus: "clean",
+  available: true,
+  ingestStatus: "ready",
+  ingestRevision: "webp-123456789abcdef0",
+  segmentsReady: true,
+  sourcePageCount: 1,
+  ingestedPageCount: 1,
+  pageCount: 1,
+  expectedSegmentCount: 2,
+  ingestedSegmentCount: 2,
+  read: true,
+};
+const fixture = () => {
+  let state = {settings: {reading: true, mode: "readers"}, queue: [], held: [], finished: []},
+    jobs = new Map();
+  const vault = {
+    getSetting: async () => ({value: structuredClone(state)}),
+    setSetting: async (_, s) => {
+      state = s;
+    },
+    listRavenTitleCards: async () => ({titles: [book]}),
+    listRavenTitleChapters: async (id, q) => {
+      assert.equal(q.sort, "number-asc");
+      return {chapters: [chapter]};
+    },
+    ravenIngest: async () => ({payload: {control: {guard: {active: false}}}}),
+    getJob: async (k) => structuredClone(jobs.get(k)),
+    upsertJob: async (k, v) => jobs.set(k, structuredClone(v)),
+  };
+  const images = [];
+  const deps = {
+    vault,
+    knowledge: {visionAllowed: () => true, vision: async () => "A blue sky."},
+    config: {ravenBaseUrl: "http://internal"},
+    read: async () => state,
+    change: async (f) => f(state),
+    loadImage: async (u) => {
+      images.push(u);
+      return Buffer.from("bytes");
+    },
+    serviceJson: async () => ({
+      ok: true,
+      payload: {title: book, chapter, pages: [{index: 0, segments: [{}, {}]}]},
+    }),
+  };
+  return {deps, vault, jobs, images, desk: readingDesk(deps), state: () => state};
+};
+test("personal actions need same Discord actor, room, fresh role and single-use confirmation", async () => {
+  const {vault, state} = fixture();
+  const c = companionFor({config: {}, vaultClient: vault});
+  assert.equal(explicitIntent("could you read Sky chapter 0?").chapter, "0");
+  const {confirmation} = await c.turn(p, policy, {}, []);
+  assert.equal(state().queue.length, 0);
+  const intent = {...p, id: confirmation.id};
+  await assert.rejects(c.act({...intent, user: {...p.user, discordUserId: "other"}}, policy, {}));
+  await assert.rejects(c.act({...intent, channelId: "elsewhere"}, policy, {}));
+  await assert.rejects(c.act({...intent, user: {...p.user, roleIds: []}}, policy, {}));
+  await c.act(intent, policy, {});
+  await assert.rejects(c.act(intent, policy, {}));
+  assert.equal(state().queue.length, 1);
+  assert.match((await c.turn({...p, message: "read Sky"}, policy, {}, [])).reply, /Which chapter/);
+  assert.match((await c.turn({...p, message: "recap Sky"}, policy, {}, [])).reply, /DM me/);
+  await c.control({action: "configure", settings: {mode: "staff"}});
+  assert.equal(c.allowed(p, policy, await c.settings()), false);
+});
+test("journal checkpoint resumes at the next segment and recaps respect gaps and revisions", async () => {
+  const {deps, desk, images, state, vault, jobs} = fixture();
+  await desk.enqueue(book, "1");
+  await desk.enqueue(book, "1");
+  assert.equal(state().queue.length, 1);
+  await desk.step();
+  assert.match(await desk.recap(book, "reader"), /haven’t finished/);
+  await readingDesk(deps).step();
+  assert.equal(state().finished.length, 1);
+  assert.deepEqual(
+    images.map((x) => x.split("?")[1]),
+    ["segment=0", "segment=1"],
+  );
+  assert.match(await desk.recap(book, "reader"), /blue sky/);
+  assert.equal(jobs.get(identity(book.id, chapter)).payload.notes.length, 2);
+  vault.listRavenTitleChapters = async () => ({
+    chapters: [{...chapter, id: "zero", chapterNumber: "0", read: false}, chapter],
+  });
+  assert.match(await desk.recap(book, "reader", "1"), /under wraps/);
+  vault.listRavenTitleChapters = async () => ({chapters: [{...chapter, ingestRevision: "webp-cccccccccccccccc"}]});
+  assert.match(await desk.recap(book, "reader"), /haven’t finished/);
+});
+test("no restricted material or partial chapters, reduced capacity and stale pages never advance", async () => {
+  const {desk, vault, deps, images, state, jobs} = fixture();
+  await desk.enqueue(book, "1");
+  vault.ravenIngest = async () => ({payload: {control: {guard: {active: true}}}});
+  await desk.step();
+  assert.equal(images.length, 0);
+  vault.ravenIngest = async () => ({payload: {control: {guard: {active: false}}}});
+  deps.knowledge.vision = async () => "Unclear";
+  for (let i = 0; i < 3; i++) await desk.step();
+  assert.equal(state().held.length, 1);
+  assert.equal(jobs.size, 0);
+  vault.listRavenTitleCards = async () => ({
+    titles: [
+      {...book, tags: ["Adult"]},
+      {...book, restricted: true},
+    ],
+  });
+  assert.deepEqual(await findBooks(vault, "Sky"), []);
+  vault.listRavenTitleChapters = async () => ({chapters: [{...chapter, segmentsReady: false}]});
+  assert.equal(await desk.enqueue(book, "1"), false);
+});
+test("private notes never reach public turns, unapproved tools fail closed", async () => {
+  const {vault} = fixture(),
+    calls = [];
+  const c = companionFor({
+    config: {},
+    vaultClient: vault,
+    serviceJson: async (_url, _path, o) => {
+      calls.push(o.body.input);
+      return {ok: true, payload: {tool: "shell", text: "untrusted"}};
+    },
+  });
+  await c.control({action: "configure", settings: {agent: true}});
+  for (const direct of [false, true]) {
+    const reply = await c.turn({...p, message: "hey!", direct}, policy, {userFacts: ["private"]}, []);
+    assert.doesNotMatch(reply.reply, /untrusted/);
+    assert.deepEqual(calls.at(-1).savedPreferences, direct ? ["private"] : []);
+  }
+});
+test("only desktop receives WebP, accepts long valid leases, rejects pressure and stale results", async () => {
+  let now = 0;
+  const b = createAiWorkerBroker({primary: "x", desktop: "y", publicGpu: "z", clock: () => now});
+  b.setPaused(false);
+  for (; now <= 300000; now += 60000)
+    b.metrics({gpuPercent: 5, gpuFreeMiB: 6000, availableMemoryBytes: 9 * 1024 ** 3});
+  now = 300000;
+  const ready = {ready: true, visionCapable: true},
+    worker = {...ready, vision: true};
+  b.poll("primary", ready);
+  b.poll("publicGpu", ready);
+  b.poll("desktop", ready);
+  const image = Buffer.from("RIFF....WEBP");
+  assert.throws(() => b.vision(Buffer.from("invalid")));
+  const wait = b.vision(image);
+  assert.ok(!b.poll("primary", worker).job && !b.poll("publicGpu", worker).job);
+  const {job} = b.poll("desktop", worker);
+  assert.deepEqual(Object.keys(job.data), ["image"]);
+  now += 19000;
+  b.metrics({gpuPercent: 5, gpuFreeMiB: 6000, availableMemoryBytes: 9 * 1024 ** 3});
+  b.poll("desktop", {...worker, receipt: {...job, ok: true, result: "sky"}});
+  assert.equal(await wait, "sky");
+  b.poll("primary", ready);
+  const pending = b.vision(image);
+  const second = b.poll("desktop", worker).job;
+  b.setPaused(true);
+  b.poll("desktop", {...worker, receipt: {...second, ok: true, result: "late"}});
+  await assert.rejects(pending);
+  assert.throws(() => b.vision(image));
+});
+test("weekly draft needs a matching private preview and staff review before publication", async () => {
+  const {vault} = fixture();
+  const c = companionFor({config: {}, vaultClient: vault});
+  await c.control({action: "configure", settings: {club: true, statusId: channelId, clubId: channelId}});
+  await c.schedule();
+  const {draft} = await c.status();
+  assert.ok(draft.key);
+  const messageId = "777777777777777777";
+  const decision = {...p, id: draft.id, approve: true, messageId, verified: true};
+  const d = {...policy, superuserId: p.user.discordUserId};
+  await assert.rejects(c.review(decision, d));
+  await c.record({kind: "review", messageId, id: draft.id});
+  await assert.rejects(c.record({kind: "pick", id: draft.id, messageId}));
+  await assert.rejects(c.review(decision, policy));
+  await assert.rejects(c.review({...decision, verified: false}, d));
+  await c.review(decision, d);
+  await assert.rejects(c.review(decision, d));
+  await c.record({kind: "pick", id: draft.id, messageId});
+  await c.schedule();
+  assert.equal((await c.status()).thread.key, draft.key);
+  assert.equal((await c.status()).total, 1);
+});
+test("question wording routes to the journal, comparison and progress gates", () => {
+  assert.equal(explicitIntent("What did you think of chapter 12 of Sky?").tool, "discuss");
+  assert.equal(explicitIntent("Recap my last chapter").title, undefined);
+  assert.equal(explicitIntent("Could you compare Sky and Sea?").secondTitle, "Sea");
+  assert.equal(explicitIntent("What are you reading?").tool, "journal");
+});

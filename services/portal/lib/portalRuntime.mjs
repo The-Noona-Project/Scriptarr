@@ -16,6 +16,7 @@ import {createAiResponseQueue, isAiResponseQueueCancelError} from "./discord/aiR
 import {createDirectMessageHandler} from "./discord/directMessageRouter.mjs";
 import {createOperationalChatHandler, handleOperationsButton} from "./discord/operationalChat.mjs";
 import {normalizeBrandName} from "./discord/branding.mjs";
+import {createCompanion} from "./discord/companion.mjs";
 import {createNoonaMentionHandler} from "./discord/noonaMentionChat.mjs";
 import {createRoleManager} from "./discord/roleManager.mjs";
 import {normalizePortalDiscordSettings} from "./discord/settings.mjs";
@@ -336,6 +337,7 @@ export const createPortalRuntime = ({
   let followNotifier = null;
   let onboardingRuntime;
   let guildMemberIntentDenied = false;
+  const companion=createCompanion({sage,getClient:()=>discord?.client,getSettings:()=>settings});
   const reviews=createRequestReviews({sage,getClient:()=>discord?.client,logger,publicBaseUrl:config.publicBaseUrl});
   const community=createCommunity({sage,getClient:()=>discord?.client,logger,publicBaseUrl:config.publicBaseUrl});
   let triviaRuntime = null;
@@ -465,6 +467,7 @@ export const createPortalRuntime = ({
     await followNotifier?.stop?.();
     followNotifier = null;
     onboardingRuntime?.stop();
+    companion.stop();
     reviews.stop();
     community.stop();
     triviaRuntime?.stop?.();
@@ -1226,10 +1229,11 @@ export const createPortalRuntime = ({
     let nextDiscord;
     const readerActions = createReaderActions({sage, getSettings: () => settings, getDiscord: () => nextDiscord, roleManager, publicBaseUrl: config.publicBaseUrl});
     const splitEnabled = splitOverride == null ? isAppaSplitEnabled() : Boolean(splitOverride);
-    const operations = {getSettings: () => settings, sage, persona: "Noona", onRuntimeEvent: recordRuntimeEvent};
+    const operations = {companion, getSettings: () => settings, sage, persona: "Noona", onRuntimeEvent: recordRuntimeEvent};
     const operationalDm = createOperationalChatHandler({...operations, directMessagesOnly: true});
     const legacyDm = splitEnabled ? null : createDirectMessageHandler({getSettings: () => settings, sage, logger, onRuntimeEvent: recordRuntimeEvent});
     const noonaMentionHandler = createNoonaMentionHandler({
+      companion,
       getSettings: () => settings,
       getBotUserId: () => normalizeString(nextDiscord?.client?.user?.id),
       sage,
@@ -1249,14 +1253,14 @@ export const createPortalRuntime = ({
       token: config.discordToken,
       clientId: config.discordClientId,
       commandMap: splitEnabled ? noonaCommands : commands,
-      componentHandler: async interaction => await reviews.handle(interaction,(splitEnabled?noonaCommands:commands).get("request"),roleManager) || await community.handle(interaction) || await handleOperationsButton(interaction, operations)
+      componentHandler: async interaction => await companion.handle(interaction,(splitEnabled?noonaCommands:commands).get("request"),roleManager) || await reviews.handle(interaction,(splitEnabled?noonaCommands:commands).get("request"),roleManager) || await community.handle(interaction) || await handleOperationsButton(interaction, operations)
         || await handleNewsInteraction(interaction, operations)
         || await handleNoonaCard({interaction, discord: nextDiscord, settings, sage, publicBaseUrl: config.publicBaseUrl})
         || await triviaRuntime?.handleComponent?.(interaction) || await readerActions.component(interaction),
       reactionRemoveHandler: (reaction, user) => readerActions.reaction(reaction, user, true),
       roleManager,
       getSettings: () => settings,
-      directMessageHandler: async message => await legacyDm?.(message) || await operationalDm(message),
+      directMessageHandler: async message => await legacyDm?.(message) || await operationalDm(message) || await companion.dm(message),
       guildMessageUpdateHandler: message => moderationRuntime.screen(message),
       guildMessageHandler: async (message) => {
         if (community.isRequests(message.channelId)) return moderationRuntime.screen(message);
@@ -1321,6 +1325,7 @@ export const createPortalRuntime = ({
     const sync = await nextDiscord.login();
     await community.start();
     reviews.start();
+    companion.start();
     onboardingRuntime?.stop();
     onboardingRuntime = createOnboardingRuntime({discord: nextDiscord, sage, getSettings: () => settings, publicBaseUrl: config.publicBaseUrl, getBrandName: () => brandName, logger});
     if (enableGuildMemberEvents) await onboardingRuntime.start();

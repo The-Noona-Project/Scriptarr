@@ -369,3 +369,7 @@ Open **API Keys** when you need a personal key. Your current permissions apply t
 Admin groups tools by job. Overview shows current work. Downloads handles source queues, bulk runs and recovery. Conversions shows WebP workers and capacity. Library lets you review selected editions and retry incomplete publication. Requests keeps each approval separate. Users explains website and Discord access. Discord includes a preview of server changes.
 
 Preferences also lets you hide recently read artwork in your banner on this browser.
+
+## Noona controls
+
+Owners can open **System → AI → Noona** to preview her voice, select the pilot audience, turn individual capabilities on or off, check reading work, retry held chapters and inspect recent response times. The private preview performs no reader actions. Changes apply after saving and the next Discord refresh.

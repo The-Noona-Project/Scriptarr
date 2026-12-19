@@ -298,3 +298,9 @@ Members accept rules and choose alerts in **#roles**. Each Chat Games mode has i
 ## Discord server editor
 
 Authorized staff can inspect the configured server and preview a change. Only the signed-in owner can apply it. Review inherited permissions before changing a category. Reload after a conflict or an uncertain response. Channel and role deletion stays in Discord.
+
+## Talking with Noona
+
+When the owner opens Reader chat, use the designated chat room or mention or reply to Noona in an allowed channel. You can follow up in the same room for 90 seconds. Ask “Find Sky”, “Read chapter 1 of Sky” or “What are you reading?” Follow and save buttons are personal and expire after two minutes. A request opens the edition picker and still goes through staff review.
+
+Ask for a recap in a DM. Noona checks finished chapters and may ask for an exact edition. Story discussion belongs in the matching chapter thread with spoiler tags. The optional book club has a vote, a weekly pick and a midweek prompt reviewed by staff.

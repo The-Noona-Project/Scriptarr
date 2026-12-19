@@ -150,7 +150,7 @@ const addUniqueFact = (facts, text, maxLength) => {
 
 const rememberTextFromPrompt = (message) => {
   const text = normalizeString(message);
-  const match = text.match(/\b(?:please\s+)?remember\s+(?:that\s+|this\s+)?(.+)$/i);
+  const match = text.match(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?remember\s+(?:that\s+|this\s+)?(.+)$/i);
   return normalizeString(match?.[1]);
 };
 
@@ -168,7 +168,7 @@ export const applyNoonaMemoryCommand = (memory, {message, user = {}} = {}) => {
   const userMemory = memoryForUser(normalized, user);
   const discordUserId = normalizeString(userMemory?.discordUserId);
 
-  if (discordUserId && /\bforget\s+me\b/i.test(text)) {
+  if (discordUserId && /^(?:please\s+)?forget\s+me[.!?]*$/i.test(text)) {
     const nextUsers = {...normalized.users};
     delete nextUsers[discordUserId];
     return {
@@ -180,7 +180,7 @@ export const applyNoonaMemoryCommand = (memory, {message, user = {}} = {}) => {
     };
   }
 
-  if (discordUserId && /\bforget\s+that\b/i.test(text)) {
+  if (discordUserId && /^(?:please\s+)?forget\s+that[.!?]*$/i.test(text)) {
     const facts = normalizeArray(userMemory?.facts).slice(0, -1);
     return {
       memory: {

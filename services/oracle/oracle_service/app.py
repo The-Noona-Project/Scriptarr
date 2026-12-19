@@ -429,6 +429,19 @@ def create_app(
             fetch_models_json_fn=fetch_models_json_fn
         )
 
+    @app.post("/api/noona/turn")
+    async def companion_turn(request: Request):
+        from .companion import run_turn
+        try:
+            runtime = await resolve_oracle_runtime_settings(config=active_config, sage_client=active_sage_client)
+            if runtime.enabled and runtime.provider == "localai" and await local_ai_available(runtime):
+                body = await request.json()
+                if isinstance(body, dict):
+                    return await inference_gate.invoke(lambda: run_turn(runtime, body))
+        except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError, asyncio.TimeoutError):
+            pass
+        return JSONResponse(status_code=503, content={"degraded": True})
+
     @app.post("/api/chat")
     async def chat(request: Request):
         try:

@@ -183,7 +183,7 @@ export function createKnowledge({vault, credentials, broker = createAiWorkerBrok
     if (running) requested=true;
     else start();
   };
-  return {handle:broker.handle,metrics:broker.metrics,tick,search,guidance,start,control,
+  return {vision:broker.vision,visionAllowed:broker.visionAllowed,handle:broker.handle,metrics:broker.metrics,tick,search,guidance,start,control,
     version:()=> settings?.live && settings?.examples ? hash(settings.entries.filter(e=>e.kind === "example")).slice(0,16) : "",
     status:async()=>{
       const {live,examples,entries,revisions} = enabled ? await read() : {};

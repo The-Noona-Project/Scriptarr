@@ -23,6 +23,7 @@ import {buildRequestWorkConflictPayload, isRequestWorkConflictError} from "./req
 import {createDiscordModeration} from "./discordModeration.mjs";
 import {registerDiscordAiRoutes} from "./registerDiscordAiRoutes.mjs";
 import {createAppaChatService} from "./appaChatService.mjs";
+import {registerCompanion, companionFor} from "./noonaCompanion.mjs";
 import {createNoonaChatService} from "./noonaChatService.mjs";
 import {createDiscordOperations} from "./discordOperations.mjs";
 import {createNoonaChatRoute} from "./noonaChatRoute.mjs";
@@ -711,7 +712,10 @@ export const registerInternalBrokerRoutes = (app, {
   const moderation = createDiscordModeration({vault: vaultClient, serviceJson, config, readSettings: () => readPortalDiscordSettings(vaultClient)});
   registerDiscordAiRoutes(app, {moderation, requireService, config, vaultClient});
   const discordOperations = createDiscordOperations({config, vaultClient, serviceJson});
+  const companionOptions = {config, vaultClient, serviceJson};
+  registerCompanion(app, handler=>withService(requireService, ["scriptarr-portal"], handler), companionOptions, discordOperations);
   const noonaChatService = createNoonaChatService({
+    companion: companionFor(companionOptions),
     operations: discordOperations,
     config,
     vaultClient,

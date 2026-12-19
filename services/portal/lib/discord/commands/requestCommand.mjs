@@ -154,7 +154,7 @@ export const createRequestCommand = ({sage, getBrandName}) => {
       ]
     },
     async execute(interaction, fields) {
-      await interaction.deferReply?.({flags: 64});
+      if (!interaction.deferred) await interaction.deferReply?.({flags: 64});
       const query = normalizeString(fields?.query ?? interaction.options?.getString?.("query"));
       const notes = normalizeString(fields?.notes ?? interaction.options?.getString?.("notes"));
       if (!query) {

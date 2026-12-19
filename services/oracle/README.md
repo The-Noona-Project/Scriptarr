@@ -80,3 +80,7 @@ to change how they configure or call Oracle.
 Noona can chat in configured conversation channels, answer direct mentions or replies, and recommend reader-ready titles. Reader roles are configured in Discord settings. Recommendations use your own reading interests; public cards never include your reading history. Ask Noona to disable personalization, view remembered notes, or forget them.
 
 Appa assesses content locally using temporary, speaker-aware conversation context. Ordinary profanity, book titles, fragments, corrections and friendly banter are allowed. A text concern needs a specific rule and exact supporting evidence in the current author's message; another speaker's words or a model's confidence alone cannot establish a violation. Missing context alone is allowed. Images and unsupported media remain staff-reviewed. Penalties, feedback and rollout policy are owned by the moderation settings in **Admin → Discord**; timeouts require explicit staff approval.
+
+## Local Noona conversations
+
+The optional Noona pilot uses the configured local model. A local agent can suggest an answer or a limited action. Discord permissions, confirmations and request reviews still apply. When the local model is unavailable, basic catalogue commands and staff status checks remain independent of generation. Page reading requires the separate desktop vision model described in [ServerAdmin.md](../../ServerAdmin.md).

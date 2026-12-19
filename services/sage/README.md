@@ -393,3 +393,7 @@ Activity history shows live title tasks and durable job summaries. It shares wor
 ## Request progress
 
 Reader request cards distinguish queued downloads, waiting for conversion, conversion and verification. Repair cards show a safe chapter number when available.
+
+## Optional Noona pilot
+
+Owners can start with a staff audience and separately enable Reader chat, page reading and book club. Requested chapters take priority over idle picks. Noona keeps a separate reading journal. Reading with Noona never advances your own progress. Use “what do you remember about me?”, “forget that” or “forget me” in a DM to manage explicitly saved notes.

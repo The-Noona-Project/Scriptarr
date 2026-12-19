@@ -1987,7 +1987,7 @@ export const registerMoonV3Routes = (app, {
   const requireAiRead = (handler) => withAdminAccess("ai", "read", handler);
   const requireAiWrite = (handler) => withAdminAccess("ai", "write", handler);
   const requireAiRoot = (handler) => withAdminAccess("ai", "root", handler);
-  registerKnowledgeRoutes(app, {config, vaultClient, requireAiRead, requireAiRoot, requireDiscordWrite,
+  registerKnowledgeRoutes(app, {config, vaultClient, serviceJson, requireAiRead, requireAiRoot, requireDiscordWrite,
     appendEventForUser: event => appendEventForUser(event)});
   const requireMediaManagementRead = (handler) => withAdminAccess("mediamanagement", "read", handler);
   const requireSettingsRead = (handler) => withAdminAccess("settings", "read", handler);

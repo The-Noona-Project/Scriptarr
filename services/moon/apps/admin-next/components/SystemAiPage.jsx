@@ -6,6 +6,7 @@
 
 import {useCallback, useEffect, useRef, useState} from "react";
 import {hasAdminGrant} from "../lib/access.js";
+import {NoonaPanel} from "./NoonaPanel.jsx";
 import {KnowledgePanel} from "./KnowledgePanel.jsx";
 import {requestJson, useAdminEventStaleness, useAdminJson} from "../lib/api.js";
 import {formatDate, formatDisplayValue, normalizeString} from "../lib/format.js";
@@ -762,6 +763,7 @@ export const SystemAiPage = ({user}) => {
           <span>Runtime: {runtimeLoading ? "hydrating" : runtimeError ? "degraded" : "loaded"}</span>
         </div>
       </section>
+      <NoonaPanel />
       <KnowledgePanel runtime={data?.oracleStatus?.oracle} />
       <section className="admin-ai-grid">
         <article className="admin-panel">

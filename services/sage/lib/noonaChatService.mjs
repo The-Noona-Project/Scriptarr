@@ -325,6 +325,7 @@ const fallbackReply = (message) => {
  * @returns {{handlePortalMention: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>}}
  */
 export const createNoonaChatService = ({
+  companion,
   config,
   vaultClient,
   serviceJson,
@@ -349,7 +350,10 @@ export const createNoonaChatService = ({
     const operational = await operations.handle(payload, settings || {}, "Noona");
     if (operational) return operational;
     const existingUser = await vaultClient.getUserByDiscordId?.(discordUserId).catch(() => null);
-    if (!isNoonaChatAllowed(existingUser, settings, payload)) {
+    const options = await companion?.settings().catch(()=>null);
+    if((payload.direct || payload.ambient) && (!options || !companion.allowed(payload,settings,options)))return {ok:false,status:403,reply:"Private chat is unavailable."};
+    const pilot=options && companion.allowed(payload,settings,options);
+    if (!pilot && !isNoonaChatAllowed(existingUser, settings, payload)) {
       await vaultClient.upsertDiscordUser?.({
         discordUserId,
         username: displayName,
@@ -380,7 +384,7 @@ export const createNoonaChatService = ({
       await setNoonaPersonalization(vaultClient, discordUserId, true);
       return {ok: true, reply: "I’ll use your reading interests for recommendations again."};
     }
-    if (isRecommendationPrompt(message)) {
+    if (isRecommendationPrompt(message) && (!pilot || options.tools.includes("recommend"))) {
       const hits = await knowledgeFor(config,vaultClient).search("catalogue",message).catch(()=>[]);
       const recommendations = await recommendNoonaTitles({vault: vaultClient, discordUserId, query: message, excludeIds: payload.excludeIds || [],hits});
       const reply = recommendations.cards.length ? "Here are a few ready-to-read picks for you. Want a different mood?" : "I couldn’t find a fresh, readable match right now. Try a different genre?";
@@ -388,7 +392,7 @@ export const createNoonaChatService = ({
       return {ok: true, reply, recommendations};
     }
     const guideReply = noonaReadingGuideReply(message, config.publicBaseUrl);
-    if (guideReply && !/\bremember\b/i.test(message)) {conversation.append(payload, message, guideReply); return {ok: true, reply: guideReply, deterministic: true};}
+    if (guideReply && (!pilot || options.tools.includes("help")) && !/\bremember\b/i.test(message)) {conversation.append(payload, message, guideReply); return {ok: true, reply: guideReply, deterministic: true};}
     let memoryContext = {userFacts: [], serverFacts: [], counts: {users: 0, userFacts: 0, serverFacts: 0}};
     if (isNoonaAccessPrompt(message)) {
       const mentionedDiscordUserId = extractMentionedDiscordUserId(message);
@@ -449,6 +453,14 @@ export const createNoonaChatService = ({
       memoryContext = buildNoonaMemoryContext(memory, discordUserId);
     }
 
+    if(pilot){
+      const output=await companion.turn(payload,settings,memoryContext,conversation.read(payload)).catch(()=>({ok:true,reply:"I couldn't check that reliably. Try again shortly."}));
+      if(output){
+        if(output.reply && !output.confirmation)output.rememberTurn = () => conversation.append(payload,message,output.reply);
+        return output;
+      }
+    }
+    if(!payload.direct)memoryContext={...memoryContext,userFacts:[]};
     if (normalizeString(payload.proposalMode, "conservative") === "conservative" && isActionPrompt(message)) {
       const planned = await proposeAiAction({
         vaultClient,

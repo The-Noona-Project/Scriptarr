@@ -1,5 +1,12 @@
 ARG LOCALAI_IMAGE=localai/localai:v4.1.3-gpu-nvidia-cuda-12
 
+FROM golang:1.26-bookworm AS agent_builder
+WORKDIR /src
+ADD --checksum=sha256:e6d68c5d5c060dcd51fffdcd5d6b4a293c138a1d4040e07cec0fa5e9070cbee6 https://codeload.github.com/mudler/LocalAGI/tar.gz/refs/tags/v2.9.0 /tmp/agent.tar.gz
+RUN tar xzf /tmp/agent.tar.gz --strip-components=1
+COPY services/oracle/noona-agent.go ./
+RUN --mount=type=cache,target=/go --mount=type=cache,target=/root/.cache CGO_ENABLED=0 go build -mod=readonly -trimpath -p 2 -o /noona-agent noona-agent.go
+
 FROM ${LOCALAI_IMAGE} AS localai_runtime
 
 FROM localai_runtime AS localai_assets
@@ -84,6 +91,7 @@ RUN apt-get update && \
     python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
 COPY services/oracle ./
+COPY --from=agent_builder /noona-agent /usr/local/bin/noona-agent
 
 EXPOSE 3001
 

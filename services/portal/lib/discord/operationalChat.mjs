@@ -47,7 +47,7 @@ const noPing = {parse: [], repliedUser: false};
 const isDm = event => !event.guildId && !event.inGuild?.();
 const blockedDm = error => [50007, 50278].includes(error?.code);
 const asksAboutFailures = prompt => /\b(?:fail(?:ed|ing|ures?)?|unresolved (?:tasks?|errors?)|task errors?|download errors?|conversion errors?)\b/i.test(prompt);
-const asksForExplanation = prompt => /^(?:please )?(?:elaborate|explain(?: that| those| them)?|what went wrong|which ones|why|tell me more)(?: please)?[?!. ]*$/i.test(prompt.trim());
+const asksForExplanation = prompt => /^(?:please )?(?:elaborate|explain(?: that| those| them)?|what went wrong|which ones|which ones failed|why|why is that happening|what can we do about it|tell me more)(?: please)?[?!. ]*$/i.test(prompt.trim());
 
 // Match whole questions only. Ordinary conversation still belongs to the chat handlers.
 function casualIntent(prompt) {
@@ -156,12 +156,12 @@ export async function handleOperationsButton(interaction, dependencies) {
   const privateReply = text => ({content: text, allowedMentions: noPing, ...(dm ? {} : {flags: 64})});
   if (!match || !interaction.user?.id || interaction.user.bot || !interaction.client?.user?.id ||
       original?.author?.id !== interaction.client.user.id || original.channelId !== interaction.channelId ||
-      !Number.isFinite(original.createdTimestamp) || Date.now() - original.createdTimestamp > 900000) {
+      !Number.isFinite(original.createdTimestamp) || (Date.now() - original.createdTimestamp > 900000 && !dependencies.companion?.isDashboard(original))) {
     await interaction.reply(privateReply("This dashboard expired. Ask for a new status report."));
     return true;
   }
   const [, view, page] = match;
-  const separate = !dm && !original.flags?.has?.(64) && (view !== "overview" || page !== "0");
+  const separate = !dm && (dependencies.companion?.isDashboard(original) || ( !original.flags?.has?.(64) && (view !== "overview" || page !== "0")));
   try {
     if (separate) await interaction.deferReply({flags: 64});
     else await interaction.deferUpdate();
