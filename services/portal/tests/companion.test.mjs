@@ -41,10 +41,31 @@ const fixture = () => {
   const c = createCompanion({
     sage,
     getClient: () => client,
-    getSettings: () => ({guildId: "g", appa: {adminMentionChannelIds: ["private"]}}),
+    getSettings: () => ({guildId: "g", appa: {adminMentionChannelIds: ["private"]}, noonaChat: {readerRoleIds: ["reader-role"]}}),
   });
-  return {c, calls, config, channel};
+  return {c, calls, config, channel, sage};
 };
+test("Reader shelf only invites votes when choices and buttons exist", async () => {
+  const {c, config, channel, sage} = fixture();
+  config.mode = "readers";
+  config.statusId = "";
+  channel.id = config.clubId;
+  channel.permissionsFor = role => ({has: () => role === "reader-role"});
+  channel.permissionOverwrites = {cache: new Map()};
+  const edits = [];
+  channel.messages = {fetch: async () => ({author: {id: "bot"}, edit: async payload => edits.push(payload)})};
+  const state = {settings:config, queue:[{title:"Sky"}], finished:[], posts:{shelf:"1"}, choices:[]};
+  sage.companion = async () => ({ok:true, payload:state});
+  await c.refresh();
+  assert.ok(c.active({channelId: "readers"}));
+  assert.match(edits[0].content, /Voting will open/);
+  assert.doesNotMatch(edits[0].content, /Vote for my next pick/);
+  assert.deepEqual(edits[0].components, []);
+  state.choices.push({id:"sky",title:"Sky",votes:0});
+  await c.refresh();
+  assert.match(edits[1].content, /Vote for my next pick/);
+  assert.equal(edits[1].components[0].components[0].label,"Sky · 0");
+});
 test("staff pilot does not activate Reader chat or publish a preview to an exposed room", async () => {
   const {c, calls} = fixture();
   await c.refresh();

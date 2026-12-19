@@ -267,7 +267,7 @@ export function createCompanion({getClient, getSettings, sage}) {
             .slice(0, 3)
             .map((t) => "✓ " + safe(t.title) + " · Ch. " + t.number)
             .join("\n") +
-          "\n\n**Vote for my next pick**",
+          (state.choices.length ? "\n\n**Vote for my next pick**" : "\n\nVoting will open here when the shortlist is ready."),
         components: state.choices.length
           ? [row(...state.choices.map((t) => button("vote:" + nonce(t.id), safe(t.title) + " · " + t.votes)))]
           : [],
