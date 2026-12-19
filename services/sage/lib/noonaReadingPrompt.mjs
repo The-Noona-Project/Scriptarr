@@ -38,14 +38,18 @@ export function readingPrompt(message) {
     return {tool: "read", guide: true};
   if (!/^read\s+/i.test(clean)) return null;
   const links = [];
-  const text = clean.replace(/^read\s+/i, "")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, "$1 $2")
+  const completion = /(?:,\s*|\s+)(?:and\s+)?(?:please\s+)?(?:let me know|tell me|notify me|ping me|dm me)\s+(?:once|when)\s+(?:(?:you(?:['’]re| are)|it(?:['’]s| is))\s+(?:done|finished)|you(?:['’]ve| have)?\s+finish(?:ed)?)(?:\s+reading)?(?:\s+it)?[.!?]*$/i;
+  const notify = completion.test(clean);
+  const text = clean.replace(completion, "").replace(/^read\s+/i, "")
+    .replace(/\(\s*<?(https?:\/\/[^\s()<>]+)>?\s*\)/gi, " $1 ")
+    .replace(/\[([^\]]+)\]\s+(https?:\/\/\S+)/gi, "$1 $2")
     .replace(/<?(https?:\/\/[^\s<>]+)>?/gi, (_, url) => {
       links.push(url);
       return " ";
     }).replace(/\s+/g, " ").trim().replace(/[?]+$/, "").replace(/\s+(?:for me|please)[.!]*$/i, "").trim();
   if (links.length > 1) return {tool: "read", clarify: true};
   const intent = links.length ? {tool: "read", link: links[0]} : {tool: "read"};
+  if (notify) intent.notify = true;
   const rest = normalizeChapter(text).replace(/\b(chapter|ch\.?)\s*#(?=\d)/gi, "$1 ");
   const numberOnly = rest.match(/^ch(?:apter)?\.?\s*#?(\d+(?:\.\d+)?)(?: (?:of|from))?[.!]?$/i);
   if (numberOnly) return {...intent, chapter: numberOnly[1]};
@@ -67,5 +71,5 @@ export function readingChoice(message, choice) {
   const index = selection ? (Number(selection[1]) || ordinals.indexOf(selection[1]) + 1) - 1 : 0;
   const book = choice.books[index];
   if (!book) return null;
-  return {tool: "read", selected: book.id, title: book.title, chapter: chapter?.[1] ?? choice.chapter};
+  return {tool: "read", selected: book.id, title: book.title, chapter: chapter?.[1] ?? choice.chapter, notify: choice.notify};
 }

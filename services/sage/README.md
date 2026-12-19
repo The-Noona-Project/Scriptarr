@@ -398,4 +398,6 @@ Reader request cards distinguish queued downloads, waiting for conversion, conve
 
 Ask “Read chapter 1 of Solo Leveling” or suggest a title and choose a chapter when prompted. You can spell out the chapter number or paste the library title link with your message. Staff can also ask for a whole series. If you see several editions, reply with the number or “the first one” within 90 seconds. Check the selection and tap **Add to Noona’s shelf**.
 
+Add “and let me know when you are done” to a chapter request for a private completion alert. Confirm the chapter first. Ask “What are you reading?” to check progress if Discord blocks the DM. Individual chapters can read slowly during storage contention. Automatic picks and whole-series jobs wait for normal capacity.
+
 Owners can start with a staff audience and separately enable Reader chat, page reading and book club. Requested chapters take priority over idle picks. Noona keeps a separate reading journal. Reading with Noona never advances your own progress. Use “what do you remember about me?”, “forget that” or “forget me” in a DM to manage explicitly saved notes.

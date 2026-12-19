@@ -206,10 +206,11 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
     if (!t || t.title !== token.title) fail();
     if (token.tool === "read") {
       if (!cfg.reading || (token.whole && !staff(p, d))) fail();
-      const accepted = await desk.enqueue(t, token.number, token.whole);
+      const watch = token.notify && !token.whole ? {user: token.actor, channel: token.channel, direct: !!p.direct} : null;
+      const accepted = await desk.enqueue(t, token.number, token.whole, false, watch);
       return {
         reply: accepted
-          ? "It’s on my shelf. I’ll read when the worker is free."
+          ? watch ? "It’s on my shelf. I’ll try to DM you when I finish." : "It’s on my shelf. I’ll read when the worker is free."
           : "That edition or chapter isn’t ready to read yet.",
       };
     }
@@ -279,7 +280,7 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
             ? "Last finished · " + compact(last.title) + " chapter " + last.number
             : "I haven’t finished a chapter yet.",
           next ? "Next up · " + compact(next.title) + " chapter " + next.number +
-            (next.checked ? " · " + next.checked + "/" + next.total + " sections read" : " · waiting to start") : "",
+            (next.checked ? " · " + next.checked + "/" + next.total + " sections read" : "") + " · " + desk.activity() : "",
           s.held.length ? "A chapter needs a staff check before I can finish it." : "",
         ]
           .filter(Boolean)
@@ -360,7 +361,7 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
         list.map((t, i) => (i + 1) + ". [" + compact(t.title).replace(/[\[\]\\]/g, "") + "](<" +
           titleLink(config, t) + ">) · " + t.ingestedChapterCount + " ready").join("\n") +
           (picking ? "\nWant me to read one? Reply **the first one** or give its number." : ""),
-        picking ? {readingOptions: {books: list.map(({id, title}) => ({id, title})), chapter}} : {},
+        picking ? {readingOptions: {books: list.map(({id, title}) => ({id, title})), chapter, notify: explicit?.notify}} : {},
       );
     }
     if (books.length !== 1) {
@@ -391,13 +392,14 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
     if (tool === "read") {
       if (!chapter && !staff(p, d)) return result(
         "Which chapter of **" + compact(book.title) + "** should I read? Reply **chapter 1** or another chapter number.",
-        {readingOptions: {awaitingChapter: true, books: [{id: book.id, title: book.title}]}},
+        {readingOptions: {awaitingChapter: true, notify: explicit?.notify, books: [{id: book.id, title: book.title}]}},
       );
       if (chapter && !/^\d{1,6}(?:\.\d+)?$/.test(chapter)) return result("What’s the chapter number?");
-      const prompt = confirm(p, tool, book, {number: chapter, whole: !chapter});
+      const notify = Boolean(chapter && explicit?.notify);
+      const prompt = confirm(p, tool, book, {number: chapter, whole: !chapter, notify});
       prompt.reply = "Should I read **" + compact(book.title) + "**" +
         (chapter ? " · Chapter " + chapter : " · Whole series (" + book.ingestedChapterCount + " ready)") +
-        "?\nTap **Add to Noona’s shelf** to confirm.";
+        "?\n" + (notify ? "I’ll DM you when I finish. " : "") + "Tap **Add to Noona’s shelf** to confirm.";
       return prompt;
     }
     if (["follow", "save"].includes(tool)) return confirm(p, tool, book);
@@ -495,6 +497,29 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
           };
         });
     }
+  };
+  // Keep recipient identities out of journal rows, admin projections and inference.
+  const pendingNotices = async () => {
+    const state = await read();
+    if (!state.settings.reading || state.settings.mode === "off") return [];
+    return (state.notices || []).filter(n => n.until > Date.now() && state.finished.some(x => x.key === n.key))
+      .slice(0, 5).map(({id, user}) => ({id, user}));
+  };
+  const claimNotice = async (p, d, actor) => {
+    const state = await read();
+    const n = state.notices?.find(x => x.id === p.id && x.user === p.user?.discordUserId);
+    const row = n && state.finished.find(x => x.key === n.key);
+    if (!row || n.until <= Date.now() || !state.settings.reading) return {};
+    const context = {...p, channelId: n.channel, direct: n.direct};
+    if (!allowed(context,d,state.settings) || (!staff(context,d) && !isNoonaChatAllowed(actor,d,context))) return {};
+    const book = await desk.card(row.id);
+    if (!book) return {};
+    // Claim before Discord delivery so a lost response cannot send a second DM.
+    return change(s => {
+      if (!s.notices?.some(x => x.id === n.id) || !s.settings.reading || !allowed(context,d,s.settings)) return {};
+      s.notices = s.notices.filter(x => x.id !== n.id && x.until > Date.now());
+      return {title: compact(book.title), number: row.number};
+    });
   };
   const status = async () => {
     const s = await read();
@@ -596,7 +621,7 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
     }, 5000);
     timer.unref();
   };
-  const api = {act, turn, status, control, settings, start, schedule, review, record, desk, allowed};
+  const api = {act, turn, status, pendingNotices, claimNotice, control, settings, start, schedule, review, record, desk, allowed};
   instances.set(vault, api);
   return api;
 }
@@ -617,12 +642,15 @@ export function registerCompanion(app, auth, opts, operations) {
         const {events, ...state} = await companion.status();
         return res.json({
           ...state,
+          notices: await companion.pendingNotices(),
           report: cfg.monitor && p.verified ? await operations.getSnapshot() : undefined,
         });
       }
       try {
         if (p.action === "receipt") return res.json(await companion.record(p));
         const d = await readPortalDiscordSettings(vault);
+        if (p.action === "claim-reading-notice" && p.user?.discordUserId)
+          return res.json(await companion.claimNotice(p, d, await vault.getUserByDiscordId(p.user.discordUserId)));
         if (p.action === "review") return res.json(await companion.review(p, d));
         if (p.action !== "confirm" || !p.user?.discordUserId) fail();
         return res.json(await companion.act(p, d, await vault.getUserByDiscordId(p.user.discordUserId)));

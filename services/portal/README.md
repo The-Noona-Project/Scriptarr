@@ -305,4 +305,6 @@ When the owner opens Reader chat, use the designated chat room or mention or rep
 
 Try “I think you should read Solo Leveling”. If Noona lists several matches, reply with a number or “the first one” in the same conversation within 90 seconds. Readers can reply “chapter 1” or “chapter one” when asked. You can also send “Read chapter one of Solo Leveling” and paste its library title link on the next line. Staff can request the entire series. Tap **Add to Noona’s shelf** to confirm, then ask “What are you reading?” to check progress.
 
+For a private alert, say “Read chapter one of Solo Leveling and let me know when you are done.” You can include the title link in parentheses. Check the chapter and DM option before confirming. If DMs are closed, ask “What are you reading?” instead.
+
 Ask for a recap in a DM. Noona checks finished chapters and may ask for an exact edition. Story discussion belongs in the matching chapter thread with spoiler tags. Voting buttons appear when the shortlist is ready. The optional book club has a vote, a weekly pick and a midweek prompt reviewed by staff.

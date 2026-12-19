@@ -1,5 +1,5 @@
 /** @file Noona's own reading journal. No reader progress writes, prompts or image retention. */
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {publicCard} from "./aiKnowledge.mjs";
 import {hasReadyReaderRevision} from "./readerVariants.mjs";
 
@@ -77,11 +77,26 @@ async function image(url) {
   return Buffer.concat(chunks);
 }
 
+// A manual chapter can sample one WebP at a time during ordinary storage contention.
+// The latched conversion policy and automatic club reads stay untouched.
+function canSample(pool, row, now) {
+  if (row.automatic !== false || row.whole || pool.control.guard.reason !== "storage-pressure:core") return false;
+  const host = pool.telemetry?.core;
+  const m = host?.metrics;
+  const fresh = (at) => now - Date.parse(at) >= -5000 && now - Date.parse(at) < 60000;
+  const bounded = (value, limit) => Number.isFinite(value) && value >= 0 && value < limit;
+  return fresh(host?.receivedAt) && fresh(host?.sampledAt) && m?.arrayDeviceCount > 0 &&
+    m.arrayDeviceErrors === 0 && m.availableMemoryBytes >= 8 * 1024 ** 3 &&
+    bounded(m.arrayReadAwaitMs, 200) && bounded(m.arrayWriteAwaitMs, 200) &&
+    bounded(m.arrayQueueDepth, 16) && !m.readerTimeouts &&
+    (m.readerP95Ms == null || bounded(m.readerP95Ms, 500));
+}
+
 /** A single coordinator serializes chapter admissions. Only durable, complete revisions are reusable. */
-export function readingDesk({vault, knowledge, config, serviceJson, read, change, loadImage = image}) {
+export function readingDesk({vault, knowledge, config, serviceJson, read, change, loadImage = image, clock = Date.now}) {
   const card = async (id) =>
     (await vault.listRavenTitleCards({ids: id, pageSize: 1})).titles.find((t) => t.id === id && usable(t));
-  const enqueue = async (t, number, whole = false, automatic = false) => {
+  const enqueue = async (t, number, whole = false, automatic = false, watch = null) => {
     const chapters = await chaptersFor(vault, t.id);
     const selected = whole ? chapters : chapters.filter((c) => String(c.chapterNumber) === String(number));
     if (!selected.length || (!whole && selected.length !== 1) || !selected.every(ready)) return false;
@@ -100,9 +115,19 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
           revision: c.ingestRevision,
           pages: c.pageCount,
           automatic,
+          whole,
         }))
         .filter((x) => !ids.has(x.key));
       if (state.queue.length + added.length > 5000) return false;
+      if (watch && !whole && !automatic) {
+        const key = identity(t.id, selected[0]);
+        state.notices = (state.notices || []).filter(n => n.until > clock());
+        if (!state.notices.some(n => n.user === watch.user && n.key === key)) {
+          if (state.notices.length >= 500) return false;
+          state.notices.push({id: randomUUID(), key, user: watch.user, channel: watch.channel,
+            direct: watch.direct, until: clock() + 7 * 86400000});
+        }
+      }
       // Readers may pass the idle book-club queue without replacing a checkpoint.
       if (!automatic) {
         for (const existing of state.queue) {
@@ -125,14 +150,15 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
           1000,
         );
     });
-  let busy = false;
+  let busy = false, nextAt = 0, activity = "Waiting for a reading slot";
   const step = async () => {
-    if (busy) return;
+    if (busy || clock() < nextAt) return;
     busy = true;
-    let currentKey;
+    let currentKey, limited = false, stage = "capacity";
     try {
       const state = await read(),
         row = state.queue[0];
+      activity = "Waiting for the reading worker";
       if (
         !row ||
         (row.automatic && !state.settings.club) ||
@@ -142,8 +168,15 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
       )
         return;
       const {payload: pool} = await vault.ravenIngest("GET", "/pool");
-      if (!pool?.control || pool.control.guard?.active || (row.automatic && (pool.activeJobs || pool.queuedJobs)))
-        return;
+      if (!pool?.control || (row.automatic && (pool.activeJobs || pool.queuedJobs))) return;
+      limited = !!pool.control.guard?.active;
+      if (limited) {
+        activity = "Waiting for storage to catch up";
+        if (!canSample(pool, row, clock())) return;
+        nextAt = clock() + 10000;
+      }
+      stage = "manifest";
+      activity = limited ? "Reading slowly while downloads are busy" : "Reading";
       if (row.automatic) {
         const {payload: tasks} = await serviceJson(config.ravenBaseUrl, "/v1/downloads/tasks", {timeoutMs: 5000});
         if (!(tasks?.tasks || tasks)?.every?.((t) => t.status !== "running")) return;
@@ -173,12 +206,21 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
       if (notes.length === parts.length && prior?.status === "completed") return advance(row);
       if (notes.length >= parts.length) return advance(row, "Checkpoint mismatch");
       const [index, segment] = parts[notes.length];
+      stage = "page";
+      const started = clock();
       const bytes = await loadImage(
         config.ravenBaseUrl + base + "/page/" + index + (segment === null ? "" : "?segment=" + segment),
       );
+      if (limited && clock() - started > 1000) {
+        nextAt = clock() + 60000;
+        activity = "Waiting for storage to catch up";
+        return;
+      }
+      stage = "vision";
       const result = await knowledge.vision(bytes);
       const note = typeof result === "string" ? safe(result) : "";
       if (!note || /^(unclear|unreadable)\b/i.test(note)) throw new Error("Unreadable image");
+      stage = "checkpoint";
       const live = await read();
       if (
         live.settings.mode === "off" ||
@@ -207,12 +249,18 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
           if (s.queue[0]?.key === row.key)
             Object.assign(s.queue[0], {checked: notes.length, total: parts.length, retries: 0});
         });
-    } catch {
+    } catch (err) {
+      activity = "Waiting to retry a page";
       if (!currentKey || !knowledge.visionAllowed?.()) return;
+      if (limited && (["TimeoutError", "AbortError"].includes(err.name) ||
+        ["Manifest unavailable", "AI worker unavailable", "Vision unavailable"].includes(err.message))) {
+        nextAt = clock() + 60000;
+        return;
+      }
       await change((s) => {
         const row = s.queue[0];
         if (row && currentKey === row.key && (row.retries = (row.retries || 0) + 1) >= 3) {
-          s.held.push({...s.queue.shift(), problem: "Check page or vision worker"});
+          s.held.push({...s.queue.shift(), problem: "Check reading " + stage});
         }
       });
     } finally {
@@ -244,5 +292,5 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
       sample.map((n) => "Page " + n.page + " · " + safe(n.note)).join("\n")
     );
   };
-  return {step, enqueue, recap, card};
+  return {step, enqueue, recap, card, activity: () => activity};
 }

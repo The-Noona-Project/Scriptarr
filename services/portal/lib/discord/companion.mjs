@@ -14,7 +14,7 @@ const button = (id, label, style = 2) => ({
 });
 const actor = (m) => ({discordUserId: m.id, roleIds: [...m.roles.cache.keys()]});
 const safe = (t) =>
-  String(t || "")
+  String(t ?? "")
     .replace(/[@<>|*\x00-\x1f]/g, " ")
     .slice(0, 110);
 const privateRoom = async (g, id, d) => {
@@ -172,6 +172,18 @@ export function createCompanion({getClient, getSettings, sage}) {
         activity = "";
       }
       if (cfg.mode === "off") return;
+      for (const n of state.notices || []) {
+        try {
+          const member = await g.members.fetch({user: n.user, force: true});
+          if (!member || member.user?.bot) continue;
+          const notice = await call({action: "claim-reading-notice", id: n.id, guildId: g.id, user: actor(member)});
+          if (notice.title && notice.number != null)
+            await member.send({content: "I finished **" + safe(notice.title) + "** · Chapter " + safe(notice.number) +
+              ". Ask me here for a spoiler-aware recap.", allowedMentions: quiet, nonce: nonce(n.id), enforceNonce: true});
+        } catch {
+          // A private notice must never fall back to a public channel or block the dashboard.
+        }
+      }
       const status = room?.id === cfg.statusId ? room : null;
       if (status && state.report && cfg.monitor) {
         const payload = operationsDashboard(state.report);

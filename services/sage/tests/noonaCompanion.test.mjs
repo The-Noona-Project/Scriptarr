@@ -197,6 +197,65 @@ test("journal checkpoint resumes at the next segment and recaps respect gaps and
   vault.listRavenTitleChapters = async () => ({chapters: [{...chapter, ingestRevision: "webp-cccccccccccccccc"}]});
   assert.match(await desk.recap(book, "reader"), /haven’t finished/);
 });
+test("manual reads only sample fresh storage contention, back off on slow pages and never bypass other guards", async () => {
+  const {deps, vault, images, state} = fixture();
+  let now = Date.now();
+  const sample = {arrayDeviceErrors:0,arrayDeviceCount:12,availableMemoryBytes:32 * 1024**3,
+    arrayQueueDepth:10,arrayReadAwaitMs:140,arrayWriteAwaitMs:130};
+  const host = {metrics:sample,sampledAt:new Date(now).toISOString(),receivedAt:new Date(now).toISOString()};
+  const guard = {active:true,reason:"storage-pressure:core"};
+  vault.ravenIngest = async () => ({payload:{control:{guard},telemetry:{core:host}}});
+  const desk = readingDesk({...deps, clock:()=>now});
+  await desk.enqueue(book,"1");
+  for (const [field,value] of [["arrayDeviceErrors",1],["arrayReadAwaitMs",220],["arrayWriteAwaitMs",300],
+    ["arrayQueueDepth",18],["readerTimeouts",1],["readerP95Ms",800],["availableMemoryBytes",0]]) {
+    const old = sample[field]; sample[field]=value;
+    await desk.step(); sample[field]=old;
+  }
+  guard.reason = "reader-timeout-pressure:core";
+  await desk.step();
+  guard.reason = "storage-pressure:core";
+  now+=65000; await desk.step();
+  now-=65000;
+  state().queue[0].whole=true; await desk.step();
+  state().queue[0].whole=false;
+  assert.equal(images.length,0);
+  await desk.step(); await desk.step();
+  assert.equal(images.length,1);
+  now+=10000; await desk.step();
+  assert.equal(state().finished.length,1);
+  assert.equal(guard.active,true);
+  const slow = fixture();
+  slow.vault.ravenIngest=vault.ravenIngest;
+  let calls=0;
+  const reader=readingDesk({...slow.deps,clock:()=>now,loadImage:async()=>{calls++;now+=1100;return Buffer.from("slow")}});
+  await reader.enqueue(book,"1");
+  await reader.step(); now+=15000; await reader.step();
+  assert.equal(calls,1);
+  assert.equal(slow.state().queue[0].checked,undefined);
+});
+test("parenthesized links and completion wording require confirmation, then one private receipt for the right chapter", async () => {
+  const {vault,state} = fixture();
+  const original={...book,title:"Solo Leveling",libraryTypeSlug:"manhwa"};
+  vault.listRavenTitleCards=async()=>({titles:[original]});
+  const api=companionFor({config:{publicBaseUrl:"https://pax-kun.com"},vaultClient:vault});
+  for (const link of ["","\n(https://pax-kun.com/title/manhwa/sky)"]) {
+    const r=await api.turn({...p,message:"Read chapter one of Solo Leveling"+link+" and let me know when you are done."},policy,{},[]);
+    assert.match(r.reply,/Solo Leveling.*Chapter 1/);
+    assert.match(r.reply,/DM you/);
+    assert.equal(state().notices?.length || 0,link ? 1 : 0);
+    await api.act({...p,id:r.confirmation.id},policy,{});
+  }
+  assert.equal(state().notices.length,1);
+  assert.deepEqual(await api.pendingNotices(),[]);
+  assert.equal((await api.status()).notices,undefined);
+  state().finished.push(state().queue.shift());
+  const [{id}]=await api.pendingNotices();
+  assert.deepEqual(await api.claimNotice({...p,id,user:{...p.user,roleIds:[]}},policy,{}),{});
+  const claims=await Promise.all([1,2].map(()=>api.claimNotice({...p,id},policy,{})));
+  assert.equal(claims.filter(x=>x.title===original.title).length,1);
+  assert.deepEqual(await api.pendingNotices(),[]);
+});
 test("a capacity timeout defers reading without consuming any chapter attempts", async () => {
   const {desk, vault, images, state} = fixture();
   await desk.enqueue(book, "1");

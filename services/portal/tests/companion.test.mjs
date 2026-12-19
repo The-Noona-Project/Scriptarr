@@ -43,8 +43,21 @@ const fixture = () => {
     getClient: () => client,
     getSettings: () => ({guildId: "g", appa: {adminMentionChannelIds: ["private"]}, noonaChat: {readerRoleIds: ["reader-role"]}}),
   });
-  return {c, calls, config, channel, sage};
+  return {c, calls, config, channel, sage, g};
 };
+test("completion notices only go privately to the refreshed member after a successful claim",async()=>{
+  const {c,g,sage}=fixture();
+  const sent=[];
+  g.members.fetch=async({user,force})=>({id:user,roles:{cache:new Map()},send:async msg=>sent.push([user,force,msg])});
+  sage.companion=async body=>({ok:true,payload:body.action==="state"
+    ? {settings:{mode:"readers"},posts:{},notices:[{id:"a",user:"reader"},{id:"b",user:"other"}]}
+    : body.user.discordUserId==="reader" ? {title:"Sky",number:0} : {}});
+  await c.refresh();
+  assert.equal(sent.length,1);
+  assert.deepEqual(sent[0].slice(0,2),["reader",true]);
+  assert.match(sent[0][2].content,/Sky.*Chapter 0/);
+  assert.deepEqual(sent[0][2].allowedMentions.parse,[]);
+});
 test("Reader shelf only invites votes when choices and buttons exist", async () => {
   const {c, config, channel, sage} = fixture();
   config.mode = "readers";
