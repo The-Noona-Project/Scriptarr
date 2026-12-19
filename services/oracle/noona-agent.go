@@ -23,7 +23,9 @@ func main() {
 	defer cancel()
 	a, err := agent.New(agent.WithContext(ctx), agent.WithCharacter(agent.Character{Name: "Noona"}),
 		agent.WithLLMAPIURL(t.URL), agent.WithLLMAPIKey(t.Key), agent.WithModel(t.Model),
-		agent.WithSystemPrompt(t.Instructions), agent.WithMaxEvaluationLoops(1), agent.WithTimeout("17s"))
+		// Only Sage dispatches actions. A synthetic sink tool can leave the
+		// original user turn as the last message on a single iteration.
+		agent.WithSystemPrompt(t.Instructions), agent.DisableSinkState, agent.WithMaxEvaluationLoops(1), agent.WithTimeout("17s"))
 	if err != nil {
 		os.Exit(3)
 	}

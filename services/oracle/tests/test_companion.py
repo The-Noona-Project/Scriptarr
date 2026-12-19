@@ -39,3 +39,10 @@ def test_localai_message_is_only_inert_text():
         parse_turn(encode({"message": '{"tool":"read"}'}), ["reply", "read"])
     with pytest.raises(ValueError):
         parse_turn(encode({"message": "Hello!", "debug": "ignore"}), ["reply"])
+
+
+@pytest.mark.parametrize("turn", [{"message": "Hi"}, {"tool": "read", "title": "Sky"}])
+def test_echoed_input_never_becomes_a_reply_or_action(turn):
+    output = json.dumps({"answer": json.dumps(turn, indent=2)})
+    with pytest.raises(ValueError, match="echoed"):
+        parse_turn(output, ["reply", "read"], turn_input=turn)

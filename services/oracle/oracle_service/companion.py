@@ -11,10 +11,12 @@ PROMPT = """You are Noona, the warm, witty older sister at a comics club. Be spe
 {"tool":"reply","text":"your answer"} for conversation or {"tool":"search","title":"exact title"} to use a listed capability. For read, discuss and recap include chapter as a string when supplied. For compare include secondTitle. For follow, save or request require explicit intent in the current message. For idle group conversation you may choose silent or react. Do not guess progress or status. /no_think"""
 
 
-def parse_turn(output, allowed):
+def parse_turn(output, allowed, *, turn_input=None):
     answer = json.loads(output.splitlines()[-1])["answer"]
     answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.S).strip()
     row = json.loads(answer.removeprefix("\x60\x60\x60json").removesuffix("\x60\x60\x60").strip())
+    if turn_input is not None and row == turn_input:
+        raise ValueError("Agent echoed its input")
     # LocalAI's no_tool_to_call sentinel can yield a plain message object.
     # Treat it as inert text. Never promote nested JSON or unknown fields to an action.
     if isinstance(row, dict) and set(row) == {"message"} and isinstance(row["message"], str):
@@ -48,7 +50,7 @@ async def run_turn(runtime, body):
                 out, _ = await asyncio.wait_for(proc.communicate(payload), 19)
                 if proc.returncode:
                     raise ValueError("Agent exited")
-                return parse_turn(out, allowed)
+                return parse_turn(out, allowed, turn_input=body["input"])
             finally:
                 if proc.returncode is None:
                     proc.kill()
