@@ -132,7 +132,6 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
     try {
       const state = await read(),
         row = state.queue[0];
-      currentKey = row?.key;
       if (
         !row ||
         (row.automatic && !state.settings.club) ||
@@ -148,6 +147,8 @@ export function readingDesk({vault, knowledge, config, serviceJson, read, change
         const {payload: tasks} = await serviceJson(config.ravenBaseUrl, "/v1/downloads/tasks", {timeoutMs: 5000});
         if (!(tasks?.tasks || tasks)?.every?.((t) => t.status !== "running")) return;
       }
+      // Capacity checks can time out before admission. Only admitted chapters spend a retry.
+      currentKey = row.key;
       if (!(await card(row.id))) return advance(row, "Eligibility changed");
       const base = "/v1/reader/" + encodeURIComponent(row.id) + "/" + encodeURIComponent(row.chapter);
       const {ok, payload} = await serviceJson(config.ravenBaseUrl, base, {timeoutMs: 7000});

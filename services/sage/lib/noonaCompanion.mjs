@@ -7,6 +7,7 @@ import {getReaderEngagement} from "./readerEngagement.mjs";
 import {isNoonaChatAllowed} from "./noonaChatAccess.mjs";
 import {readPortalDiscordSettings} from "./portalDiscordSettings.mjs";
 import {recommendNoonaTitles} from "./noonaRecommendations.mjs";
+import {readingPrompt} from "./noonaReadingPrompt.mjs";
 
 const key = "ai.noona.companion.v1",
   instances = new WeakMap();
@@ -68,6 +69,8 @@ const allowed = (p, d, o) =>
 
 /** Resolve explicit actions without requiring model inference or a public echo of private data. */
 export function explicitIntent(text) {
+  const reading = readingPrompt(text);
+  if (reading) return reading;
   const clean = text
     .trim()
     .replace(/^what (?:did|do) you think (?:of|about) (?:the )?/i, "discuss ")
@@ -214,13 +217,15 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
     await getReaderEngagement(vault, config).action(p.user.discordUserId, t.id, token.tool, "noona-" + p.id);
     return {reply: token.tool === "save" ? "Saved for later." : "You’re following " + compact(t.title) + "."};
   };
-  const turn = async (p, d, memory, history) => {
+  const turn = async (p, d, memory, history, selection = null) => {
     const cfg = await settings();
     if (!allowed(p, d, cfg)) return p.direct ? result("Private chat is unavailable.") : null;
     const text = p.message.trim(),
       uid = p.user.discordUserId;
     const tools = [...cfg.tools, "reply", ...(p.ambient ? ["react", "silent"] : [])];
-    let action = explicitIntent(text);
+    let action = selection || explicitIntent(text);
+    if (!action && /^(?:read )?(?:the )?(?:first|second|third|fourth) one[.!?]*$/i.test(text))
+      return result("Which title do you mean? Try **Read chapter 1 of Solo Leveling**.");
     if (!action && /\b(?:spoilers?|plot twist|what happens|ending|who dies|summari[sz]e|recap)\b/i.test(text))
       return result("Ask me privately for a recap with the title and chapter so I can check your progress first.");
     if (!action && cfg.agent) {
@@ -246,6 +251,9 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
           : null;
     if (!tools.includes(action.tool)) return result("That capability is turned off here.");
     const {tool, title, chapter} = action;
+    if (tool === "read" && action.guide)
+      return result("Try **Read chapter 1 of Solo Leveling**, then tap **Add to Noona’s shelf**." +
+        (staff(p, d) ? " For the whole series, say **Read Solo Leveling**." : ""));
     if (tool === "request" && p.direct)
       return result("Use /request in the server to choose an edition and send it for staff review.");
     if (tool === "silent" || tool === "react") return result("", {quiet: true, react: tool === "react"});
@@ -269,7 +277,9 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
           last
             ? "Last finished · " + compact(last.title) + " chapter " + last.number
             : "I haven’t finished a chapter yet.",
-          next ? "Next up · " + compact(next.title) + " chapter " + next.number : "",
+          next ? "Next up · " + compact(next.title) + " chapter " + next.number +
+            (next.checked ? " · " + next.checked + "/" + next.total + " sections read" : " · waiting to start") : "",
+          s.held.length ? "A chapter needs a staff check before I can finish it." : "",
         ]
           .filter(Boolean)
           .join("\n"),
@@ -325,14 +335,22 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
       return result(await desk.recap(item, uid));
     }
     if (!query) return result("Which title do you mean?");
-    const books = await findBooks(vault, query, tool !== "search");
-    if (tool === "search")
+    const selected = selection && await desk.card(selection.selected);
+    if (selection && selected?.title !== selection.title)
+      return result("That edition has changed. Please ask me again with its title.");
+    const books = selected ? [selected] : await findBooks(vault, query, tool !== "search");
+    if (tool === "read" && !cfg.reading) return result("My page reader is currently paused.");
+    if (tool === "search" || (tool === "read" && books.length !== 1)) {
+      const list = (tool === "search" || books.length ? books : await findBooks(vault, query, false)).slice(0, 4);
+      if (!list.length) return result("No readable match. Try the exact title.");
+      const picking = cfg.reading && tools.includes("read");
       return result(
-        books
-          .slice(0, 4)
-          .map((t) => compact(t.title) + " · " + t.ingestedChapterCount + " ready\n" + titleLink(config, t))
-          .join("\n") || "No readable match. Try the exact title.",
+        list.map((t, i) => (i + 1) + ". [" + compact(t.title).replace(/[\[\]\\]/g, "") + "](<" +
+          titleLink(config, t) + ">) · " + t.ingestedChapterCount + " ready").join("\n") +
+          (picking ? "\nWant me to read one? Reply **the first one** or give its number." : ""),
+        picking ? {readingOptions: {books: list.map(({id, title}) => ({id, title})), chapter}} : {},
       );
+    }
     if (books.length !== 1) {
       if (!books.length && tool === "request" && !p.direct) return confirm(p, tool, {title: compact(query)});
       return result("I couldn’t pick one readable edition. Can you give me the exact title?");
@@ -359,10 +377,16 @@ export function companionFor({config, vaultClient: vault, serviceJson}) {
     }
     if (tool === "recap" || tool === "discuss") return result(await desk.recap(book, uid, chapter));
     if (tool === "read") {
-      if (!cfg.reading) return result("My page reader is currently paused.");
-      if (!chapter && !staff(p, d)) return result("Which chapter should I read? Staff can queue a whole series.");
+      if (!chapter && !staff(p, d)) return result(
+        "Which chapter of **" + compact(book.title) + "** should I read? Reply **chapter 1** or another chapter number.",
+        {readingOptions: {awaitingChapter: true, books: [{id: book.id, title: book.title}]}},
+      );
       if (chapter && !/^\d{1,6}(?:\.\d+)?$/.test(chapter)) return result("What’s the chapter number?");
-      return confirm(p, tool, book, {number: chapter, whole: !chapter});
+      const prompt = confirm(p, tool, book, {number: chapter, whole: !chapter});
+      prompt.reply = "Should I read **" + compact(book.title) + "**" +
+        (chapter ? " · Chapter " + chapter : " · Whole series (" + book.ingestedChapterCount + " ready)") +
+        "?\nTap **Add to Noona’s shelf** to confirm.";
+      return prompt;
     }
     if (["follow", "save"].includes(tool)) return confirm(p, tool, book);
     return null;

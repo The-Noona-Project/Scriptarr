@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {companionFor, explicitIntent} from "../lib/noonaCompanion.mjs";
 import {readingDesk, identity, findBooks} from "../lib/noonaReading.mjs";
 import {createAiWorkerBroker} from "../lib/aiWorkerBroker.mjs";
+import {createNoonaChatService} from "../lib/noonaChatService.mjs";
+import {createNoonaConversation} from "../lib/noonaConversation.mjs";
 
 const guildId = "123456789123456789",
   channelId = "111111111111111111",
@@ -65,6 +67,65 @@ const fixture = () => {
   };
   return {deps, vault, jobs, images, desk: readingDesk(deps), state: () => state};
 };
+test("suggestions resolve the exact original and require confirmation, even for staff", async () => {
+  const {vault, state} = fixture();
+  const original = {...book, title:"Solo Leveling"};
+  const sequel = {...book, title:"Solo Leveling: Ragnarok", id:"sequel"};
+  vault.listRavenTitleCards = async () => ({titles:[sequel, original]});
+  const c = companionFor({config: {}, vaultClient: vault});
+  const staff = {...policy, superuserId:p.user.discordUserId};
+  for (const message of ["I think you should read Solo Leveling", "Noona, can you read Solo Leveling?",
+    "I'd like you to read Solo Leveling", "Read all of Solo Leveling"]) {
+    const out = await c.turn({...p, message}, staff, {}, []);
+    assert.match(out.reply, /Solo Leveling\*\* · Whole series/);
+    assert.equal(out.confirmation.tool, "read");
+  }
+  assert.match((await c.turn({...p,message:"How do I get you to read a book?"}, policy, {}, [])).reply, /Add to Noona/);
+  assert.equal(state().queue.length, 0);
+  assert.equal(explicitIntent("I think I should read Solo Leveling"), null);
+});
+
+test("a numbered suggestion keeps its original edition through a fast chapter follow-up", async () => {
+  const {vault, state} = fixture();
+  const sequel = {...book, title:"Sky Blue", id:"two"};
+  let books = [book, sequel];
+  vault.listRavenTitleCards = async ({ids}) => ({titles:books.filter(t => !ids || t.id === ids)});
+  const config = {publicBaseUrl:"https://example.org"};
+  const companion = companionFor({config, vaultClient:vault});
+  const service = createNoonaChatService({config, companion, vaultClient:vault,
+    operations:{handle:async()=>null}, readPortalDiscordSettings:async()=>policy});
+  const send = async (message, id) => {
+    const out = await service.handlePortalMention({...p, message, messageId:id, memoryEnabled:false});
+    assert.equal(out.readingOptions, undefined);
+    out.rememberTurn?.();
+    return out;
+  };
+  const list = await send("I think you should read Sk", "a");
+  assert.match(list.reply, /1\. \[Sky\]/);
+  assert.match(list.reply, /2\. \[Sky Blue\]/);
+  books.reverse();
+  assert.match((await send("The first one", "b")).reply, /Which chapter of \*\*Sky\*\*/);
+  const prompt = await send("Chapter 1", "c");
+  assert.match(prompt.reply, /Sky\*\* · Chapter 1/);
+  assert.equal(state().queue.length, 0);
+  await companion.act({...p,id:prompt.confirmation.id},policy,{});
+  assert.equal(state().queue[0].id, book.id);
+});
+
+test("reading choices never cross actors or channels and expire after 90 seconds", () => {
+  let now = 0;
+  const chat = createNoonaConversation(() => now);
+  const choice = {books:[book]};
+  chat.append(p,"find Sky","Sky",choice);
+  assert.equal(chat.takeChoice({...p,channelId:"different"}),undefined);
+  assert.equal(chat.takeChoice({...p,user:{discordUserId:"other"}}),undefined);
+  assert.equal(chat.takeChoice(p),choice);
+  assert.equal(chat.takeChoice(p),undefined);
+  chat.append(p,"find Sky","Sky",choice);
+  now = 90001;
+  assert.equal(chat.takeChoice(p),undefined);
+});
+
 test("personal actions need same Discord actor, room, fresh role and single-use confirmation", async () => {
   const {vault, state} = fixture();
   const c = companionFor({config: {}, vaultClient: vault});
@@ -105,6 +166,17 @@ test("journal checkpoint resumes at the next segment and recaps respect gaps and
   vault.listRavenTitleChapters = async () => ({chapters: [{...chapter, ingestRevision: "webp-cccccccccccccccc"}]});
   assert.match(await desk.recap(book, "reader"), /haven’t finished/);
 });
+test("a capacity timeout defers reading without consuming any chapter attempts", async () => {
+  const {desk, vault, images, state} = fixture();
+  await desk.enqueue(book, "1");
+  const before = state().queue[0].retries;
+  vault.ravenIngest = async () => { throw new Error("pool timeout"); };
+  for (let i = 0; i < 4; i++) await desk.step();
+  assert.equal(state().held.length, 0);
+  assert.equal(state().queue[0].retries, before);
+  assert.equal(images.length, 0);
+});
+
 test("no restricted material or partial chapters, reduced capacity and stale pages never advance", async () => {
   const {desk, vault, deps, images, state, jobs} = fixture();
   await desk.enqueue(book, "1");

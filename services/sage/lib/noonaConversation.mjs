@@ -14,16 +14,25 @@ export const createNoonaConversation = (clock = Date.now) => {
     for (const [id, at] of admissions) if (clock() - at > 60000) admissions.delete(id);
   };
   return {
-    admit(p) {
+    admit(p, choice = false) {
       prune();
       const id = text(p.user?.discordUserId || p.user?.id), last = admissions.get(id);
-      if (last != null && clock() - last < 5000) return false;
+      if (last != null && clock() - last < 5000 && !choice) return false;
       admissions.set(id, clock()); return true;
     },
     read(p) {prune(); const turns = [...(sessions.get(key(p))?.turns || [])]; while (JSON.stringify(turns).length > 4800) turns.shift(); return turns;},
-    append(p, prompt, reply) {
+    // A single short-lived choice is separate from model history. Only the
+    // same reader in the same room can consume it, even during the cooldown.
+    takeChoice(p) {
+      const row = sessions.get(key(p));
+      if (!row?.choice) return;
+      const choice = row.choice;
+      delete row.choice;
+      if (clock() - row.at < 90000) return choice;
+    },
+    append(p, prompt, reply, choice) {
       prune(); const id = key(p), turns = sessions.get(id)?.turns || [];
-      sessions.set(id, {at: clock(), turns: [...turns, {role: "user", content: text(prompt).slice(0, 1200)},
+      sessions.set(id, {at: clock(), choice, turns: [...turns, {role: "user", content: text(prompt).slice(0, 1200)},
         {role: "assistant", content: text(reply).slice(0, 1600)}].slice(-8)});
     },
     forget(p) {const suffix = ":" + text(p.user?.discordUserId || p.user?.id); for (const id of sessions.keys()) if (id.endsWith(suffix)) sessions.delete(id);}

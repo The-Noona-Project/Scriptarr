@@ -3,6 +3,7 @@
  */
 
 import {isNoonaChatAllowed} from "./noonaChatAccess.mjs";
+import {readingChoice, readingPrompt} from "./noonaReadingPrompt.mjs";
 import {knowledgeFor,publicCard} from "./aiKnowledge.mjs";
 import {noonaReadingGuideReply} from "./noonaReadingGuide.mjs";
 import {createNoonaConversation} from "./noonaConversation.mjs";
@@ -373,7 +374,8 @@ export const createNoonaChatService = ({
       };
     }
 
-    if (payload.messageId && !isNoonaPrivacyCommand(message) && !conversation.admit(payload)) return {ok: false, status: 429, reply: "Give me a moment between messages, please."};
+    const choice = pilot ? readingChoice(message, conversation.takeChoice(payload)) : null;
+    if (payload.messageId && !isNoonaPrivacyCommand(message) && !conversation.admit(payload, !!choice)) return {ok: false, status: 429, reply: "Give me a moment between messages, please."};
     if (/\b(?:forget me|forget (?:this|our) conversation)\b/i.test(message)) conversation.forget(payload);
     if (/^forget (?:this|our) conversation[.!?]?$/i.test(message)) return {ok: true, reply: "I’ve cleared our conversation context. Saved notes and reading progress are unchanged.", deterministic: true};
     if (/\b(?:turn off|disable|stop)\b.*\bpersonali[sz]/i.test(message)) {
@@ -384,7 +386,7 @@ export const createNoonaChatService = ({
       await setNoonaPersonalization(vaultClient, discordUserId, true);
       return {ok: true, reply: "I’ll use your reading interests for recommendations again."};
     }
-    if (isRecommendationPrompt(message) && (!pilot || options.tools.includes("recommend"))) {
+    if (!(pilot && readingPrompt(message)) && isRecommendationPrompt(message) && (!pilot || options.tools.includes("recommend"))) {
       const hits = await knowledgeFor(config,vaultClient).search("catalogue",message).catch(()=>[]);
       const recommendations = await recommendNoonaTitles({vault: vaultClient, discordUserId, query: message, excludeIds: payload.excludeIds || [],hits});
       const reply = recommendations.cards.length ? "Here are a few ready-to-read picks for you. Want a different mood?" : "I couldn’t find a fresh, readable match right now. Try a different genre?";
@@ -454,10 +456,11 @@ export const createNoonaChatService = ({
     }
 
     if(pilot){
-      const output=await companion.turn(payload,settings,memoryContext,conversation.read(payload)).catch(()=>({ok:true,reply:"I couldn't check that reliably. Try again shortly."}));
+      const output=await companion.turn(payload,settings,memoryContext,conversation.read(payload),choice).catch(()=>({ok:true,reply:"I couldn't check that reliably. Try again shortly."}));
       if(output){
-        if(output.reply && !output.confirmation)output.rememberTurn = () => conversation.append(payload,message,output.reply);
-        return output;
+        const {readingOptions, ...response} = output;
+        if(response.reply && !response.confirmation)response.rememberTurn = () => conversation.append(payload,message,response.reply,readingOptions);
+        return response;
       }
     }
     if(!payload.direct)memoryContext={...memoryContext,userFacts:[]};
